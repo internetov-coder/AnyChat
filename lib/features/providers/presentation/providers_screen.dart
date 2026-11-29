@@ -32,11 +32,12 @@ class ProvidersScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text(l10n.providersTitle),
         actions: <Widget>[
-          IconButton.filledTonal(
-            tooltip: l10n.addProvider,
-            icon: const Icon(Icons.add),
-            onPressed: () => _showEditor(ref, context),
-          ),
+          if (providersAsync.asData?.value.isNotEmpty != false)
+            IconButton(
+              tooltip: l10n.addProvider,
+              icon: const Icon(Icons.add),
+              onPressed: () => _showEditor(ref, context),
+            ),
         ],
       ),
       body: providersAsync.when(
@@ -53,10 +54,10 @@ class ProvidersScreen extends ConsumerWidget {
                   children: <Widget>[
                     Icon(
                       Icons.dns_outlined,
-                      size: 36,
+                      size: 28,
                       color: Theme.of(context).colorScheme.primary,
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
                     Text(l10n.noProvidersYet, textAlign: TextAlign.center),
                     const SizedBox(height: 12),
                     FilledButton.icon(
@@ -69,22 +70,26 @@ class ProvidersScreen extends ConsumerWidget {
               ),
             );
           }
-          return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-            itemCount: providers.length,
-            itemBuilder: (BuildContext ctx, int index) {
-              final provider = providers[index];
-              return Card(
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
+          return SafeArea(
+            top: false,
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+              separatorBuilder: (_, _) =>
+                  const Divider(height: 1, indent: 12, endIndent: 12),
+              itemCount: providers.length,
+              itemBuilder: (BuildContext ctx, int index) {
+                final provider = providers[index];
+                return ListTile(
                   leading: Icon(
                     selectedId == provider.id
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_off,
+                        ? Icons.check_circle_outline_rounded
+                        : Icons.dns_outlined,
                   ),
                   title: Text(provider.name),
                   subtitle: Text(
-                    '${provider.baseUrl} · ${provider.format.name}',
+                    '${provider.format.name} · ${provider.baseUrl}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   selected: selectedId == provider.id,
                   onTap: () => ref
@@ -117,9 +122,9 @@ class ProvidersScreen extends ConsumerWidget {
                           ),
                         ],
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           );
         },
       ),

@@ -46,19 +46,20 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
           loading: () => const AppSettings(),
           error: (Object error, StackTrace stack) => const AppSettings(),
         );
-    final providers = ref
-        .watch(customProvidersProvider)
-        .when(
-          data: (List<CustomProvider> value) => value,
-          loading: () => const <CustomProvider>[],
-          error: (Object error, StackTrace stack) => const <CustomProvider>[],
-        );
+    final providersAsync = ref.watch(customProvidersProvider);
+    if (providersAsync.isLoading && !providersAsync.hasValue) {
+      return Scaffold(
+        appBar: AppBar(title: Text(l10n.modelsTitle)),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    final providers = providersAsync.asData?.value ?? const <CustomProvider>[];
     CustomProvider? provider;
     for (final candidate in providers) {
       if (candidate.id == settings.selectedProviderId) provider = candidate;
     }
     final providerId = provider?.id ?? '';
-    final modelsAsync = ref.watch(providerModelsProvider(providerId));
+
     final hasKey = ref
         .watch(hasApiKeyProvider(providerId))
         .when(
@@ -72,7 +73,7 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
       return Scaffold(
         appBar: AppBar(title: Text(l10n.modelsTitle)),
         body: Center(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -96,6 +97,8 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
       );
     }
 
+    final modelsAsync = ref.watch(providerModelsProvider(providerId));
+
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.modelsTitle),
@@ -107,106 +110,135 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-        children: <Widget>[
-          ListTile(
-            leading: const Icon(Icons.dns_outlined),
-            title: Text(provider.name),
-            subtitle: Text('${l10n.formatLabel}: ${provider.format.name}'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (BuildContext routeContext) => const ProvidersScreen(),
-              ),
-            ),
-          ),
-          if (!hasKey)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                l10n.modelsNoKey,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: TextField(
-              onChanged: (String value) =>
-                  setState(() => _query = value.trim().toLowerCase()),
-              decoration: InputDecoration(
-                hintText: l10n.searchModels,
-                prefixIcon: const Icon(Icons.search),
-                isDense: true,
-                filled: true,
-              ),
-            ),
-          ),
-          modelsAsync.when(
-            loading: () => const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-            error: (Object error, StackTrace stack) => Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
+      body: SafeArea(
+        top: false,
+        child: CustomScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              sliver: SliverList.list(
                 children: <Widget>[
-                  Text(l10n.errUnknown('$error'), textAlign: TextAlign.center),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        ref.invalidate(providerModelsProvider(providerId)),
-                    icon: const Icon(Icons.refresh),
-                    label: Text(l10n.retry),
+                  ListTile(
+                    leading: const Icon(Icons.dns_outlined),
+                    title: Text(provider.name),
+                    subtitle: Text(
+                      '${l10n.formatLabel}: ${provider.format.name}',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (BuildContext routeContext) =>
+                            const ProvidersScreen(),
+                      ),
+                    ),
+                  ),
+                  if (!hasKey)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Text(
+                        l10n.keyMissing,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
+                    child: TextField(
+                      onChanged: (String value) =>
+                          setState(() => _query = value.trim().toLowerCase()),
+                      decoration: InputDecoration(
+                        hintText: l10n.searchModels,
+                        prefixIcon: const Icon(Icons.search),
+                        isDense: true,
+                        filled: true,
+                      ),
+                    ),
+                  ),
+                  ExpansionTile(
+                    tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+                    childrenPadding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                    title: Text(l10n.customModelLabel),
+                    children: [
+                      TextField(
+                        controller: _customController,
+                        onSubmitted: (_) => _applyCustomModel(providerId),
+                        decoration: InputDecoration(
+                          labelText: l10n.customModelLabel,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: FilledButton(
+                          onPressed: () => _applyCustomModel(providerId),
+                          child: Text(l10n.customModelApply),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
-            data: (List<ModelInfo> models) {
-              final query = _query;
-              final filtered = models.where((ModelInfo model) {
-                if (query.isEmpty) return true;
-                return model.id.toLowerCase().contains(query) ||
-                    model.name.toLowerCase().contains(query);
-              }).toList();
-              if (filtered.isEmpty) {
-                return Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Center(child: Text(l10n.modelsEmpty)),
-                );
-              }
-              return Column(
-                children: <Widget>[
-                  for (final model in filtered)
-                    _ModelTile(
-                      key: ValueKey<String>('$providerId/${model.id}'),
-                      model: model,
-                      providerId: providerId,
-                      selected: model.id == selectedModelId,
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+              sliver: modelsAsync.when(
+                loading: () => const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                ),
+                error: (_, _) => SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      children: [
+                        Text(l10n.modelListFailed, textAlign: TextAlign.center),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: () => ref.invalidate(
+                            providerModelsProvider(providerId),
+                          ),
+                          icon: const Icon(Icons.refresh),
+                          label: Text(l10n.retry),
+                        ),
+                      ],
                     ),
-                ],
-              );
-            },
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: <Widget>[
-                TextField(
-                  controller: _customController,
-                  onSubmitted: (_) => _applyCustomModel(providerId),
-                  decoration: InputDecoration(labelText: l10n.customModelLabel),
+                  ),
                 ),
-                const SizedBox(height: 8),
-                FilledButton(
-                  onPressed: () => _applyCustomModel(providerId),
-                  child: Text(l10n.customModelApply),
-                ),
-              ],
+                data: (models) {
+                  final filtered = models
+                      .where(
+                        (model) =>
+                            model.id.toLowerCase().contains(_query) ||
+                            model.name.toLowerCase().contains(_query),
+                      )
+                      .toList();
+                  if (filtered.isEmpty) {
+                    return SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Center(child: Text(l10n.modelsEmpty)),
+                      ),
+                    );
+                  }
+                  return SliverList.builder(
+                    itemCount: filtered.length,
+                    itemBuilder: (context, index) {
+                      final model = filtered[index];
+                      return _ModelTile(
+                        key: ValueKey<String>('$providerId/${model.id}'),
+                        model: model,
+                        providerId: providerId,
+                        selected: model.id == selectedModelId,
+                      );
+                    },
+                  );
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

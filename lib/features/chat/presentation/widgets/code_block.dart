@@ -45,24 +45,21 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          ColoredBox(
-            color: scheme.surfaceContainerHigh,
-            child: Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton.icon(
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: code));
-                  if (!context.mounted) return;
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(SnackBar(content: Text(l10n.copied)));
-                },
-                icon: const Icon(Icons.content_copy_rounded, size: 16),
-                label: Text(l10n.copy),
-              ),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: IconButton(
+              tooltip: l10n.copy,
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: code));
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text(l10n.copied)));
+              },
+              icon: const Icon(Icons.content_copy_rounded, size: 16),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
             child: Text(code, style: baseStyle, softWrap: true),
           ),
         ],

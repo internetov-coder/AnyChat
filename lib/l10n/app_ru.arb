@@ -33,6 +33,8 @@
   "startWith": "С чего начнем?",
   "menu": "Меню",
   "branchFromHere": "Ветка с этого сообщения",
+  "previousVariant": "Предыдущий вариант",
+  "nextVariant": "Следующий вариант",
   "branches": "Ветки",
   "newBranch": "Новая ветка",
   "branchMain": "main",
@@ -62,6 +64,7 @@
   "customModelApply": "Использовать",
   "modelsFallbackNote": "Список провайдера недоступен — показан статический список.",
   "modelsNoKey": "API-ключ ещё не введён — показан статический список.",
+  "modelListFailed": "Не удалось загрузить модели провайдера.",
   "modelsEmpty": "Модели не найдены.",
   "priceInput": "вход {price} $ / 1M",
   "@priceInput": {

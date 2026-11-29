@@ -33,6 +33,8 @@
   "startWith": "З чого почнемо?",
   "menu": "Меню",
   "branchFromHere": "Гілка з цього повідомлення",
+  "previousVariant": "Попередній варіант",
+  "nextVariant": "Наступний варіант",
   "branches": "Гілки",
   "newBranch": "Нова гілка",
   "branchMain": "main",
@@ -62,6 +64,7 @@
   "customModelApply": "Використати",
   "modelsFallbackNote": "Список провайдера недоступний — показано статичний список.",
   "modelsNoKey": "API-ключ ще не введено — показано статичний список.",
+  "modelListFailed": "Не вдалося завантажити моделі провайдера.",
   "modelsEmpty": "Моделі не знайдено.",
   "priceInput": "вхід {price} $ / 1M",
   "@priceInput": {

@@ -26,12 +26,6 @@ Future<List<ModelInfo>> providerModels(Ref ref, String providerId) async {
   if (provider == null) return const <ModelInfo>[];
   final key = await keyStore.readKey(providerId);
   if (key == null || key.trim().isEmpty) return const <ModelInfo>[];
-  try {
-    return await adapterFor(provider.format).fetchModels(
-      apiKey: key.trim(),
-      baseUrl: provider.baseUrl,
-    );
-  } catch (_) {
-    return const <ModelInfo>[];
-  }
+  return adapterFor(provider.format)
+      .fetchModels(apiKey: key.trim(), baseUrl: provider.baseUrl);
 }

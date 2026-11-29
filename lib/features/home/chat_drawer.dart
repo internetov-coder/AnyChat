@@ -152,13 +152,10 @@ class ChatDrawer extends ConsumerWidget {
             ),
             const Divider(height: 1),
             Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
               child: ListTile(
                 leading: const Icon(Icons.settings_outlined),
                 title: Text(l10n.settingsTitle),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
                 onTap: () {
                   final navigator = Navigator.of(context);
                   navigator.pop();

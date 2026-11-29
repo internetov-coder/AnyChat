@@ -1,10 +1,78 @@
+import 'package:anychat/features/chat/domain/models.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_header.dart';
 import 'package:anychat/features/chat/presentation/widgets/input_bar.dart';
+import 'package:anychat/features/chat/presentation/widgets/message_bubble.dart';
 import 'package:anychat/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'compact reply actions fit on a narrow screen and switch variants',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      var current = 2;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => MessageBubble(
+                message: Message(
+                  id: current,
+                  chatId: 1,
+                  branchId: current,
+                  role: 'assistant',
+                  content: 'Reply $current',
+                  createdAt: DateTime.utc(2026),
+                ),
+                streamingText: '',
+                isStreaming: false,
+                isLast: true,
+                showRegenerate: true,
+                onBranch: () {},
+                onRegenerate: () {},
+                branchPager: (
+                  current: current,
+                  total: 2,
+                  onPrev: current == 2
+                      ? () => setState(() => current = 1)
+                      : null,
+                  onNext: current == 1
+                      ? () => setState(() => current = 2)
+                      : null,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final previous = find.byTooltip('Previous variant');
+      final next = find.byTooltip('Next variant');
+      expect(tester.getSize(previous), const Size.square(44));
+      expect(
+        tester.getCenter(previous).dy,
+        tester.getCenter(find.byTooltip('Copy')).dy,
+      );
+
+      await tester.tap(previous);
+      await tester.pumpAndSettle();
+      expect(find.text('1/2'), findsOneWidget);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(find.text('2/2'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final language in ['en', 'ru', 'uk']) {
     testWidgets('welcome suggestions stay actionable ($language)', (
       tester,

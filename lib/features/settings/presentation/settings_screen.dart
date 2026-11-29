@@ -207,246 +207,220 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settingsTitle)),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 32),
-        children: <Widget>[
-          _section(context, l10n.providerSection, <Widget>[
-            ListTile(
-              leading: const Icon(Icons.dns_outlined),
-              title: Text(l10n.providersTitle),
-              subtitle: Text(provider?.name ?? l10n.errNoProvider),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (BuildContext routeContext) =>
-                      const ProvidersScreen(),
-                ),
-              ),
-            ),
-          ]),
-          _section(context, l10n.modelsTitle, <Widget>[
-            ListTile(
-              leading: const Icon(Icons.auto_awesome_outlined),
-              title: Text(
-                settings.selectedModelId ?? l10n.errNoModel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text(
-                '${l10n.currentModel}: ${provider?.name ?? l10n.errNoProvider}',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (BuildContext routeContext) => const ModelsScreen(),
-                ),
-              ),
-            ),
-          ]),
-          _section(context, l10n.generateSection, <Widget>[
-            TextField(
-              controller: _maxTokensController,
-              keyboardType: TextInputType.number,
-              onChanged: _onMaxTokensChanged,
-              decoration: InputDecoration(
-                labelText: 'max_tokens',
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-              ),
-            ),
-            TextField(
-              controller: _timeoutController,
-              keyboardType: TextInputType.number,
-              onChanged: _onTimeoutChanged,
-              decoration: InputDecoration(
-                labelText: l10n.timeoutLabel,
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-              ),
-            ),
-            TextField(
-              controller: _systemPromptController,
-              minLines: 2,
-              maxLines: 6,
-              onChanged: (String value) => _controller.setSystemPrompt(value),
-              decoration: InputDecoration(
-                labelText: l10n.systemPromptLabel,
-                helperText: l10n.systemPromptHint,
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-          ]),
-          _section(context, l10n.advancedSettings, <Widget>[
-            if (efforts.isNotEmpty)
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.only(bottom: 16),
+          children: <Widget>[
+            _section(context, l10n.providerSection, <Widget>[
               ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                title: const Text('reasoning_effort'),
-                trailing: DropdownButton<String>(
-                  value: effortValue,
-                  underline: const SizedBox.shrink(),
-                  items: <DropdownMenuItem<String>>[
-                    DropdownMenuItem<String>(
-                      value: '',
-                      child: Text(l10n.reasoningOff),
-                    ),
-                    for (final String level in efforts)
-                      DropdownMenuItem<String>(
-                        value: level,
-                        child: Text(level),
-                      ),
-                  ],
-                  onChanged: (String? value) {
-                    if (value == null) return;
-                    _controller.setReasoningEffort(value);
-                  },
+                leading: const Icon(Icons.dns_outlined),
+                title: Text(l10n.providersTitle),
+                subtitle: Text(provider?.name ?? l10n.errNoProvider),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext routeContext) =>
+                        const ProvidersScreen(),
+                  ),
                 ),
               ),
-            TextField(
-              controller: _contextLimitController,
-              keyboardType: TextInputType.number,
-              onChanged: _onContextLimitChanged,
-              decoration: InputDecoration(
-                labelText: l10n.contextLimitLabel,
-                helperText: l10n.contextLimitHint,
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
+              const Divider(height: 1, indent: 12, endIndent: 12),
+              ListTile(
+                leading: const Icon(Icons.auto_awesome_outlined),
+                title: Text(l10n.modelsTitle),
+                subtitle: Text(
+                  settings.selectedModelId ?? l10n.errNoModel,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext routeContext) =>
+                        const ModelsScreen(),
+                  ),
                 ),
               ),
-            ),
-            TextField(
-              controller: _historyDepthController,
-              keyboardType: TextInputType.number,
-              onChanged: _onHistoryDepthChanged,
-              decoration: InputDecoration(
-                labelText: l10n.historyDepthLabel,
-                helperText: l10n.historyDepthHint,
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
+            ]),
+            _section(context, l10n.generateSection, <Widget>[
+              TextField(
+                controller: _maxTokensController,
+                keyboardType: TextInputType.number,
+                onChanged: _onMaxTokensChanged,
+                decoration: InputDecoration(
+                  labelText: 'max_tokens',
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
                 ),
               ),
-            ),
-          ]),
-          _section(context, l10n.appearanceSection, <Widget>[
-            ListTile(
-              title: Text(l10n.language),
-              trailing: DropdownButton<String>(
-                value: settings.localeCode ?? 'auto',
-                underline: const SizedBox.shrink(),
-                items: <DropdownMenuItem<String>>[
-                  DropdownMenuItem<String>(
-                    value: 'auto',
-                    child: Text(l10n.langAuto),
+              TextField(
+                controller: _timeoutController,
+                keyboardType: TextInputType.number,
+                onChanged: _onTimeoutChanged,
+                decoration: InputDecoration(
+                  labelText: l10n.timeoutLabel,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
                   ),
-                  const DropdownMenuItem<String>(
-                    value: 'en',
-                    child: Text('English'),
+                ),
+              ),
+              TextField(
+                controller: _systemPromptController,
+                minLines: 2,
+                maxLines: 6,
+                onChanged: (String value) => _controller.setSystemPrompt(value),
+                decoration: InputDecoration(
+                  labelText: l10n.systemPromptLabel,
+                  helperText: l10n.systemPromptHint,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
                   ),
-                  const DropdownMenuItem<String>(
-                    value: 'ru',
-                    child: Text('Русский'),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ]),
+            _section(context, l10n.advancedSettings, <Widget>[
+              if (efforts.isNotEmpty)
+                _choice('reasoning_effort', effortValue, {
+                  '': l10n.reasoningOff,
+                  for (final level in efforts) level: level,
+                }, _controller.setReasoningEffort),
+              TextField(
+                controller: _contextLimitController,
+                keyboardType: TextInputType.number,
+                onChanged: _onContextLimitChanged,
+                decoration: InputDecoration(
+                  labelText: l10n.contextLimitLabel,
+                  helperText: l10n.contextLimitHint,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
                   ),
-                  const DropdownMenuItem<String>(
-                    value: 'uk',
-                    child: Text('Українська'),
+                ),
+              ),
+              TextField(
+                controller: _historyDepthController,
+                keyboardType: TextInputType.number,
+                onChanged: _onHistoryDepthChanged,
+                decoration: InputDecoration(
+                  labelText: l10n.historyDepthLabel,
+                  helperText: l10n.historyDepthHint,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
                   ),
-                ],
-                onChanged: (String? value) =>
+                ),
+              ),
+            ]),
+            _section(context, l10n.appearanceSection, <Widget>[
+              _choice(
+                l10n.language,
+                settings.localeCode ?? 'auto',
+                {
+                  'auto': l10n.langAuto,
+                  'en': 'English',
+                  'ru': 'Русский',
+                  'uk': 'Українська',
+                },
+                (value) =>
                     _controller.setLocale(value == 'auto' ? null : value),
               ),
-            ),
-            ListTile(
-              title: Text(l10n.themeMode),
-              trailing: DropdownButton<String>(
-                value: settings.themeMode,
-                underline: const SizedBox.shrink(),
-                items: <DropdownMenuItem<String>>[
-                  DropdownMenuItem<String>(
-                    value: 'system',
-                    child: Text(l10n.themeSystem),
-                  ),
-                  DropdownMenuItem<String>(
-                    value: 'light',
-                    child: Text(l10n.themeLight),
-                  ),
-                  DropdownMenuItem<String>(
-                    value: 'dark',
-                    child: Text(l10n.themeDark),
-                  ),
-                ],
-                onChanged: (String? value) {
-                  if (value == null) return;
-                  _controller.setThemeMode(value);
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    l10n.accentColor,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: theme.colorScheme.primary,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 8,
-                    children: <Widget>[
-                      ChoiceChip(
-                        label: Text(l10n.themeSystem),
-                        selected: settings.accentColor == 'system',
-                        onSelected: (bool selected) =>
-                            _controller.setAccentColor('system'),
+              _choice(l10n.themeMode, settings.themeMode, {
+                'system': l10n.themeSystem,
+                'light': l10n.themeLight,
+                'dark': l10n.themeDark,
+              }, _controller.setThemeMode),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      l10n.accentColor,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: theme.colorScheme.primary,
                       ),
-                      for (final MapEntry<String, Color> entry
-                          in kAccentColors.entries)
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 4,
+                      runSpacing: 8,
+                      children: <Widget>[
                         ChoiceChip(
-                          avatar: Container(
-                            width: 16,
-                            height: 16,
-                            decoration: BoxDecoration(
-                              color: entry.value,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          label: Text(_accentLabel(l10n, entry.key)),
-                          selected: settings.accentColor == entry.key,
+                          label: Text(l10n.themeSystem),
+                          selected: settings.accentColor == 'system',
                           onSelected: (bool selected) =>
-                              _controller.setAccentColor(entry.key),
+                              _controller.setAccentColor('system'),
                         ),
-                    ],
-                  ),
-                ],
+                        for (final MapEntry<String, Color> entry
+                            in kAccentColors.entries)
+                          ChoiceChip(
+                            avatar: Container(
+                              width: 16,
+                              height: 16,
+                              decoration: BoxDecoration(
+                                color: entry.value,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            label: Text(_accentLabel(l10n, entry.key)),
+                            selected: settings.accentColor == entry.key,
+                            onSelected: (bool selected) =>
+                                _controller.setAccentColor(entry.key),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ]),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: ListTile(
+                title: Text(l10n.debugLog),
+                leading: const Icon(Icons.bug_report_outlined),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _showDebugLog,
               ),
             ),
-          ]),
-          _section(context, l10n.debugLog, <Widget>[
-            ListTile(
-              title: Text(l10n.debugLog),
-              leading: const Icon(Icons.bug_report_outlined),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _showDebugLog,
-            ),
-          ]),
-        ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _choice(
+    String label,
+    String value,
+    Map<String, String> options,
+    ValueChanged<String> onSelected,
+  ) {
+    return PopupMenuButton<String>(
+      tooltip: label,
+      onSelected: onSelected,
+      itemBuilder: (context) => [
+        for (final entry in options.entries)
+          CheckedPopupMenuItem<String>(
+            value: entry.key,
+            checked: entry.key == value,
+            child: Text(entry.value),
+          ),
+      ],
+      child: ListTile(
+        title: Text(label),
+        subtitle: Text(options[value] ?? value),
+        trailing: const Icon(Icons.unfold_more_rounded, size: 18),
       ),
     );
   }
@@ -464,18 +438,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               color: theme.colorScheme.primary,
             ),
           ),
-          const SizedBox(height: 8),
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 8,
-                children: children,
-              ),
-            ),
+          const SizedBox(height: 4),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
+            children: children,
           ),
+          const SizedBox(height: 8),
+          const Divider(height: 1),
         ],
       ),
     );

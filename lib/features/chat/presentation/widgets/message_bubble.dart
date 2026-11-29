@@ -167,53 +167,36 @@ class MessageBubble extends StatelessWidget {
               ),
               if (hasActions)
                 Padding(
-                  padding: EdgeInsets.only(
-                    top: 2,
-                    bottom: 2,
-                    left: isUser ? 0 : 4,
-                    right: isUser ? 4 : 0,
-                  ),
+                  padding: const EdgeInsets.only(top: 2),
                   child: Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: <Widget>[
                       if (branchPager != null)
                         _BranchPager(pager: branchPager!),
                       if (showCopy)
-                        IconButton(
+                        _MessageAction(
                           onPressed: () =>
                               _copyContent(context, message.content),
                           tooltip: l10n.copy,
-                          iconSize: 18,
-                          visualDensity: VisualDensity.compact,
-                          color: scheme.onSurfaceVariant,
-                          icon: const Icon(Icons.content_copy),
+                          icon: Icons.content_copy_rounded,
                         ),
                       if (onEdit != null)
-                        IconButton(
+                        _MessageAction(
                           onPressed: onEdit,
                           tooltip: l10n.editMessage,
-                          iconSize: 18,
-                          visualDensity: VisualDensity.compact,
-                          color: scheme.onSurfaceVariant,
-                          icon: const Icon(Icons.edit_outlined),
+                          icon: Icons.edit_outlined,
                         ),
                       if (showBranch)
-                        IconButton(
+                        _MessageAction(
                           onPressed: onBranch,
                           tooltip: l10n.branchFromHere,
-                          iconSize: 18,
-                          visualDensity: VisualDensity.compact,
-                          color: scheme.onSurfaceVariant,
-                          icon: const Icon(Icons.account_tree_outlined),
+                          icon: Icons.account_tree_outlined,
                         ),
                       if (onRegenerate != null && error == null)
-                        IconButton(
+                        _MessageAction(
                           onPressed: onRegenerate,
                           tooltip: l10n.regenerate,
-                          iconSize: 18,
-                          visualDensity: VisualDensity.compact,
-                          color: scheme.onSurfaceVariant,
-                          icon: const Icon(Icons.refresh),
+                          icon: Icons.refresh_rounded,
                         ),
                     ],
                   ),
@@ -245,55 +228,60 @@ class _BranchPager extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final labels = MaterialLocalizations.of(context);
-    return Container(
-      margin: const EdgeInsets.only(right: 4),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHigh,
-        border: Border.all(color: scheme.outlineVariant),
-        borderRadius: BorderRadius.circular(15),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          _arrow(
-            context,
-            Icons.chevron_left,
-            labels.previousPageTooltip,
-            pager.onPrev,
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _MessageAction(
+          tooltip: l10n.previousVariant,
+          icon: Icons.chevron_left_rounded,
+          onPressed: pager.onPrev,
+        ),
+        Text(
+          '${pager.current}/${pager.total}',
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 1),
-            child: Text(
-              '${pager.current}/${pager.total}',
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          _arrow(
-            context,
-            Icons.chevron_right,
-            labels.nextPageTooltip,
-            pager.onNext,
-          ),
-        ],
-      ),
+        ),
+        _MessageAction(
+          tooltip: l10n.nextVariant,
+          icon: Icons.chevron_right_rounded,
+          onPressed: pager.onNext,
+        ),
+      ],
     );
   }
+}
 
-  Widget _arrow(
-    BuildContext context,
-    IconData icon,
-    String tooltip,
-    VoidCallback? onTap,
-  ) {
+class _MessageAction extends StatelessWidget {
+  const _MessageAction({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return IconButton(
-      onPressed: onTap,
       tooltip: tooltip,
-      icon: Icon(icon, size: 18),
+      onPressed: onPressed,
+      style: IconButton.styleFrom(
+        minimumSize: const Size.square(44),
+        padding: EdgeInsets.zero,
+        iconSize: 16,
+        foregroundColor: colors.onSurfaceVariant,
+        disabledForegroundColor: colors.onSurface.withValues(alpha: .32),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.standard,
+      ),
+      icon: Icon(icon),
     );
   }
 }

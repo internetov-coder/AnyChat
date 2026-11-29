@@ -33,6 +33,8 @@
   "startWith": "What should we start with?",
   "menu": "Menu",
   "branchFromHere": "Branch from here",
+  "previousVariant": "Previous variant",
+  "nextVariant": "Next variant",
   "branches": "Branches",
   "newBranch": "New branch",
   "branchMain": "main",
@@ -62,6 +64,7 @@
   "customModelApply": "Use",
   "modelsFallbackNote": "Provider list unavailable — showing a static list.",
   "modelsNoKey": "No API key yet — showing a static list.",
+  "modelListFailed": "Could not load models from the provider.",
   "modelsEmpty": "No models found.",
   "priceInput": "in {price} USD / 1M",
   "@priceInput": {
