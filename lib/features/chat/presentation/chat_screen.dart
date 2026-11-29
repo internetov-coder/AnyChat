@@ -303,6 +303,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ),
         ),
         ChatComposer(
+          keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
           isBusy: session.isStreaming || session.busy,
           onStop: () => ref.read(chatSessionProvider.notifier).stop(),
           onSend: (String text, List<ChatAttachment> attachments) => ref

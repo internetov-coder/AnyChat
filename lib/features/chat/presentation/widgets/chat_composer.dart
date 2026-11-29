@@ -16,6 +16,7 @@ class ChatComposer extends ConsumerStatefulWidget {
     super.key,
     required this.isBusy,
     required this.onStop,
+    required this.keyboardVisible,
     required this.onSend,
     this.contextUsed,
     this.contextLimit,
@@ -23,9 +24,10 @@ class ChatComposer extends ConsumerStatefulWidget {
   });
 
   final bool isBusy;
+  final bool keyboardVisible;
   final VoidCallback onStop;
   final Future<void> Function(String text, List<ChatAttachment> attachments)
-      onSend;
+  onSend;
   final int? contextUsed;
   final int? contextLimit;
   final VoidCallback? onContextTap;
@@ -55,7 +57,9 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
   }
 
   Set<ModelModality> _supportedNow() {
-    final settings = ref.read(settingsControllerProvider).when(
+    final settings = ref
+        .read(settingsControllerProvider)
+        .when(
           data: (AppSettings value) => value,
           loading: () => const AppSettings(),
           error: (Object error, StackTrace stack) => const AppSettings(),
@@ -91,9 +95,8 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
 
   void _snack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _pickAttachment() async {
@@ -185,7 +188,9 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsControllerProvider).when(
+    final settings = ref
+        .watch(settingsControllerProvider)
+        .when(
           data: (AppSettings value) => value,
           loading: () => const AppSettings(),
           error: (Object error, StackTrace stack) => const AppSettings(),
@@ -194,6 +199,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
       controller: _controller,
       focusNode: _focus,
       isBusy: widget.isBusy,
+      keyboardVisible: widget.keyboardVisible,
       onSend: _send,
       onStop: widget.onStop,
       attachments: _pending,

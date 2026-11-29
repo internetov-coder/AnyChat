@@ -18,12 +18,10 @@ class MainShell extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final current = ref.watch(currentChatProvider);
     return current.when<Widget>(
-      loading: () => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      ),
-      error: (Object error, StackTrace stack) => Scaffold(
-        body: Center(child: Text(l10n.errUnknown('$error'))),
-      ),
+      loading: () =>
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      error: (Object error, StackTrace stack) =>
+          Scaffold(body: Center(child: Text(l10n.errUnknown('$error')))),
       data: (int? chatId) {
         if (chatId == null) {
           return _EmptyHome(l10n: l10n);
@@ -53,11 +51,9 @@ class _EmptyHome extends ConsumerWidget {
       error: (Object error, StackTrace stack) => null,
     );
     if (newChatId == null) return;
-    await ref.read(chatSessionProvider.notifier).send(
-          newChatId,
-          text,
-          attachments: attachments,
-        );
+    await ref
+        .read(chatSessionProvider.notifier)
+        .send(newChatId, text, attachments: attachments);
   }
 
   @override
@@ -72,6 +68,7 @@ class _EmptyHome extends ConsumerWidget {
             const Expanded(child: ChatWelcome()),
             ChatComposer(
               isBusy: false,
+              keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
               onStop: () {},
               onSend: (text, attachments) => _send(ref, text, attachments),
             ),

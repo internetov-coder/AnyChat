@@ -45,6 +45,7 @@ void main() {
                       controller: controller,
                       focusNode: focusNode,
                       isBusy: true,
+                      keyboardVisible: tester.view.viewInsets.bottom > 0,
                       onSend: () {},
                       onStop: () => stopped = true,
                       contextUsed: 1000,

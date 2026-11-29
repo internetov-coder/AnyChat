@@ -14,6 +14,7 @@ class InputBar extends StatefulWidget {
     required this.isBusy,
     required this.onSend,
     required this.onStop,
+    required this.keyboardVisible,
     this.attachments = const <ChatAttachment>[],
     this.supportedModalities = const <ModelModality>{},
     this.onAttach,
@@ -26,6 +27,7 @@ class InputBar extends StatefulWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool isBusy;
+  final bool keyboardVisible;
   final VoidCallback onSend;
   final VoidCallback onStop;
   final List<ChatAttachment> attachments;
@@ -75,8 +77,7 @@ class _InputBarState extends State<InputBar> {
     final sendReady =
         (_hasText || widget.attachments.isNotEmpty) && !widget.isBusy;
     final compact =
-        MediaQuery.viewInsetsOf(context).bottom > 0 ||
-        MediaQuery.sizeOf(context).height < 480;
+        widget.keyboardVisible || MediaQuery.sizeOf(context).height < 480;
     final used = widget.contextUsed;
     final limit = widget.contextLimit;
 
