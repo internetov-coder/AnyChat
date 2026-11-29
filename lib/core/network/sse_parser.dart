@@ -108,7 +108,7 @@ class SseParser {
   /// Convenience helper: decodes a UTF-8 byte stream and parses SSE events.
   static Stream<SseEvent> parseBytes(Stream<List<int>> source) async* {
     final parser = SseParser();
-    await for (final chunk in source.transform(utf8.decoder)) {
+    await for (final chunk in utf8.decoder.bind(source)) {
       for (final event in parser.addText(chunk)) {
         yield event;
       }
