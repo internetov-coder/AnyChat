@@ -86,7 +86,7 @@ class MessageBubble extends StatelessWidget {
             : _MessageBody(content: text, isUser: isUser, streaming: true)
       else if (message.content.isNotEmpty)
         _MessageBody(content: message.content, isUser: isUser)
-      else if (error == null)
+      else if (error == null && !isUser)
         Text(l10n.generating, style: generatingStyle),
       if (error != null) ...<Widget>[
         const SizedBox(height: 6),
@@ -121,100 +121,111 @@ class MessageBubble extends StatelessWidget {
       ],
     ];
 
-    final Widget bubble;
-    if (isUser) {
-      bubble = Container(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * 0.82,
-        ),
-        padding: const EdgeInsets.fromLTRB(14, 8, 12, 6),
-        decoration: BoxDecoration(
-          color: scheme.primaryContainer,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          mainAxisSize: MainAxisSize.min,
-          children: content,
-        ),
-      );
-    } else {
-      bubble = ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * 0.88,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: content,
-        ),
-      );
-    }
-
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-      child: Align(
-        alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment:
-              isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-          children: <Widget>[
-            bubble,
-            if (hasActions)
-              Padding(
-                padding: EdgeInsets.only(
-                  top: 2,
-                  bottom: 2,
-                  left: isUser ? 0 : 4,
-                  right: isUser ? 4 : 0,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: LayoutBuilder(
+        builder: (context, constraints) => Align(
+          alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment:
+                isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+            children: <Widget>[
+              if (!isUser)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 16,
+                        color: scheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(l10n.appTitle, style: theme.textTheme.titleSmall),
+                    ],
+                  ),
                 ),
-                child: Row(
+              Container(
+                constraints: BoxConstraints(
+                  maxWidth: constraints.maxWidth * (isUser ? 0.86 : 1),
+                ),
+                padding: isUser
+                    ? const EdgeInsets.symmetric(horizontal: 16, vertical: 12)
+                    : EdgeInsets.zero,
+                decoration: isUser
+                    ? BoxDecoration(
+                        color: scheme.primaryContainer,
+                        borderRadius: const BorderRadius.only(
+                          topLeft: Radius.circular(20),
+                          topRight: Radius.circular(20),
+                          bottomLeft: Radius.circular(20),
+                          bottomRight: Radius.circular(6),
+                        ),
+                      )
+                    : null,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    if (branchPager != null)
-                      _BranchPager(pager: branchPager!),
-                    if (showCopy)
-                      IconButton(
-                        onPressed: () =>
-                            _copyContent(context, message.content),
-                        tooltip: l10n.copy,
-                        iconSize: 18,
-                        visualDensity: VisualDensity.compact,
-                        color: scheme.onSurfaceVariant,
-                        icon: const Icon(Icons.content_copy),
-                      ),
-                    if (onEdit != null)
-                      IconButton(
-                        onPressed: onEdit,
-                        tooltip: l10n.editMessage,
-                        iconSize: 18,
-                        visualDensity: VisualDensity.compact,
-                        color: scheme.onSurfaceVariant,
-                        icon: const Icon(Icons.edit_outlined),
-                      ),
-                    if (showBranch)
-                      IconButton(
-                        onPressed: onBranch,
-                        tooltip: l10n.branchFromHere,
-                        iconSize: 18,
-                        visualDensity: VisualDensity.compact,
-                        color: scheme.onSurfaceVariant,
-                        icon: const Icon(Icons.account_tree_outlined),
-                      ),
-                    if (onRegenerate != null && error == null)
-                      IconButton(
-                        onPressed: onRegenerate,
-                        tooltip: l10n.regenerate,
-                        iconSize: 18,
-                        visualDensity: VisualDensity.compact,
-                        color: scheme.onSurfaceVariant,
-                        icon: const Icon(Icons.refresh),
-                      ),
-                  ],
+                  children: content,
                 ),
               ),
-          ],
+              if (hasActions)
+                Padding(
+                  padding: EdgeInsets.only(
+                    top: 2,
+                    bottom: 2,
+                    left: isUser ? 0 : 4,
+                    right: isUser ? 4 : 0,
+                  ),
+                  child: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: <Widget>[
+                      if (branchPager != null)
+                        _BranchPager(pager: branchPager!),
+                      if (showCopy)
+                        IconButton(
+                          onPressed: () =>
+                              _copyContent(context, message.content),
+                          tooltip: l10n.copy,
+                          iconSize: 18,
+                          visualDensity: VisualDensity.compact,
+                          color: scheme.onSurfaceVariant,
+                          icon: const Icon(Icons.content_copy),
+                        ),
+                      if (onEdit != null)
+                        IconButton(
+                          onPressed: onEdit,
+                          tooltip: l10n.editMessage,
+                          iconSize: 18,
+                          visualDensity: VisualDensity.compact,
+                          color: scheme.onSurfaceVariant,
+                          icon: const Icon(Icons.edit_outlined),
+                        ),
+                      if (showBranch)
+                        IconButton(
+                          onPressed: onBranch,
+                          tooltip: l10n.branchFromHere,
+                          iconSize: 18,
+                          visualDensity: VisualDensity.compact,
+                          color: scheme.onSurfaceVariant,
+                          icon: const Icon(Icons.account_tree_outlined),
+                        ),
+                      if (onRegenerate != null && error == null)
+                        IconButton(
+                          onPressed: onRegenerate,
+                          tooltip: l10n.regenerate,
+                          iconSize: 18,
+                          visualDensity: VisualDensity.compact,
+                          color: scheme.onSurfaceVariant,
+                          icon: const Icon(Icons.refresh),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -299,10 +310,14 @@ class _MessageBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (isUser) {
-      return SelectableText(content);
-    }
     final theme = Theme.of(context);
+    final bodyStyle = theme.textTheme.bodyLarge?.copyWith(height: 1.5);
+    if (isUser) {
+      return SelectableText(
+        content,
+        style: bodyStyle?.copyWith(color: theme.colorScheme.onPrimaryContainer),
+      );
+    }
     final data = streaming ? '$content▌' : content;
     return SelectionArea(
       child: MarkdownBody(
@@ -313,7 +328,7 @@ class _MessageBody extends StatelessWidget {
           'pre': CodeBlockBuilder(),
         },
         styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-          p: theme.textTheme.bodyMedium,
+          p: bodyStyle,
           code: theme.textTheme.bodySmall?.copyWith(
             fontFamily: 'monospace',
             backgroundColor: theme.colorScheme.surfaceContainerHighest,

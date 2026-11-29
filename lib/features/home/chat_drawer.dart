@@ -24,139 +24,138 @@ class ChatDrawer extends ConsumerWidget {
         );
 
     return Drawer(
-      backgroundColor: theme.colorScheme.surface,
+      backgroundColor: theme.colorScheme.surfaceContainerLow,
       child: SafeArea(
         child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    l10n.appTitle,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+              child: Row(
+                children: <Widget>[
+                  CircleAvatar(
+                    backgroundColor: theme.colorScheme.primaryContainer,
+                    foregroundColor: theme.colorScheme.onPrimaryContainer,
+                    child: const Icon(Icons.auto_awesome_rounded, size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      l10n.appTitle,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                ),
-                IconButton.filledTonal(
-                  tooltip: l10n.newChat,
-                  icon: const Icon(Icons.edit_outlined),
-                  onPressed: () => _startNewChat(context, ref, l10n),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: chatsAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (Object error, StackTrace stack) =>
-                  Center(child: Text(l10n.errUnknown('$error'))),
-              data: (List<Chat> chats) {
-                if (chats.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(
-                        l10n.chatsEmpty,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyMedium
-                            ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: FilledButton.icon(
+                onPressed: () => _startNewChat(context, ref, l10n),
+                icon: const Icon(Icons.add_rounded),
+                label: Text(l10n.newChat),
+              ),
+            ),
+            Expanded(
+              child: chatsAsync.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (Object error, StackTrace stack) =>
+                    Center(child: Text(l10n.errUnknown('$error'))),
+                data: (List<Chat> chats) {
+                  if (chats.isEmpty) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          l10n.chatsEmpty,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium
+                              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                        ),
                       ),
+                    );
+                  }
+                  return ListView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    itemCount: chats.length,
+                    itemBuilder: (BuildContext ctx, int index) {
+                      final chat = chats[index];
+                      return ListTile(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        selectedTileColor: theme.colorScheme.secondaryContainer,
+                        selectedColor: theme.colorScheme.onSecondaryContainer,
+                        leading: const Icon(Icons.chat_bubble_outline_rounded),
+                        selected: chat.id == currentId,
+                        title: Text(
+                          chat.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: () => _openChat(context, ref, chat.id),
+                        trailing: PopupMenuButton<String>(
+                          onSelected: (String value) {
+                            switch (value) {
+                              case 'rename':
+                                _renameChat(context, ref, l10n, chat);
+                              case 'summarize':
+                                _summarizeChat(context, ref, l10n, chat);
+                              case 'prompt':
+                                _chatSystemPrompt(context, ref, chat);
+                              case 'delete':
+                                _deleteChat(context, ref, l10n, chat, currentId);
+                            }
+                          },
+                          itemBuilder: (BuildContext menuContext) =>
+                              <PopupMenuEntry<String>>[
+                            PopupMenuItem<String>(
+                              value: 'rename',
+                              child: Text(l10n.renameChat),
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'summarize',
+                              child: Text(l10n.handoff),
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'prompt',
+                              child: Text(l10n.systemPromptLabel),
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'delete',
+                              child: Text(l10n.deleteChat),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: ListTile(
+                leading: const Icon(Icons.settings_outlined),
+                title: Text(l10n.settingsTitle),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                onTap: () {
+                  final navigator = Navigator.of(context);
+                  navigator.pop();
+                  navigator.push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const SettingsScreen(),
                     ),
                   );
-                }
-                return ListView.builder(
-                  itemCount: chats.length,
-                  itemBuilder: (BuildContext ctx, int index) {
-                    final chat = chats[index];
-                    return ListTile(
-                      dense: true,
-                      selected: chat.id == currentId,
-                      title: Text(
-                        chat.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      onTap: () => _openChat(context, ref, chat.id),
-                      trailing: PopupMenuButton<String>(
-                        onSelected: (String value) {
-                          switch (value) {
-                            case 'rename':
-                              _renameChat(context, ref, l10n, chat);
-                            case 'summarize':
-                              _summarizeChat(context, ref, l10n, chat);
-                            case 'prompt':
-                              _chatSystemPrompt(context, ref, chat);
-                            case 'delete':
-                              _deleteChat(context, ref, l10n, chat, currentId);
-                          }
-                        },
-                        itemBuilder: (BuildContext menuContext) =>
-                            <PopupMenuEntry<String>>[
-                          PopupMenuItem<String>(
-                            value: 'rename',
-                            child: Text(l10n.renameChat),
-                          ),
-                          PopupMenuItem<String>(
-                            value: 'summarize',
-                            child: Text(l10n.handoff),
-                          ),
-                          PopupMenuItem<String>(
-                            value: 'prompt',
-                            child: Text(l10n.systemPromptLabel),
-                          ),
-                          PopupMenuItem<String>(
-                            value: 'delete',
-                            child: Text(l10n.deleteChat),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                );
-              },
+                },
+              ),
             ),
-          ),
-          const Divider(height: 1),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: <Widget>[
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    shape: const StadiumBorder(),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 14,
-                    ),
-                  ),
-                  onPressed: () => _startNewChat(context, ref, l10n),
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: Text(l10n.newChat),
-                ),
-                const Spacer(),
-                IconButton.filledTonal(
-                  tooltip: l10n.settingsTitle,
-                  icon: const Icon(Icons.settings_outlined),
-                  onPressed: () {
-                    final navigator = Navigator.of(context);
-                    navigator.pop();
-                    navigator.push(
-                      MaterialPageRoute<void>(
-                        builder: (BuildContext routeContext) =>
-                            const SettingsScreen(),
-                      ),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-        ],
+          ],
         ),
       ),
     );

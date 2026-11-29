@@ -11,7 +11,7 @@ import 'l10n/app_localizations.dart';
 class AnyChatApp extends ConsumerWidget {
   const AnyChatApp({super.key});
 
-  static const Color _seed = Color(0xFF6750A4);
+  static const Color _seed = Color(0xFF347569);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -48,13 +48,53 @@ class AnyChatApp extends ConsumerWidget {
     return MaterialApp(
       title: 'AnyChat',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(useMaterial3: true, colorScheme: lightScheme),
-      darkTheme: ThemeData(useMaterial3: true, colorScheme: darkScheme),
+      theme: _theme(lightScheme),
+      darkTheme: _theme(darkScheme),
       themeMode: _themeMode(settings.themeMode),
       locale: localeCode == null ? null : Locale(localeCode),
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       home: const MainShell(),
+    );
+  }
+
+  static ThemeData _theme(ColorScheme scheme) {
+    final base = ThemeData(useMaterial3: true, colorScheme: scheme);
+    final fieldShape = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(16),
+      borderSide: BorderSide(color: scheme.outlineVariant),
+    );
+    return base.copyWith(
+      scaffoldBackgroundColor: scheme.surface,
+      appBarTheme: AppBarThemeData(
+        backgroundColor: scheme.surface,
+        foregroundColor: scheme.onSurface,
+        centerTitle: false,
+        titleTextStyle: base.textTheme.titleMedium?.copyWith(
+          color: scheme.onSurface,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      cardTheme: CardThemeData(
+        color: scheme.surfaceContainerLow,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: scheme.outlineVariant),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationThemeData(
+        filled: true,
+        fillColor: scheme.surfaceContainerLow,
+        border: fieldShape,
+        enabledBorder: fieldShape,
+        focusedBorder: fieldShape.copyWith(
+          borderSide: BorderSide(color: scheme.primary, width: 2),
+        ),
+      ),
+      snackBarTheme: const SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+      ),
     );
   }
 

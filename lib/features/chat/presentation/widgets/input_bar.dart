@@ -71,109 +71,107 @@ class _InputBarState extends State<InputBar> {
     final canAttach = !widget.isBusy &&
         widget.supportedModalities.isNotEmpty &&
         widget.onAttach != null;
-    final sendReady = _hasText && !widget.isBusy;
+    final sendReady =
+        (_hasText || widget.attachments.isNotEmpty) && !widget.isBusy;
+    final used = widget.contextUsed;
+    final limit = widget.contextLimit;
 
-    final showContext = widget.contextUsed != null &&
-        widget.contextLimit != null &&
-        widget.onContextTap != null;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          if (widget.attachments.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: <Widget>[
-                  for (var i = 0; i < widget.attachments.length; i++)
-                    AttachmentChip(
-                      attachment: widget.attachments[i],
-                      onRemove: remove == null ? null : () => remove(i),
-                    ),
-                ],
-              ),
+    return Center(
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 840),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+          child: Material(
+            color: scheme.surfaceContainerLow,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+              side: BorderSide(color: scheme.outlineVariant),
             ),
-          Stack(
-            children: <Widget>[
-              TextField(
-                controller: widget.controller,
-                focusNode: widget.focusNode,
-                minLines: 1,
-                maxLines: 5,
-                textInputAction: TextInputAction.newline,
-                decoration: InputDecoration(
-                  hintText: l10n.messageInputHint,
-                  filled: true,
-                  fillColor: scheme.surfaceContainerHigh,
-                  contentPadding: EdgeInsets.fromLTRB(
-                    4,
-                    12,
-                    showContext ? 84 : 52,
-                    12,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (widget.attachments.isNotEmpty)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                    child: Row(
+                      children: <Widget>[
+                        for (var i = 0; i < widget.attachments.length; i++)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: AttachmentChip(
+                              attachment: widget.attachments[i],
+                              onRemove: remove == null ? null : () => remove(i),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                  prefixIcon: IconButton(
-                    icon: const Icon(Icons.add),
-                    tooltip:
-                        canAttach ? l10n.attach : l10n.unsupportedForModel,
-                    onPressed: canAttach ? widget.onAttach : null,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(28),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-              if (showContext)
-                Positioned(
-                  right: 50,
-                  bottom: 9,
-                  child: ContextCircle(
-                    used: widget.contextUsed!,
-                    limit: widget.contextLimit!,
-                    onTap: widget.onContextTap,
+                TextField(
+                  controller: widget.controller,
+                  focusNode: widget.focusNode,
+                  minLines: 1,
+                  maxLines: 4,
+                  textInputAction: TextInputAction.newline,
+                  decoration: InputDecoration(
+                    hintText: l10n.messageInputHint,
+                    filled: false,
+                    contentPadding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
                   ),
                 ),
-              Positioned(
-                right: 6,
-                bottom: 4,
-                child: SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: widget.isBusy
-                      ? IconButton(
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+                  child: Row(
+                    children: <Widget>[
+                      IconButton(
+                        icon: const Icon(Icons.attach_file_rounded),
+                        tooltip: widget.supportedModalities.isEmpty
+                            ? l10n.unsupportedForModel
+                            : l10n.attach,
+                        onPressed: canAttach ? widget.onAttach : null,
+                      ),
+                      const Spacer(),
+                      if (used != null &&
+                          limit != null &&
+                          widget.onContextTap != null)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ContextCircle(
+                            used: used,
+                            limit: limit,
+                            onTap: widget.onContextTap,
+                            size: 36,
+                          ),
+                        ),
+                      if (widget.isBusy)
+                        IconButton.filled(
                           onPressed: widget.onStop,
                           tooltip: l10n.stop,
-                          icon: const Icon(Icons.stop),
-                          padding: EdgeInsets.zero,
+                          icon: const Icon(Icons.stop_rounded),
                           style: IconButton.styleFrom(
                             backgroundColor: scheme.error,
                             foregroundColor: scheme.onError,
                           ),
                         )
-                      : IconButton(
-                          onPressed: widget.onSend,
+                      else
+                        IconButton.filled(
+                          onPressed: sendReady ? widget.onSend : null,
                           tooltip: l10n.send,
-                          icon: const Icon(Icons.arrow_upward),
-                          padding: EdgeInsets.zero,
-                          style: IconButton.styleFrom(
-                            backgroundColor: sendReady
-                                ? scheme.primary
-                                : scheme.surfaceContainerHighest,
-                            foregroundColor: sendReady
-                                ? scheme.onPrimary
-                                : scheme.onSurfaceVariant,
-                          ),
+                          icon: const Icon(Icons.arrow_upward_rounded),
                         ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ],
+        ),
       ),
     );
   }

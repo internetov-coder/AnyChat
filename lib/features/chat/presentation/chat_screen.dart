@@ -13,7 +13,7 @@ import '../state/chat_session.dart';
 import '../state/current_chat.dart';
 import 'widgets/chat_composer.dart';
 import 'widgets/context_circle.dart';
-import 'widgets/menu_glyph.dart';
+import 'widgets/chat_header.dart';
 import 'widgets/message_bubble.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
@@ -134,55 +134,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           return const Scaffold(body: SizedBox.shrink());
         }
         return Scaffold(
+          appBar: ChatHeader(title: chat.title, onNewChat: _startNewChat),
           drawer: const ChatDrawer(),
-          body: Builder(
-            builder: (BuildContext scaffoldContext) => SafeArea(
-              child: Stack(
-                children: <Widget>[
-                  Column(
-                    children: <Widget>[
-                      if (session.busy)
-                        const LinearProgressIndicator(minHeight: 2),
-                      const SizedBox(height: 56),
-                      Expanded(
-                        child: messagesAsync.when(
-                          loading: () => const Center(
-                            child: CircularProgressIndicator(),
-                          ),
-                          error: (Object error, StackTrace stack) => Center(
-                            child: Text(l10n.errUnknown('$error')),
-                          ),
-                          data: (List<Message> allMessages) => _buildChatBody(
-                            l10n,
-                            chat,
-                            allMessages,
-                            branches,
-                            session,
-                          ),
+          body: SafeArea(
+            top: false,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 840),
+                child: Column(
+                  children: <Widget>[
+                    if (session.busy)
+                      const LinearProgressIndicator(minHeight: 2),
+                    Expanded(
+                      child: messagesAsync.when(
+                        loading: () => const Center(
+                          child: CircularProgressIndicator(),
+                        ),
+                        error: (Object error, StackTrace stack) => Center(
+                          child: Text(l10n.errUnknown('$error')),
+                        ),
+                        data: (List<Message> allMessages) => _buildChatBody(
+                          l10n, chat, allMessages, branches, session,
                         ),
                       ),
-                    ],
-                  ),
-                  Positioned(
-                    top: 4,
-                    left: 4,
-                    child: IconButton.filledTonal(
-                      tooltip: l10n.menu,
-                      icon: const MenuGlyph(),
-                      onPressed: () =>
-                          Scaffold.of(scaffoldContext).openDrawer(),
                     ),
-                  ),
-                  Positioned(
-                    top: 4,
-                    right: 4,
-                    child: IconButton.filledTonal(
-                      tooltip: l10n.newChat,
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: _startNewChat,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -261,15 +238,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       children: <Widget>[
         Expanded(
           child: messages.isEmpty
-              ? Center(
-                  child: Text(
-                    l10n.startWith,
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                  ),
-                )
+              ? const ChatWelcome()
               : ListView.builder(
                   reverse: true,
                   padding: const EdgeInsets.only(top: 8, bottom: 8),

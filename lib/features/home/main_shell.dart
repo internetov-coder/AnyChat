@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../chat/presentation/chat_screen.dart';
-import '../chat/presentation/widgets/menu_glyph.dart';
+import '../chat/presentation/widgets/chat_header.dart';
 import '../chat/presentation/widgets/chat_composer.dart';
 import '../chat/state/chat_session.dart';
 import '../chat/state/current_chat.dart';
@@ -40,7 +40,6 @@ class _EmptyHome extends ConsumerWidget {
   final AppLocalizations l10n;
 
   Future<void> _send(
-    BuildContext context,
     WidgetRef ref,
     String text,
     List<ChatAttachment> attachments,
@@ -63,52 +62,20 @@ class _EmptyHome extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     return Scaffold(
+      appBar: const ChatHeader(),
       drawer: const ChatDrawer(),
-      body: Builder(
-        builder: (BuildContext scaffoldContext) => SafeArea(
-          child: Stack(
-            children: <Widget>[
-              Column(
-                children: <Widget>[
-                  const SizedBox(height: 56),
-                  Expanded(
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: Text(
-                          l10n.startWith,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.headlineMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  ChatComposer(
-                    isBusy: false,
-                    onStop: () {},
-                    onSend: (String text, List<ChatAttachment> attachments) =>
-                        _send(context, ref, text, attachments),
-                  ),
-                ],
-              ),
-              Positioned(
-                top: 4,
-                left: 4,
-                child: Builder(
-                  builder: (BuildContext buttonContext) => IconButton(
-                    tooltip: l10n.menu,
-                    icon: const MenuGlyph(),
-                    onPressed: () =>
-                        Scaffold.of(buttonContext).openDrawer(),
-                  ),
-                ),
-              ),
-            ],
-          ),
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: <Widget>[
+            const Expanded(child: ChatWelcome()),
+            ChatComposer(
+              isBusy: false,
+              onStop: () {},
+              onSend: (text, attachments) => _send(ref, text, attachments),
+            ),
+          ],
         ),
       ),
     );
