@@ -11,8 +11,10 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
   final String? title;
   final VoidCallback? onNewChat;
 
+  static const double _height = 64;
+
   @override
-  Size get preferredSize => const Size.fromHeight(88);
+  Size get preferredSize => const Size.fromHeight(_height);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -22,59 +24,66 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
     final settings = ref.watch(settingsControllerProvider).asData?.value;
     final model = settings?.selectedModelId;
     return AppBar(
-      toolbarHeight: 88,
+      toolbarHeight: _height,
+      leadingWidth: 48,
       leading: IconButton(
         tooltip: l10n.menu,
         onPressed: () => Scaffold.of(context).openDrawer(),
         icon: const Icon(Icons.menu_rounded),
       ),
       titleSpacing: 4,
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            title ?? l10n.appTitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          TextButton(
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              minimumSize: const Size(0, 32),
-              backgroundColor: scheme.secondaryContainer,
-              foregroundColor: scheme.onSecondaryContainer,
-              alignment: Alignment.centerLeft,
-            ),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const ModelsScreen()),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Flexible(
-                  child: Text(
+      title: TextButton(
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          minimumSize: const Size(48, 48),
+          alignment: AlignmentDirectional.centerStart,
+          foregroundColor: scheme.onSurface,
+        ),
+        onPressed: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const ModelsScreen())),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title ?? l10n.appTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  Text(
                     model ?? l10n.modelsTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: scheme.onSecondaryContainer,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.primary,
                     ),
                   ),
-                ),
-                const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+            const SizedBox(width: 4),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 18,
+              color: scheme.primary,
+            ),
+          ],
+        ),
       ),
       actions: <Widget>[
         if (onNewChat != null)
-          IconButton.filledTonal(
+          IconButton(
             tooltip: l10n.newChat,
             onPressed: onNewChat,
             icon: const Icon(Icons.add_comment_outlined, size: 20),
           ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 4),
       ],
     );
   }
@@ -95,10 +104,10 @@ class ChatWelcome extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             Container(
-              width: 76,
-              height: 76,
+              width: 44,
+              height: 44,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(14),
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
@@ -111,14 +120,14 @@ class ChatWelcome extends StatelessWidget {
               child: Icon(
                 Icons.auto_awesome_rounded,
                 color: scheme.onPrimaryContainer,
-                size: 34,
+                size: 22,
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
             Text(
               l10n.startWith,
               textAlign: TextAlign.center,
-              style: theme.textTheme.headlineMedium?.copyWith(
+              style: theme.textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w700,
                 letterSpacing: -0.6,
               ),

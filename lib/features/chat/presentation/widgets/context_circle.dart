@@ -15,8 +15,8 @@ import '../../domain/models.dart';
   final limit = (override != null && override > 0)
       ? override
       : (window ?? 128000);
-  final approximate = override == null &&
-      (window == null || settings.modelContextApproximate);
+  final approximate =
+      override == null && (window == null || settings.modelContextApproximate);
   final used = estimateConversationTokens(<String>[
     if (systemPrompt.trim().isNotEmpty) systemPrompt,
     for (final message in messages)
@@ -61,32 +61,41 @@ class ContextCircle extends StatelessWidget {
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: onTap,
-        child: SizedBox(
-          width: size,
-          height: size,
-          child: Stack(
-            alignment: Alignment.center,
-            children: <Widget>[
-              Positioned.fill(
-                child: CircularProgressIndicator(
-                  value: ratio.clamp(0.0, 1.0),
-                  strokeWidth: 3,
-                  strokeCap: StrokeCap.round,
-                  backgroundColor: scheme.outlineVariant,
-                  color: color,
-                ),
-              ),
-              Text(
-                percent,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      fontSize: 8,
-                      height: 1,
-                      letterSpacing: -0.3,
-                      fontWeight: FontWeight.w700,
+        child: SizedBox.square(
+          dimension: 48,
+          child: Center(
+            child: SizedBox.square(
+              dimension: size,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Positioned.fill(
+                    child: CircularProgressIndicator(
+                      value: ratio.clamp(0.0, 1.0),
+                      strokeWidth: 3,
+                      strokeCap: StrokeCap.round,
+                      backgroundColor: scheme.outlineVariant,
                       color: color,
                     ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(5),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        percent,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          fontSize: 9,
+                          height: 1,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

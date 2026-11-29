@@ -88,7 +88,7 @@ class MessageBubble extends StatelessWidget {
       else if (message.content.isNotEmpty)
         _MessageBody(content: message.content, isUser: isUser)
       else if (error == null && !isUser)
-        Text(l10n.generating, style: generatingStyle),
+        Text(l10n.emptyReply, style: generatingStyle),
       if (error != null) ...<Widget>[
         const SizedBox(height: 6),
         Row(
@@ -118,7 +118,7 @@ class MessageBubble extends StatelessWidget {
     ];
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       child: LayoutBuilder(
         builder: (context, constraints) => Align(
           alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
@@ -149,7 +149,7 @@ class MessageBubble extends StatelessWidget {
                   maxWidth: constraints.maxWidth * (isUser ? 0.86 : 1),
                 ),
                 padding: isUser
-                    ? const EdgeInsets.symmetric(horizontal: 16, vertical: 12)
+                    ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
                     : EdgeInsets.zero,
                 decoration: isUser
                     ? BoxDecoration(
@@ -307,7 +307,7 @@ class _MessageBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final bodyStyle = theme.textTheme.bodyLarge?.copyWith(height: 1.5);
+    final bodyStyle = theme.textTheme.bodyMedium?.copyWith(height: 1.45);
     if (isUser) {
       return SelectableText(
         content,
@@ -323,7 +323,7 @@ class _MessageBody extends StatelessWidget {
         builders: <String, MarkdownElementBuilder>{'pre': CodeBlockBuilder()},
         styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
           p: bodyStyle,
-          blockSpacing: 14,
+          blockSpacing: 10,
           a: TextStyle(
             color: theme.colorScheme.primary,
             decoration: TextDecoration.underline,

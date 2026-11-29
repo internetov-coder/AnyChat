@@ -86,11 +86,11 @@ class _InputBarState extends State<InputBar> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 840),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(12, 6, 12, compact ? 6 : 12),
+          padding: EdgeInsets.fromLTRB(8, 4, 8, compact ? 4 : 8),
           child: Material(
             color: scheme.surfaceContainerLow,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(18),
               side: BorderSide(color: scheme.outlineVariant),
             ),
             clipBehavior: Clip.antiAlias,
@@ -115,64 +115,70 @@ class _InputBarState extends State<InputBar> {
                       ],
                     ),
                   ),
-                TextField(
-                  controller: widget.controller,
-                  focusNode: widget.focusNode,
-                  minLines: 1,
-                  maxLines: compact ? 2 : 4,
-                  textInputAction: TextInputAction.newline,
-                  decoration: InputDecoration(
-                    hintText: l10n.messageInputHint,
-                    hintMaxLines: 1,
-                    filled: false,
-                    contentPadding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-                  child: Row(
-                    children: <Widget>[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (widget.supportedModalities.isNotEmpty)
                       IconButton(
-                        icon: const Icon(Icons.attach_file_rounded),
-                        tooltip: widget.supportedModalities.isEmpty
-                            ? l10n.unsupportedForModel
-                            : l10n.attach,
+                        icon: const Icon(Icons.attach_file_rounded, size: 20),
+                        tooltip: l10n.attach,
                         onPressed: canAttach ? widget.onAttach : null,
+                      )
+                    else
+                      const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: widget.controller,
+                        focusNode: widget.focusNode,
+                        minLines: 1,
+                        maxLines: compact ? 2 : 4,
+                        textInputAction: TextInputAction.newline,
+                        decoration: InputDecoration(
+                          hintText: l10n.messageInputHint,
+                          hintMaxLines: 1,
+                          filled: false,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 12,
+                          ),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                        ),
                       ),
-                      const Spacer(),
-                      if (used != null &&
-                          limit != null &&
-                          widget.onContextTap != null)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ContextCircle(
-                            used: used,
-                            limit: limit,
-                            onTap: widget.onContextTap,
-                            size: 36,
-                          ),
-                        ),
-                      if (widget.isBusy)
-                        IconButton.filled(
-                          onPressed: widget.onStop,
-                          tooltip: l10n.stop,
-                          icon: const Icon(Icons.stop_rounded),
-                          style: IconButton.styleFrom(
-                            backgroundColor: scheme.error,
-                            foregroundColor: scheme.onError,
-                          ),
-                        )
-                      else
-                        IconButton.filled(
-                          onPressed: sendReady ? widget.onSend : null,
-                          tooltip: l10n.send,
-                          icon: const Icon(Icons.arrow_upward_rounded),
-                        ),
-                    ],
-                  ),
+                    ),
+                    if (used != null &&
+                        limit != null &&
+                        widget.onContextTap != null)
+                      ContextCircle(
+                        used: used,
+                        limit: limit,
+                        onTap: widget.onContextTap,
+                        size: 30,
+                      ),
+                    IconButton.filled(
+                      onPressed: widget.isBusy
+                          ? widget.onStop
+                          : sendReady
+                          ? widget.onSend
+                          : null,
+                      tooltip: widget.isBusy ? l10n.stop : l10n.send,
+                      icon: Icon(
+                        widget.isBusy
+                            ? Icons.stop_rounded
+                            : Icons.arrow_upward_rounded,
+                        size: 20,
+                      ),
+                      style: IconButton.styleFrom(
+                        backgroundColor: widget.isBusy
+                            ? scheme.error
+                            : scheme.primary,
+                        foregroundColor: widget.isBusy
+                            ? scheme.onError
+                            : scheme.onPrimary,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

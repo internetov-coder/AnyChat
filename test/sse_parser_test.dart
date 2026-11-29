@@ -41,6 +41,13 @@ void main() {
       expect(events.single.data, 'x');
     });
 
+    test('accepts CR and skips LF split across chunks', () {
+      final parser = SseParser();
+      expect(parser.addText('data: first\r'), isEmpty);
+      expect(parser.addText('\ndata: second\r\r').single.data, 'first\nsecond');
+      expect(parser.addText('data: third\r\r').single.data, 'third');
+    });
+
     test('ignores comment lines', () {
       final parser = SseParser();
       final events = parser.addText(': keep-alive\ndata: y\n\n');

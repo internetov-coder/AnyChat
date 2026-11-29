@@ -58,7 +58,8 @@ ChatParams _params({
     baseUrl: baseUrl,
     model: model,
     maxTokens: maxTokens,
-    turns: turns ??
+    turns:
+        turns ??
         const <ChatTurn>[
           ChatTurn(role: 'system', content: 'Be brief.'),
           ChatTurn(role: 'user', content: 'Hi'),
@@ -133,8 +134,10 @@ void main() {
       final user = messages.first as Map<String, dynamic>;
       final content = user['content'] as List<dynamic>;
       expect(content, hasLength(2));
-      expect(content[0],
-          <String, dynamic>{'type': 'text', 'text': 'look at this'});
+      expect(content[0], <String, dynamic>{
+        'type': 'text',
+        'text': 'look at this',
+      });
       final image = content[1] as Map<String, dynamic>;
       expect(image['type'], 'image_url');
       expect(
@@ -171,9 +174,7 @@ void main() {
           apiKey: 'k',
           baseUrl: 'https://api.openai.com/v1',
           model: 'o3-mini',
-          turns: const <ChatTurn>[
-            ChatTurn(role: 'user', content: 'think'),
-          ],
+          turns: const <ChatTurn>[ChatTurn(role: 'user', content: 'think')],
           reasoningEffort: 'high',
         ),
       );
@@ -183,9 +184,7 @@ void main() {
           apiKey: 'k',
           baseUrl: 'https://api.openai.com/v1',
           model: 'gpt-4o-mini',
-          turns: const <ChatTurn>[
-            ChatTurn(role: 'user', content: 'hi'),
-          ],
+          turns: const <ChatTurn>[ChatTurn(role: 'user', content: 'hi')],
         ),
       );
       expect(plain.body.containsKey('reasoning_effort'), isFalse);
@@ -211,10 +210,12 @@ void main() {
         '{"id":"plain/text","reasoning_options":[{"type":"budget_tokens","min":1,"max":81920}]}]}',
       );
       expect(models, hasLength(3));
-      expect(
-        models[0].reasoningEfforts,
-        <String>['none', 'low', 'medium', 'high'],
-      );
+      expect(models[0].reasoningEfforts, <String>[
+        'none',
+        'low',
+        'medium',
+        'high',
+      ]);
       expect(
         models[1].reasoningEfforts,
         containsAll(<String>['max', 'high', 'low', 'none']),
@@ -257,7 +258,10 @@ void main() {
 
     test('chat request url, headers and body', () {
       final request = adapter.buildChatRequest(
-        _params(baseUrl: 'https://api.anthropic.com/v1', model: 'claude-3-7-sonnet'),
+        _params(
+          baseUrl: 'https://api.anthropic.com/v1',
+          model: 'claude-3-7-sonnet',
+        ),
       );
       expect(request.url, 'https://api.anthropic.com/v1/messages');
       expect(request.headers['x-api-key'], 'sk-test-key');
@@ -425,12 +429,12 @@ void main() {
       final parts =
           (contents.first as Map<String, dynamic>)['parts'] as List<dynamic>;
       expect(parts, hasLength(2));
-      expect(
-        parts[1],
-        <String, dynamic>{
-          'inlineData': <String, dynamic>{'mimeType': 'video/mp4', 'data': 'AAAA'},
+      expect(parts[1], <String, dynamic>{
+        'inlineData': <String, dynamic>{
+          'mimeType': 'video/mp4',
+          'data': 'AAAA',
         },
-      );
+      });
     });
 
     test('parses models and drops non-generative ones', () {
@@ -464,7 +468,8 @@ void main() {
     test('openai in-stream error becomes ApiError', () {
       final adapter = OpenAIAdapter();
       expect(
-        () => adapter.parseStreamData('{"error":{"code":429,"message":"slow"}}'),
+        () =>
+            adapter.parseStreamData('{"error":{"code":429,"message":"slow"}}'),
         throwsA(
           isA<ApiError>().having((e) => e.type, 'type', ApiErrorType.rateLimit),
         ),
@@ -498,8 +503,11 @@ void main() {
           '{"type":"error","error":{"type":"overloaded_error","message":"busy"}}',
         ),
         throwsA(
-          isA<ApiError>()
-              .having((e) => e.type, 'type', ApiErrorType.serverError),
+          isA<ApiError>().having(
+            (e) => e.type,
+            'type',
+            ApiErrorType.serverError,
+          ),
         ),
       );
     });
@@ -513,7 +521,9 @@ void main() {
         'Hello',
       );
       expect(
-        () => adapter.parseStreamData('{"promptFeedback":{"blockReason":"SAFETY"}}'),
+        () => adapter.parseStreamData(
+          '{"promptFeedback":{"blockReason":"SAFETY"}}',
+        ),
         throwsA(isA<ApiError>()),
       );
     });
@@ -524,14 +534,14 @@ void main() {
       final adapter = OpenAIAdapter();
       final fake = _FakeHttpAdapter(
         statusCode: 200,
-        body: 'data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n'
+        body:
+            'data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n'
             'data: {"choices":[{"delta":{"content":"lo"}}]}\n\n'
             'data: [DONE]\n\n',
       );
       final dio = _dioWith(fake);
 
-      final deltas =
-          await adapter.streamChat(_params(), dio: dio).toList();
+      final deltas = await adapter.streamChat(_params(), dio: dio).toList();
 
       expect(deltas, <String>['Hel', 'lo']);
       expect(
@@ -542,8 +552,25 @@ void main() {
       final sent = jsonDecode(fake.lastRequestBody!) as Map<String, dynamic>;
       expect(sent['model'], 'gpt-4o-mini');
       expect(sent['stream'], isTrue);
+      expect(fake.lastRequest!.connectTimeout, _params().timeout);
+      expect(fake.lastRequest!.sendTimeout, _params().timeout);
+      expect(fake.lastRequest!.receiveTimeout, _params().timeout);
       expect((sent['messages'] as List).length, 4);
     });
+
+    test(
+      'keeps the last delta when a gateway closes without a blank line',
+      () async {
+        final fake = _FakeHttpAdapter(
+          statusCode: 200,
+          body: 'data: {"choices":[{"delta":{"content":"last"}}]}',
+        );
+        final deltas = await OpenAIAdapter()
+            .streamChat(_params(), dio: _dioWith(fake))
+            .toList();
+        expect(deltas, ['last']);
+      },
+    );
 
     test('non-2xx response throws a normalized ApiError', () async {
       final adapter = OpenAIAdapter();

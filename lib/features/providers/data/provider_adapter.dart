@@ -126,7 +126,10 @@ abstract class ProviderAdapter {
   ChatRequest buildChatRequest(ChatParams params);
 
   /// GET request listing the provider's models.
-  ChatRequest buildModelsRequest({required String apiKey, required String baseUrl});
+  ChatRequest buildModelsRequest({
+    required String apiKey,
+    required String baseUrl,
+  });
 
   /// Parses the `/models` payload (or returns an empty list on garbage).
   List<ModelInfo> parseModels(String jsonBody);
@@ -157,6 +160,8 @@ abstract class ProviderAdapter {
           responseType: ResponseType.stream,
           validateStatus: (_) => true,
           connectTimeout: params.timeout,
+          sendTimeout: params.timeout,
+          receiveTimeout: params.timeout,
         ),
         data: request.body,
         cancelToken: cancelToken,
@@ -175,26 +180,20 @@ abstract class ProviderAdapter {
       );
     }
 
-    if (status < 200 || status >= 300) {
-      final raw = await utf8.decoder.bind(bodyStream).join();
-      throw ApiError.fromResponse(
-        statusCode: status,
-        body: raw,
-        format: format,
-        headers: response.headers.map,
-      );
-    }
-
     try {
-      final parser = SseParser();
-      final events =
-          utf8.decoder.bind(bodyStream).expand<SseEvent>(parser.addText);
-      await for (final event in events) {
-        final delta = parseStreamData(event.data);
-        if (delta == null) return;
-        if (delta.isNotEmpty) yield delta;
+      if (status < 200 || status >= 300) {
+        final raw = await const Utf8Decoder(allowMalformed: true)
+            .bind(bodyStream)
+            .join();
+        throw ApiError.fromResponse(
+          statusCode: status,
+          body: raw,
+          format: format,
+          headers: response.headers.map,
+        );
       }
-      for (final event in parser.close()) {
+
+      await for (final event in SseParser.parseBytes(bodyStream)) {
         final delta = parseStreamData(event.data);
         if (delta == null) return;
         if (delta.isNotEmpty) yield delta;
@@ -205,11 +204,7 @@ abstract class ProviderAdapter {
       if (e.type == DioExceptionType.cancel) rethrow;
       throw ApiError.fromDio(e, format);
     } on SocketException catch (e) {
-      throw ApiError(
-        type: ApiErrorType.networkError,
-        raw: '$e',
-        cause: e,
-      );
+      throw ApiError(type: ApiErrorType.networkError, raw: '$e', cause: e);
     } catch (e) {
       throw ApiError(type: ApiErrorType.unknown, raw: '$e', cause: e);
     }
@@ -260,14 +255,16 @@ abstract class ProviderAdapter {
       if (turn.content.trim().isEmpty && turn.attachments.isEmpty) continue;
       if (merged.isNotEmpty && merged.last.role == turn.role) {
         final previous = merged.removeLast();
-        merged.add(ChatTurn(
-          role: turn.role,
-          content: _joinText(previous.content, turn.content),
-          attachments: <chat.ChatAttachment>[
-            ...previous.attachments,
-            ...turn.attachments,
-          ],
-        ));
+        merged.add(
+          ChatTurn(
+            role: turn.role,
+            content: _joinText(previous.content, turn.content),
+            attachments: <chat.ChatAttachment>[
+              ...previous.attachments,
+              ...turn.attachments,
+            ],
+          ),
+        );
       } else {
         merged.add(turn);
       }

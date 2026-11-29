@@ -62,7 +62,7 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(8),
             child: Text(code, style: baseStyle, softWrap: true),
           ),
         ],

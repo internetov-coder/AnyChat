@@ -32,7 +32,7 @@ class ChatDrawer extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
               child: Row(
                 children: <Widget>[
                   CircleAvatar(
@@ -53,7 +53,7 @@ class ChatDrawer extends ConsumerWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
               child: FilledButton.icon(
                 onPressed: () => _startNewChat(context, ref, l10n),
                 icon: const Icon(Icons.add_rounded),
@@ -61,7 +61,7 @@ class ChatDrawer extends ConsumerWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
               child: Text(
                 l10n.recentChats,
                 style: theme.textTheme.titleSmall?.copyWith(
@@ -90,7 +90,7 @@ class ChatDrawer extends ConsumerWidget {
                     );
                   }
                   return ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     itemCount: chats.length,
                     itemBuilder: (BuildContext ctx, int index) {
                       final chat = chats[index];

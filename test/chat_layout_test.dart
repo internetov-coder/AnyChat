@@ -64,6 +64,12 @@ void main() {
           final l10n = AppLocalizations.of(tester.element(field));
           await tester.tap(find.byTooltip(l10n.stop));
           expect(stopped, isTrue);
+          final composer = find.byType(InputBar);
+          final multilineHeight = tester.getSize(composer).height;
+          controller.text = 'One';
+          await tester.pumpAndSettle();
+          expect(tester.getSize(composer).height, lessThan(multilineHeight));
+          expect(tester.getSize(composer).height, lessThanOrEqualTo(80));
           expect(tester.takeException(), isNull);
 
           await tester.pumpWidget(const SizedBox.shrink());

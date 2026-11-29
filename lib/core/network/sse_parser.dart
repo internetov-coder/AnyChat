@@ -22,7 +22,10 @@ class SseEvent {
 /// Feed arbitrary text chunks with [addText]; the parser buffers partial
 /// lines, so a chunk may end in the middle of a word or a JSON document.
 class SseParser {
+  static final _lineBreak = RegExp(r'[\r\n]');
+
   String _buffer = '';
+  bool _skipLineFeed = false;
   final List<String> _dataLines = <String>[];
   String? _eventName;
   String? _id;
@@ -30,16 +33,21 @@ class SseParser {
   /// Feeds [chunk] and returns every event completed by it.
   List<SseEvent> addText(String chunk) {
     final events = <SseEvent>[];
-    _buffer += chunk;
-    var index = _buffer.indexOf('\n');
-    while (index != -1) {
-      var line = _buffer.substring(0, index);
-      _buffer = _buffer.substring(index + 1);
-      if (line.endsWith('\r')) {
-        line = line.substring(0, line.length - 1);
+    var start = 0;
+    for (final match in _lineBreak.allMatches(chunk)) {
+      final index = match.start;
+      if (index == start && _skipLineFeed && match.group(0) == '\n') {
+        _skipLineFeed = false;
+      } else {
+        _handleLine(_buffer + chunk.substring(start, index), events);
+        _buffer = '';
+        _skipLineFeed = match.group(0) == '\r';
       }
-      _handleLine(line, events);
-      index = _buffer.indexOf('\n');
+      start = match.end;
+    }
+    if (start < chunk.length) {
+      _buffer += chunk.substring(start);
+      _skipLineFeed = false;
     }
     return events;
   }
@@ -48,12 +56,8 @@ class SseParser {
   List<SseEvent> close() {
     final events = <SseEvent>[];
     if (_buffer.isNotEmpty) {
-      var line = _buffer;
+      _handleLine(_buffer, events);
       _buffer = '';
-      if (line.endsWith('\r')) {
-        line = line.substring(0, line.length - 1);
-      }
-      _handleLine(line, events);
     }
     _dispatch(events);
     return events;
@@ -90,11 +94,13 @@ class SseParser {
       _eventName = null;
       return;
     }
-    events.add(SseEvent(
-      event: _eventName ?? 'message',
-      data: _dataLines.join('\n'),
-      id: _id,
-    ));
+    events.add(
+      SseEvent(
+        event: _eventName ?? 'message',
+        data: _dataLines.join('\n'),
+        id: _id,
+      ),
+    );
     _dataLines.clear();
     _eventName = null;
   }

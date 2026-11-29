@@ -21,6 +21,7 @@
   "delete": "Delete",
   "apply": "Apply",
   "loading": "Loading…",
+  "emptyReply": "No reply text",
   "generating": "Generating…",
   "emptyChatHint": "Send your first message to start the conversation.",
   "startWith": "What should we start with?",

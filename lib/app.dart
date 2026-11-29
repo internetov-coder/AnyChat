@@ -57,11 +57,11 @@ class AnyChatApp extends ConsumerWidget {
   static ThemeData _theme(ColorScheme scheme) {
     final base = ThemeData(useMaterial3: true, colorScheme: scheme);
     final fieldShape = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(12),
       borderSide: BorderSide(color: scheme.outlineVariant),
     );
     final panelShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(14),
       side: BorderSide(color: scheme.outlineVariant),
     );
     return base.copyWith(
@@ -103,6 +103,8 @@ class AnyChatApp extends ConsumerWidget {
       ),
       listTileTheme: ListTileThemeData(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        minVerticalPadding: 4,
+        horizontalTitleGap: 10,
         selectedTileColor: scheme.secondaryContainer,
         selectedColor: scheme.onSecondaryContainer,
         iconColor: scheme.onSurfaceVariant,
@@ -113,6 +115,10 @@ class AnyChatApp extends ConsumerWidget {
       ),
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 10,
+        ),
         helperMaxLines: 4,
         errorMaxLines: 4,
         fillColor: scheme.surfaceContainerLow,
