@@ -81,7 +81,7 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
         ),
       ),
       actions: <Widget>[
-        if (branchMenu case final menu?) menu,
+        ?branchMenu,
         if (onNewChat != null)
           IconButton(
             tooltip: l10n.newChat,
