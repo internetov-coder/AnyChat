@@ -7,10 +7,11 @@ import '../../../models/presentation/models_screen.dart';
 import '../../../settings/state/settings_controller.dart';
 
 class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
-  const ChatHeader({super.key, this.title, this.onNewChat});
+  const ChatHeader({super.key, this.title, this.onNewChat, this.branchMenu});
 
   final String? title;
   final VoidCallback? onNewChat;
+  final Widget? branchMenu;
 
   static const double _height = 64;
 
@@ -80,6 +81,7 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
         ),
       ),
       actions: <Widget>[
+        if (branchMenu case final menu?) menu,
         if (onNewChat != null)
           IconButton(
             tooltip: l10n.newChat,

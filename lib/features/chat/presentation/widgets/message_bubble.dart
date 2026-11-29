@@ -246,16 +246,23 @@ class _BranchPager extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final labels = MaterialLocalizations.of(context);
     return Container(
       margin: const EdgeInsets.only(right: 4),
       decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
         border: Border.all(color: scheme.outlineVariant),
         borderRadius: BorderRadius.circular(15),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          _arrow(context, Icons.chevron_left, pager.onPrev),
+          _arrow(
+            context,
+            Icons.chevron_left,
+            labels.previousPageTooltip,
+            pager.onPrev,
+          ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 1),
             child: Text(
@@ -266,26 +273,27 @@ class _BranchPager extends StatelessWidget {
               ),
             ),
           ),
-          _arrow(context, Icons.chevron_right, pager.onNext),
+          _arrow(
+            context,
+            Icons.chevron_right,
+            labels.nextPageTooltip,
+            pager.onNext,
+          ),
         ],
       ),
     );
   }
 
-  Widget _arrow(BuildContext context, IconData icon, VoidCallback? onTap) {
-    final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      customBorder: const CircleBorder(),
-      child: SizedBox(
-        width: 48,
-        height: 48,
-        child: Icon(
-          icon,
-          size: 18,
-          color: onTap == null ? scheme.outline : scheme.onSurfaceVariant,
-        ),
-      ),
+  Widget _arrow(
+    BuildContext context,
+    IconData icon,
+    String tooltip,
+    VoidCallback? onTap,
+  ) {
+    return IconButton(
+      onPressed: onTap,
+      tooltip: tooltip,
+      icon: Icon(icon, size: 18),
     );
   }
 }

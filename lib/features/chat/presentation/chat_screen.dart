@@ -7,6 +7,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../home/chat_drawer.dart';
 import '../../settings/app_settings.dart';
 import '../../settings/state/settings_controller.dart';
+import '../domain/answer_variants.dart';
 import '../domain/models.dart';
 import '../state/chat_providers.dart';
 import '../state/chat_session.dart';
@@ -133,7 +134,31 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           return const Scaffold(body: SizedBox.shrink());
         }
         return Scaffold(
-          appBar: ChatHeader(title: chat.title, onNewChat: _startNewChat),
+          appBar: ChatHeader(
+            title: chat.title,
+            onNewChat: _startNewChat,
+            branchMenu: branches.length < 2
+                ? null
+                : PopupMenuButton<int>(
+                    icon: const Icon(Icons.account_tree_outlined, size: 20),
+                    tooltip: l10n.branches,
+                    enabled: !session.isStreaming && !session.busy,
+                    initialValue: chat.activeBranchId,
+                    onSelected: _switchTo,
+                    itemBuilder: (context) => [
+                      for (final branch in branches)
+                        CheckedPopupMenuItem<int>(
+                          value: branch.id,
+                          checked: branch.id == chat.activeBranchId,
+                          child: Text(
+                            branch.name == 'main'
+                                ? l10n.branchMain
+                                : branch.name,
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
           drawer: const ChatDrawer(),
           body: SafeArea(
             top: false,
@@ -197,11 +222,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
     final usage = computeContextUsage(settings, messages, systemPrompt);
 
+    final replyVariants = answerVariants(
+      branches: branches,
+      messages: allMessages,
+      activeBranchId: branchId,
+    );
+
+    // For branches without a recorded reply fork, keep the original chooser.
     // The anchor is the message that actually differs between this branch and
     // a sibling (falling back to the last answer): the ‹1/2› pager and its
     // actions live there, so they never jump to newer messages.
     Message? anchor;
-    if (branches.length > 1) {
+    if (replyVariants.isEmpty && branches.length > 1) {
       search:
       for (final sibling in branches) {
         if (sibling.id == branchId) continue;
@@ -255,27 +287,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     final isStreaming =
                         session.isStreaming &&
                         session.streamingMessageId == message.id;
-                    final isAnchor = message.id == anchorId;
-                    final canRegenerate = isAssistant && (isLast || isAnchor);
+                    final variants =
+                        replyVariants[message.id] ??
+                        (message.id == anchorId
+                            ? branches.map((branch) => branch.id).toList()
+                            : null);
+                    final canRegenerate =
+                        isAssistant && (isLast || variants != null);
                     BranchPager? branchPager;
-                    if (isAnchor &&
-                        branches.length > 1 &&
-                        !session.isStreaming &&
-                        !session.busy) {
-                      var index = branches.indexWhere(
-                        (Branch b) => b.id == chat.activeBranchId,
-                      );
-                      if (index < 0) index = 0;
-                      branchPager = (
-                        current: index + 1,
-                        total: branches.length,
-                        onPrev: index > 0
-                            ? () => _switchTo(branches[index - 1].id)
-                            : null,
-                        onNext: index < branches.length - 1
-                            ? () => _switchTo(branches[index + 1].id)
-                            : null,
-                      );
+                    if (variants != null) {
+                      final selected = variants.indexOf(branchId ?? -1);
+                      if (selected >= 0) {
+                        final canSwitch = !session.isStreaming && !session.busy;
+                        branchPager = (
+                          current: selected + 1,
+                          total: variants.length,
+                          onPrev: canSwitch && selected > 0
+                              ? () => _switchTo(variants[selected - 1])
+                              : null,
+                          onNext: canSwitch && selected + 1 < variants.length
+                              ? () => _switchTo(variants[selected + 1])
+                              : null,
+                        );
+                      }
                     }
                     return MessageBubble(
                       message: message,
@@ -292,9 +326,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 .read(chatSessionProvider.notifier)
                                 .regenerate(
                                   widget.chatId,
-                                  targetMessageId: isAnchor && !isLast
-                                      ? message.id
-                                      : null,
+                                  targetMessageId: message.id,
                                 )
                           : null,
                       branchPager: branchPager,
