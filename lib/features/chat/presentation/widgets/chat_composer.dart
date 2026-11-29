@@ -18,11 +18,15 @@ class ChatComposer extends ConsumerStatefulWidget {
     required this.onStop,
     required this.keyboardVisible,
     required this.onSend,
+    this.controller,
+    this.focusNode,
     this.contextUsed,
     this.contextLimit,
     this.onContextTap,
   });
 
+  final TextEditingController? controller;
+  final FocusNode? focusNode;
   final bool isBusy;
   final bool keyboardVisible;
   final VoidCallback onStop;
@@ -39,15 +43,19 @@ class ChatComposer extends ConsumerStatefulWidget {
 class _ChatComposerState extends ConsumerState<ChatComposer> {
   static const int _maxAttachmentBytes = 20 * 1024 * 1024;
 
-  final TextEditingController _controller = TextEditingController();
-  final FocusNode _focus = FocusNode();
+  final _localController = TextEditingController();
+  final _localFocus = FocusNode();
+
+  TextEditingController get _controller =>
+      widget.controller ?? _localController;
+  FocusNode get _focus => widget.focusNode ?? _localFocus;
 
   final List<ChatAttachment> _pending = <ChatAttachment>[];
 
   @override
   void dispose() {
-    _controller.dispose();
-    _focus.dispose();
+    _localController.dispose();
+    _localFocus.dispose();
     super.dispose();
   }
 

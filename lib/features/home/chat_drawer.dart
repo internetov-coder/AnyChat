@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app_providers.dart';
+import '../../core/theme/anychat_mark.dart';
 import '../../l10n/app_localizations.dart';
 import '../settings/presentation/settings_screen.dart';
 import '../chat/domain/models.dart';
@@ -35,11 +36,7 @@ class ChatDrawer extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
               child: Row(
                 children: <Widget>[
-                  CircleAvatar(
-                    backgroundColor: theme.colorScheme.primaryContainer,
-                    foregroundColor: theme.colorScheme.onPrimaryContainer,
-                    child: const Icon(Icons.auto_awesome_rounded, size: 20),
-                  ),
+                  const AnyChatMark(size: 34),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(

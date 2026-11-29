@@ -19,10 +19,12 @@ class CurrentChat extends _$CurrentChat {
     state = AsyncData(chatId);
   }
 
-  Future<void> startNewChat(String title) async {
-    final created =
-        await ref.read(chatRepositoryProvider).createChat(title: title);
+  Future<int> startNewChat(String title) async {
+    final created = await ref
+        .read(chatRepositoryProvider)
+        .createChat(title: title);
     state = AsyncData(created.chatId);
+    return created.chatId;
   }
 
   void closeChat() {

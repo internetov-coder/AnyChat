@@ -50,11 +50,29 @@ class _InputBarState extends State<InputBar> {
     super.initState();
     _hasText = widget.controller.text.trim().isNotEmpty;
     widget.controller.addListener(_onTextChanged);
+    widget.focusNode.addListener(_onFocusChanged);
   }
+
+  @override
+  void didUpdateWidget(covariant InputBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onTextChanged);
+      _hasText = widget.controller.text.trim().isNotEmpty;
+      widget.controller.addListener(_onTextChanged);
+    }
+    if (oldWidget.focusNode != widget.focusNode) {
+      oldWidget.focusNode.removeListener(_onFocusChanged);
+      widget.focusNode.addListener(_onFocusChanged);
+    }
+  }
+
+  void _onFocusChanged() => setState(() {});
 
   @override
   void dispose() {
     widget.controller.removeListener(_onTextChanged);
+    widget.focusNode.removeListener(_onFocusChanged);
     super.dispose();
   }
 
@@ -88,10 +106,15 @@ class _InputBarState extends State<InputBar> {
         child: Padding(
           padding: EdgeInsets.fromLTRB(8, 4, 8, compact ? 4 : 8),
           child: Material(
+            animationDuration: const Duration(milliseconds: 120),
             color: scheme.surfaceContainerLow,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(18),
-              side: BorderSide(color: scheme.outlineVariant),
+              side: BorderSide(
+                color: widget.focusNode.hasFocus
+                    ? scheme.primary
+                    : scheme.outlineVariant,
+              ),
             ),
             clipBehavior: Clip.antiAlias,
             child: Column(

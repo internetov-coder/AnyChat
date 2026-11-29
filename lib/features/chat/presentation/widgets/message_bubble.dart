@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/errors/api_error.dart';
 import '../../../../core/errors/error_localizer.dart';
 import '../../domain/models.dart';
+import '../../../../core/theme/anychat_mark.dart';
 import '../../../../l10n/app_localizations.dart';
 import 'attachment_view.dart';
 import 'code_block.dart';
@@ -134,12 +135,8 @@ class MessageBubble extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Icon(
-                        Icons.auto_awesome_rounded,
-                        size: 16,
-                        color: scheme.primary,
-                      ),
-                      const SizedBox(width: 8),
+                      const AnyChatMark(size: 20),
+                      const SizedBox(width: 6),
                       Text(l10n.appTitle, style: theme.textTheme.titleSmall),
                     ],
                   ),
@@ -155,9 +152,9 @@ class MessageBubble extends StatelessWidget {
                     ? BoxDecoration(
                         color: scheme.primaryContainer,
                         borderRadius: const BorderRadius.only(
-                          topLeft: Radius.circular(20),
-                          topRight: Radius.circular(20),
-                          bottomLeft: Radius.circular(20),
+                          topLeft: Radius.circular(14),
+                          topRight: Radius.circular(14),
+                          bottomLeft: Radius.circular(14),
                           bottomRight: Radius.circular(6),
                         ),
                       )

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/theme/anychat_mark.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../models/presentation/models_screen.dart';
 import '../../../settings/state/settings_controller.dart';
@@ -29,7 +30,7 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
       leading: IconButton(
         tooltip: l10n.menu,
         onPressed: () => Scaffold.of(context).openDrawer(),
-        icon: const Icon(Icons.menu_rounded),
+        icon: const Icon(Icons.menu_open_rounded),
       ),
       titleSpacing: 4,
       title: TextButton(
@@ -54,7 +55,9 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
                     title ?? l10n.appTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: scheme.onSurface,
+                    ),
                   ),
                   Text(
                     model ?? l10n.modelsTitle,
@@ -90,7 +93,9 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
 }
 
 class ChatWelcome extends StatelessWidget {
-  const ChatWelcome({super.key});
+  const ChatWelcome({super.key, this.onPrompt});
+
+  final ValueChanged<String>? onPrompt;
 
   @override
   Widget build(BuildContext context) {
@@ -100,49 +105,85 @@ class ChatWelcome extends StatelessWidget {
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: <Color>[
-                    scheme.primaryContainer,
-                    scheme.secondaryContainer,
-                  ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const AnyChatMark(size: 52),
+              const SizedBox(height: 12),
+              Text(
+                l10n.startWith,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.6,
                 ),
               ),
-              child: Icon(
-                Icons.auto_awesome_rounded,
-                color: scheme.onPrimaryContainer,
-                size: 22,
+              const SizedBox(height: 8),
+              Text(
+                l10n.emptyChatHint,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              l10n.startWith,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.6,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              l10n.emptyChatHint,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ],
+              if (onPrompt case final select?) ...[
+                const SizedBox(height: 18),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    _starter(
+                      context,
+                      Icons.lightbulb_outline_rounded,
+                      l10n.starterExplain,
+                      l10n.promptExplain,
+                      select,
+                    ),
+                    _starter(
+                      context,
+                      Icons.edit_outlined,
+                      l10n.starterWrite,
+                      l10n.promptWrite,
+                      select,
+                    ),
+                    _starter(
+                      context,
+                      Icons.code_rounded,
+                      l10n.starterCode,
+                      l10n.promptCode,
+                      select,
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _starter(
+    BuildContext context,
+    IconData icon,
+    String label,
+    String prompt,
+    ValueChanged<String> select,
+  ) {
+    final colors = Theme.of(context).colorScheme;
+    return OutlinedButton.icon(
+      onPressed: () => select(prompt),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 40),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        backgroundColor: colors.surfaceContainerLow,
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      icon: Icon(icon, size: 16),
+      label: Text(label),
     );
   }
 }

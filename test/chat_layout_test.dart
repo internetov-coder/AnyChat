@@ -6,6 +6,41 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   for (final language in ['en', 'ru', 'uk']) {
+    testWidgets('welcome suggestions stay actionable ($language)', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 480);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      String? prompt;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: Locale(language),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Scaffold(body: ChatWelcome(onPrompt: (text) => prompt = text)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(ChatWelcome)),
+      );
+      final starter = find.text(l10n.starterCode);
+      await tester.ensureVisible(starter);
+      await tester.pumpAndSettle();
+      await tester.tap(starter);
+      expect(prompt, l10n.promptCode);
+      expect(tester.takeException(), isNull);
+    });
+
     for (final brightness in Brightness.values) {
       testWidgets(
         'chat composer fits at large text size ($language, ${brightness.name})',

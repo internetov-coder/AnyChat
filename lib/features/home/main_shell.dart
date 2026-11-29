@@ -24,7 +24,7 @@ class MainShell extends ConsumerWidget {
           Scaffold(body: Center(child: Text(l10n.errUnknown('$error')))),
       data: (int? chatId) {
         if (chatId == null) {
-          return _EmptyHome(l10n: l10n);
+          return const _EmptyHome();
         }
         return ChatScreen(key: ValueKey<int>(chatId), chatId: chatId);
       },
@@ -32,32 +32,46 @@ class MainShell extends ConsumerWidget {
   }
 }
 
-class _EmptyHome extends ConsumerWidget {
-  const _EmptyHome({required this.l10n});
+class _EmptyHome extends ConsumerStatefulWidget {
+  const _EmptyHome();
 
-  final AppLocalizations l10n;
+  @override
+  ConsumerState<_EmptyHome> createState() => _EmptyHomeState();
+}
 
-  Future<void> _send(
-    WidgetRef ref,
-    String text,
-    List<ChatAttachment> attachments,
-  ) async {
-    final shell = ref.read(currentChatProvider.notifier);
-    await shell.startNewChat(l10n.newChat);
-    final current = ref.read(currentChatProvider);
-    final newChatId = current.when<int?>(
-      data: (int? value) => value,
-      loading: () => null,
-      error: (Object error, StackTrace stack) => null,
+class _EmptyHomeState extends ConsumerState<_EmptyHome> {
+  final _draft = TextEditingController();
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _draft.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _insertPrompt(String prompt) {
+    final draft = _draft.text.trimRight();
+    final text = draft.isEmpty ? prompt : '$draft\n$prompt';
+    _draft.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
     );
-    if (newChatId == null) return;
-    await ref
-        .read(chatSessionProvider.notifier)
-        .send(newChatId, text, attachments: attachments);
+    _focus.requestFocus();
+  }
+
+  Future<void> _send(String text, List<ChatAttachment> attachments) async {
+    final shell = ref.read(currentChatProvider.notifier);
+    final session = ref.read(chatSessionProvider.notifier);
+    final newChatId = await shell.startNewChat(
+      AppLocalizations.of(context).newChat,
+    );
+    await session.send(newChatId, text, attachments: attachments);
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       appBar: const ChatHeader(),
       drawer: const ChatDrawer(),
@@ -65,12 +79,18 @@ class _EmptyHome extends ConsumerWidget {
         top: false,
         child: Column(
           children: <Widget>[
-            const Expanded(child: ChatWelcome()),
+            Expanded(
+              child: ChatWelcome(
+                onPrompt: keyboardVisible ? null : _insertPrompt,
+              ),
+            ),
             ChatComposer(
               isBusy: false,
-              keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
+              keyboardVisible: keyboardVisible,
+              controller: _draft,
+              focusNode: _focus,
               onStop: () {},
-              onSend: (text, attachments) => _send(ref, text, attachments),
+              onSend: _send,
             ),
           ],
         ),

@@ -11,7 +11,7 @@ import 'l10n/app_localizations.dart';
 class AnyChatApp extends ConsumerWidget {
   const AnyChatApp({super.key});
 
-  static const Color _seed = Color(0xFF347569);
+  static const Color _seed = Color(0xFF5655BA);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -105,13 +105,18 @@ class AnyChatApp extends ConsumerWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         minVerticalPadding: 4,
         horizontalTitleGap: 10,
-        selectedTileColor: scheme.secondaryContainer,
-        selectedColor: scheme.onSecondaryContainer,
+        selectedTileColor: scheme.primaryContainer,
+        selectedColor: scheme.onPrimaryContainer,
         iconColor: scheme.onSurfaceVariant,
       ),
       dividerTheme: DividerThemeData(color: scheme.outlineVariant),
       filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(minimumSize: const Size(48, 44)),
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(48, 44),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
       ),
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
