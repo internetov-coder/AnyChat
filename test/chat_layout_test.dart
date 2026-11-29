@@ -1,0 +1,73 @@
+import 'package:anychat/features/chat/presentation/widgets/chat_header.dart';
+import 'package:anychat/features/chat/presentation/widgets/input_bar.dart';
+import 'package:anychat/l10n/app_localizations.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  for (final language in ['en', 'ru', 'uk']) {
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        'chat composer fits at large text size ($language, ${brightness.name})',
+        (tester) async {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(320, 640);
+          tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetViewInsets);
+
+          final controller = TextEditingController(
+            text: 'One\nTwo\nThree\nFour',
+          );
+          final focusNode = FocusNode();
+          addTearDown(controller.dispose);
+          addTearDown(focusNode.dispose);
+          var stopped = false;
+
+          await tester.pumpWidget(
+            MaterialApp(
+              locale: Locale(language),
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              theme: ThemeData(brightness: brightness),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(2)),
+                child: child!,
+              ),
+              home: Scaffold(
+                appBar: AppBar(title: const Text('AnyChat')),
+                body: Column(
+                  children: [
+                    const Expanded(child: ChatWelcome()),
+                    InputBar(
+                      controller: controller,
+                      focusNode: focusNode,
+                      isBusy: true,
+                      onSend: () {},
+                      onStop: () => stopped = true,
+                      contextUsed: 1000,
+                      contextLimit: 1000,
+                      onContextTap: () {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final field = find.byType(TextField);
+          expect(tester.widget<TextField>(field).maxLines, 2);
+          final l10n = AppLocalizations.of(tester.element(field));
+          await tester.tap(find.byTooltip(l10n.stop));
+          expect(stopped, isTrue);
+          expect(tester.takeException(), isNull);
+
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
+  }
+}

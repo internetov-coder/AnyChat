@@ -19,7 +19,9 @@ class ProvidersScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final selectedId = ref.watch(settingsControllerProvider).when(
+    final selectedId = ref
+        .watch(settingsControllerProvider)
+        .when(
           data: (value) => value.selectedProviderId,
           loading: () => '',
           error: (Object error, StackTrace stack) => '',
@@ -30,7 +32,7 @@ class ProvidersScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text(l10n.providersTitle),
         actions: <Widget>[
-          IconButton(
+          IconButton.filledTonal(
             tooltip: l10n.addProvider,
             icon: const Icon(Icons.add),
             onPressed: () => _showEditor(ref, context),
@@ -44,11 +46,17 @@ class ProvidersScreen extends ConsumerWidget {
         data: (List<CustomProvider> providers) {
           if (providers.isEmpty) {
             return Center(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
+                    Icon(
+                      Icons.dns_outlined,
+                      size: 36,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(height: 16),
                     Text(l10n.noProvidersYet, textAlign: TextAlign.center),
                     const SizedBox(height: 12),
                     FilledButton.icon(
@@ -61,51 +69,54 @@ class ProvidersScreen extends ConsumerWidget {
               ),
             );
           }
-          return ListView.separated(
+          return ListView.builder(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
             itemCount: providers.length,
-            separatorBuilder: (BuildContext ctx, int index) =>
-                const Divider(height: 1),
             itemBuilder: (BuildContext ctx, int index) {
               final provider = providers[index];
-              return ListTile(
-                leading: Icon(
-                  selectedId == provider.id
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_off,
-                ),
-                title: Text(provider.name),
-                subtitle:
-                    Text('${provider.baseUrl} · ${provider.format.name}'),
-                selected: selectedId == provider.id,
-                onTap: () => ref
-                    .read(settingsControllerProvider.notifier)
-                    .selectProvider(provider.id),
-                trailing: PopupMenuButton<String>(
-                  onSelected: (String value) {
-                    switch (value) {
-                      case 'edit':
-                        _showEditor(ref, context, existing: provider);
-                      case 'check':
-                        _checkProvider(ref, context, provider);
-                      case 'delete':
-                        _deleteProvider(ref, context, provider);
-                    }
-                  },
-                  itemBuilder: (BuildContext menuContext) =>
-                      <PopupMenuEntry<String>>[
-                    PopupMenuItem<String>(
-                      value: 'edit',
-                      child: Text(l10n.editProvider),
-                    ),
-                    PopupMenuItem<String>(
-                      value: 'check',
-                      child: Text(l10n.checkKey),
-                    ),
-                    PopupMenuItem<String>(
-                      value: 'delete',
-                      child: Text(l10n.deleteProvider),
-                    ),
-                  ],
+              return Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: Icon(
+                    selectedId == provider.id
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_off,
+                  ),
+                  title: Text(provider.name),
+                  subtitle: Text(
+                    '${provider.baseUrl} · ${provider.format.name}',
+                  ),
+                  selected: selectedId == provider.id,
+                  onTap: () => ref
+                      .read(settingsControllerProvider.notifier)
+                      .selectProvider(provider.id),
+                  trailing: PopupMenuButton<String>(
+                    onSelected: (String value) {
+                      switch (value) {
+                        case 'edit':
+                          _showEditor(ref, context, existing: provider);
+                        case 'check':
+                          _checkProvider(ref, context, provider);
+                        case 'delete':
+                          _deleteProvider(ref, context, provider);
+                      }
+                    },
+                    itemBuilder: (BuildContext menuContext) =>
+                        <PopupMenuEntry<String>>[
+                          PopupMenuItem<String>(
+                            value: 'edit',
+                            child: Text(l10n.editProvider),
+                          ),
+                          PopupMenuItem<String>(
+                            value: 'check',
+                            child: Text(l10n.checkKey),
+                          ),
+                          PopupMenuItem<String>(
+                            value: 'delete',
+                            child: Text(l10n.deleteProvider),
+                          ),
+                        ],
+                  ),
                 ),
               );
             },
@@ -117,9 +128,8 @@ class ProvidersScreen extends ConsumerWidget {
 
   void _snack(BuildContext context, String message) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _showEditor(
@@ -155,10 +165,8 @@ class ProvidersScreen extends ConsumerWidget {
     }
     if (model == null || model.trim().isEmpty) {
       try {
-        final models = await adapterFor(provider.format).fetchModels(
-          apiKey: apiKey,
-          baseUrl: provider.baseUrl,
-        );
+        final models = await adapterFor(provider.format)
+            .fetchModels(apiKey: apiKey, baseUrl: provider.baseUrl);
         model = models.isEmpty ? null : models.first.id;
       } catch (_) {
         model = null;
@@ -175,9 +183,7 @@ class ProvidersScreen extends ConsumerWidget {
       apiKey: apiKey,
       baseUrl: provider.baseUrl,
       model: model,
-      turns: const <ChatTurn>[
-        ChatTurn(role: 'user', content: 'ping'),
-      ],
+      turns: const <ChatTurn>[ChatTurn(role: 'user', content: 'ping')],
       maxTokens: 32,
       timeout: const Duration(seconds: 60),
     );
@@ -207,6 +213,7 @@ class ProvidersScreen extends ConsumerWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
+        scrollable: true,
         title: Text(l10n.deleteProvider),
         content: Text(provider.name),
         actions: <Widget>[
@@ -231,9 +238,7 @@ class ProvidersScreen extends ConsumerWidget {
     if (!context.mounted) return;
     final settings = await ref.read(settingsControllerProvider.future);
     if (settings.selectedProviderId == provider.id) {
-      await ref
-          .read(settingsControllerProvider.notifier)
-          .selectProvider('');
+      await ref.read(settingsControllerProvider.notifier).selectProvider('');
     }
   }
 }
@@ -282,8 +287,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
     final trimmed = (key ?? '').trim();
     setState(() {
       _hasKey = trimmed.isNotEmpty;
-      _keyMask =
-          trimmed.isEmpty ? null : SecureKeyStore.maskKey(trimmed);
+      _keyMask = trimmed.isEmpty ? null : SecureKeyStore.maskKey(trimmed);
     });
   }
 
@@ -349,6 +353,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
     final mask = _keyMask;
 
     return AlertDialog(
+      scrollable: true,
       title: Text(isEdit ? l10n.editProvider : l10n.addProvider),
       content: SizedBox(
         width: double.maxFinite,
@@ -366,8 +371,8 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
                 ),
                 validator: (String? value) =>
                     (value == null || value.trim().isEmpty)
-                        ? l10n.providerNameLabel
-                        : null,
+                    ? l10n.providerNameLabel
+                    : null,
               ),
               const SizedBox(height: 12),
               TextFormField(
@@ -381,37 +386,35 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
                 validator: _validateUrl,
               ),
               const SizedBox(height: 12),
-              Row(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
                     l10n.formatLabel,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: DropdownButton<ApiFormat>(
-                      value: _format,
-                      isExpanded: true,
-                      underline: const SizedBox.shrink(),
-                      items: const <DropdownMenuItem<ApiFormat>>[
-                        DropdownMenuItem<ApiFormat>(
-                          value: ApiFormat.openai,
-                          child: Text('openai'),
-                        ),
-                        DropdownMenuItem<ApiFormat>(
-                          value: ApiFormat.anthropic,
-                          child: Text('anthropic'),
-                        ),
-                        DropdownMenuItem<ApiFormat>(
-                          value: ApiFormat.gemini,
-                          child: Text('gemini'),
-                        ),
-                      ],
-                      onChanged: (ApiFormat? value) {
-                        if (value == null) return;
-                        setState(() => _format = value);
-                      },
-                    ),
+                  DropdownButton<ApiFormat>(
+                    value: _format,
+                    isExpanded: true,
+                    underline: const SizedBox.shrink(),
+                    items: const <DropdownMenuItem<ApiFormat>>[
+                      DropdownMenuItem<ApiFormat>(
+                        value: ApiFormat.openai,
+                        child: Text('openai'),
+                      ),
+                      DropdownMenuItem<ApiFormat>(
+                        value: ApiFormat.anthropic,
+                        child: Text('anthropic'),
+                      ),
+                      DropdownMenuItem<ApiFormat>(
+                        value: ApiFormat.gemini,
+                        child: Text('gemini'),
+                      ),
+                    ],
+                    onChanged: (ApiFormat? value) {
+                      if (value == null) return;
+                      setState(() => _format = value);
+                    },
                   ),
                 ],
               ),

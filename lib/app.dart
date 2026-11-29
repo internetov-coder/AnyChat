@@ -30,11 +30,7 @@ class AnyChatApp extends ConsumerWidget {
     );
   }
 
-  Widget _buildApp(
-    AppSettings settings,
-    Color? lightSeed,
-    Color? darkSeed,
-  ) {
+  Widget _buildApp(AppSettings settings, Color? lightSeed, Color? darkSeed) {
     final accentSeed = kAccentColors[settings.accentColor];
     final lightScheme = ColorScheme.fromSeed(
       seedColor: accentSeed ?? lightSeed ?? _seed,
@@ -64,12 +60,28 @@ class AnyChatApp extends ConsumerWidget {
       borderRadius: BorderRadius.circular(16),
       borderSide: BorderSide(color: scheme.outlineVariant),
     );
+    final panelShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(20),
+      side: BorderSide(color: scheme.outlineVariant),
+    );
     return base.copyWith(
+      textTheme: base.textTheme.copyWith(
+        titleLarge: base.textTheme.titleLarge?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+        titleSmall: base.textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w600,
+        ),
+        bodyLarge: base.textTheme.bodyLarge?.copyWith(height: 1.5),
+        bodyMedium: base.textTheme.bodyMedium?.copyWith(height: 1.4),
+      ),
       scaffoldBackgroundColor: scheme.surface,
       appBarTheme: AppBarThemeData(
         backgroundColor: scheme.surface,
         foregroundColor: scheme.onSurface,
         centerTitle: false,
+        scrolledUnderElevation: 0,
+        shape: Border(bottom: BorderSide(color: scheme.outlineVariant)),
         titleTextStyle: base.textTheme.titleMedium?.copyWith(
           color: scheme.onSurface,
           fontWeight: FontWeight.w700,
@@ -78,13 +90,31 @@ class AnyChatApp extends ConsumerWidget {
       cardTheme: CardThemeData(
         color: scheme.surfaceContainerLow,
         elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: scheme.outlineVariant),
-        ),
+        shape: panelShape,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: scheme.surfaceContainerLow,
+        shape: panelShape,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: scheme.surfaceContainerHigh,
+        shape: panelShape,
+      ),
+      listTileTheme: ListTileThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        selectedTileColor: scheme.secondaryContainer,
+        selectedColor: scheme.onSecondaryContainer,
+        iconColor: scheme.onSurfaceVariant,
+      ),
+      dividerTheme: DividerThemeData(color: scheme.outlineVariant),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(minimumSize: const Size(48, 44)),
       ),
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
+        helperMaxLines: 4,
+        errorMaxLines: 4,
         fillColor: scheme.surfaceContainerLow,
         border: fieldShape,
         enabledBorder: fieldShape,

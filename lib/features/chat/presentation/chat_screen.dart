@@ -35,6 +35,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         builder: (BuildContext dialogContext) {
           final l10n = AppLocalizations.of(dialogContext);
           return AlertDialog(
+            scrollable: true,
             title: Text(l10n.editMessageTitle),
             content: TextField(
               controller: controller,
@@ -87,29 +88,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final branchesAsync = ref.watch(chatBranchesProvider(widget.chatId));
     final session = ref.watch(chatSessionProvider);
 
-    ref.listen<ChatSessionState>(
-      chatSessionProvider,
-      (ChatSessionState? previous, ChatSessionState next) {
-        if (!next.hasFailure) return;
-        final sameError = previous != null &&
-            identical(previous.lastError, next.lastError) &&
-            identical(previous.lastIssue, next.lastIssue);
-        if (sameError) return;
-        final issue = next.lastIssue;
-        final error = next.lastError;
-        final String message;
-        if (issue != null) {
-          message = _issueMessage(l10n, issue);
-        } else if (error != null) {
-          message = localizeApiError(l10n, error);
-        } else {
-          return;
-        }
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(message)),
-        );
-      },
-    );
+    ref.listen<ChatSessionState>(chatSessionProvider, (
+      ChatSessionState? previous,
+      ChatSessionState next,
+    ) {
+      if (!next.hasFailure) return;
+      final sameError =
+          previous != null &&
+          identical(previous.lastError, next.lastError) &&
+          identical(previous.lastIssue, next.lastIssue);
+      if (sameError) return;
+      final issue = next.lastIssue;
+      final error = next.lastError;
+      final String message;
+      if (issue != null) {
+        message = _issueMessage(l10n, issue);
+      } else if (error != null) {
+        message = localizeApiError(l10n, error);
+      } else {
+        return;
+      }
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    });
 
     final branches = branchesAsync.when(
       data: (List<Branch> value) => value,
@@ -118,12 +119,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
 
     return chatAsync.when<Widget>(
-      loading: () => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      ),
-      error: (Object error, StackTrace stack) => Scaffold(
-        body: Center(child: Text(l10n.errUnknown('$error'))),
-      ),
+      loading: () =>
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      error: (Object error, StackTrace stack) =>
+          Scaffold(body: Center(child: Text(l10n.errUnknown('$error')))),
       data: (Chat? chat) {
         if (chat == null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -147,14 +146,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       const LinearProgressIndicator(minHeight: 2),
                     Expanded(
                       child: messagesAsync.when(
-                        loading: () => const Center(
-                          child: CircularProgressIndicator(),
-                        ),
-                        error: (Object error, StackTrace stack) => Center(
-                          child: Text(l10n.errUnknown('$error')),
-                        ),
+                        loading: () =>
+                            const Center(child: CircularProgressIndicator()),
+                        error: (Object error, StackTrace stack) =>
+                            Center(child: Text(l10n.errUnknown('$error'))),
                         data: (List<Message> allMessages) => _buildChatBody(
-                          l10n, chat, allMessages, branches, session,
+                          l10n,
+                          chat,
+                          allMessages,
+                          branches,
+                          session,
                         ),
                       ),
                     ),
@@ -179,10 +180,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final messages = branchId == null
         ? <Message>[]
         : allMessages
-            .where((Message message) => message.branchId == branchId)
-            .toList();
+              .where((Message message) => message.branchId == branchId)
+              .toList();
 
-    final settings = ref.watch(settingsControllerProvider).when(
+    final settings = ref
+        .watch(settingsControllerProvider)
+        .when(
           data: (AppSettings value) => value,
           loading: () => const AppSettings(),
           error: (Object error, StackTrace stack) => const AppSettings(),
@@ -202,10 +205,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       search:
       for (final sibling in branches) {
         if (sibling.id == branchId) continue;
-        final other =
-            allMessages.where((Message m) => m.branchId == sibling.id).toList();
-        final n =
-            messages.length < other.length ? messages.length : other.length;
+        final other = allMessages
+            .where((Message m) => m.branchId == sibling.id)
+            .toList();
+        final n = messages.length < other.length
+            ? messages.length
+            : other.length;
         for (var i = 0; i < n; i++) {
           if (messages[i].role != other[i].role ||
               messages[i].content != other[i].content) {
@@ -247,18 +252,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     final message = reversed[index];
                     final isLast = index == 0;
                     final isAssistant = message.role == 'assistant';
-                    final isStreaming = session.isStreaming &&
+                    final isStreaming =
+                        session.isStreaming &&
                         session.streamingMessageId == message.id;
                     final isAnchor = message.id == anchorId;
-                    final canRegenerate =
-                        isAssistant && (isLast || isAnchor);
+                    final canRegenerate = isAssistant && (isLast || isAnchor);
                     BranchPager? branchPager;
                     if (isAnchor &&
                         branches.length > 1 &&
                         !session.isStreaming &&
                         !session.busy) {
-                      var index = branches
-                          .indexWhere((Branch b) => b.id == chat.activeBranchId);
+                      var index = branches.indexWhere(
+                        (Branch b) => b.id == chat.activeBranchId,
+                      );
                       if (index < 0) index = 0;
                       branchPager = (
                         current: index + 1,
@@ -283,12 +289,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       onBranch: () => _branchFrom(message),
                       onRegenerate: canRegenerate
                           ? () => ref
-                              .read(chatSessionProvider.notifier)
-                              .regenerate(
-                                widget.chatId,
-                                targetMessageId:
-                                    isAnchor && !isLast ? message.id : null,
-                              )
+                                .read(chatSessionProvider.notifier)
+                                .regenerate(
+                                  widget.chatId,
+                                  targetMessageId: isAnchor && !isLast
+                                      ? message.id
+                                      : null,
+                                )
                           : null,
                       branchPager: branchPager,
                     );
@@ -298,12 +305,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ChatComposer(
           isBusy: session.isStreaming || session.busy,
           onStop: () => ref.read(chatSessionProvider.notifier).stop(),
-          onSend: (String text, List<ChatAttachment> attachments) =>
-              ref.read(chatSessionProvider.notifier).send(
-                    widget.chatId,
-                    text,
-                    attachments: attachments,
-                  ),
+          onSend: (String text, List<ChatAttachment> attachments) => ref
+              .read(chatSessionProvider.notifier)
+              .send(widget.chatId, text, attachments: attachments),
           contextUsed: usage.used,
           contextLimit: usage.limit,
           onContextTap: () => _showContextStats(
@@ -331,6 +335,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       builder: (BuildContext dialogContext) {
         final dl = AppLocalizations.of(dialogContext);
         return AlertDialog(
+          scrollable: true,
           title: Text(dl.contextDetails),
           content: Column(
             mainAxisSize: MainAxisSize.min,

@@ -12,7 +12,7 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
   final VoidCallback? onNewChat;
 
   @override
-  Size get preferredSize => const Size.fromHeight(73);
+  Size get preferredSize => const Size.fromHeight(88);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -22,7 +22,7 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
     final settings = ref.watch(settingsControllerProvider).asData?.value;
     final model = settings?.selectedModelId;
     return AppBar(
-      toolbarHeight: 72,
+      toolbarHeight: 88,
       leading: IconButton(
         tooltip: l10n.menu,
         onPressed: () => Scaffold.of(context).openDrawer(),
@@ -39,9 +39,10 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
           ),
           TextButton(
             style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              minimumSize: const Size(0, 24),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              minimumSize: const Size(0, 32),
+              backgroundColor: scheme.secondaryContainer,
+              foregroundColor: scheme.onSecondaryContainer,
               alignment: Alignment.centerLeft,
             ),
             onPressed: () => Navigator.of(context).push(
@@ -56,7 +57,7 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelMedium?.copyWith(
-                      color: scheme.primary,
+                      color: scheme.onSecondaryContainer,
                     ),
                   ),
                 ),
@@ -75,10 +76,6 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
           ),
         const SizedBox(width: 12),
       ],
-      bottom: PreferredSize(
-        preferredSize: const Size.fromHeight(1),
-        child: Divider(height: 1, color: scheme.outlineVariant),
-      ),
     );
   }
 }
@@ -124,6 +121,14 @@ class ChatWelcome extends StatelessWidget {
               style: theme.textTheme.headlineMedium?.copyWith(
                 fontWeight: FontWeight.w700,
                 letterSpacing: -0.6,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              l10n.emptyChatHint,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
               ),
             ),
           ],

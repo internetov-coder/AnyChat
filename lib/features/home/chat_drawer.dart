@@ -17,7 +17,9 @@ class ChatDrawer extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final chatsAsync = ref.watch(chatListProvider);
-    final currentId = ref.watch(currentChatProvider).when(
+    final currentId = ref
+        .watch(currentChatProvider)
+        .when(
           data: (int? value) => value,
           loading: () => null,
           error: (Object error, StackTrace stack) => null,
@@ -58,6 +60,15 @@ class ChatDrawer extends ConsumerWidget {
                 label: Text(l10n.newChat),
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+              child: Text(
+                l10n.recentChats,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
             Expanded(
               child: chatsAsync.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
@@ -71,8 +82,9 @@ class ChatDrawer extends ConsumerWidget {
                         child: Text(
                           l10n.chatsEmpty,
                           textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium
-                              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
                     );
@@ -82,52 +94,58 @@ class ChatDrawer extends ConsumerWidget {
                     itemCount: chats.length,
                     itemBuilder: (BuildContext ctx, int index) {
                       final chat = chats[index];
-                      return ListTile(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        selectedTileColor: theme.colorScheme.secondaryContainer,
-                        selectedColor: theme.colorScheme.onSecondaryContainer,
-                        leading: const Icon(Icons.chat_bubble_outline_rounded),
-                        selected: chat.id == currentId,
-                        title: Text(
-                          chat.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        onTap: () => _openChat(context, ref, chat.id),
-                        trailing: PopupMenuButton<String>(
-                          onSelected: (String value) {
-                            switch (value) {
-                              case 'rename':
-                                _renameChat(context, ref, l10n, chat);
-                              case 'summarize':
-                                _summarizeChat(context, ref, l10n, chat);
-                              case 'prompt':
-                                _chatSystemPrompt(context, ref, chat);
-                              case 'delete':
-                                _deleteChat(context, ref, l10n, chat, currentId);
-                            }
-                          },
-                          itemBuilder: (BuildContext menuContext) =>
-                              <PopupMenuEntry<String>>[
-                            PopupMenuItem<String>(
-                              value: 'rename',
-                              child: Text(l10n.renameChat),
-                            ),
-                            PopupMenuItem<String>(
-                              value: 'summarize',
-                              child: Text(l10n.handoff),
-                            ),
-                            PopupMenuItem<String>(
-                              value: 'prompt',
-                              child: Text(l10n.systemPromptLabel),
-                            ),
-                            PopupMenuItem<String>(
-                              value: 'delete',
-                              child: Text(l10n.deleteChat),
-                            ),
-                          ],
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: ListTile(
+                          leading: const Icon(
+                            Icons.chat_bubble_outline_rounded,
+                          ),
+                          selected: chat.id == currentId,
+                          title: Text(
+                            chat.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: () => _openChat(context, ref, chat.id),
+                          trailing: PopupMenuButton<String>(
+                            onSelected: (String value) {
+                              switch (value) {
+                                case 'rename':
+                                  _renameChat(context, ref, l10n, chat);
+                                case 'summarize':
+                                  _summarizeChat(context, ref, l10n, chat);
+                                case 'prompt':
+                                  _chatSystemPrompt(context, ref, chat);
+                                case 'delete':
+                                  _deleteChat(
+                                    context,
+                                    ref,
+                                    l10n,
+                                    chat,
+                                    currentId,
+                                  );
+                              }
+                            },
+                            itemBuilder: (BuildContext menuContext) =>
+                                <PopupMenuEntry<String>>[
+                                  PopupMenuItem<String>(
+                                    value: 'rename',
+                                    child: Text(l10n.renameChat),
+                                  ),
+                                  PopupMenuItem<String>(
+                                    value: 'summarize',
+                                    child: Text(l10n.handoff),
+                                  ),
+                                  PopupMenuItem<String>(
+                                    value: 'prompt',
+                                    child: Text(l10n.systemPromptLabel),
+                                  ),
+                                  PopupMenuItem<String>(
+                                    value: 'delete',
+                                    child: Text(l10n.deleteChat),
+                                  ),
+                                ],
+                          ),
                         ),
                       );
                     },
@@ -189,13 +207,12 @@ class ChatDrawer extends ConsumerWidget {
         builder: (BuildContext dialogContext) {
           final dialogL10n = AppLocalizations.of(dialogContext);
           return AlertDialog(
+            scrollable: true,
             title: Text(dialogL10n.renameChat),
             content: TextField(
               controller: controller,
               autofocus: true,
-              decoration: InputDecoration(
-                labelText: dialogL10n.chatNameLabel,
-              ),
+              decoration: InputDecoration(labelText: dialogL10n.chatNameLabel),
             ),
             actions: <Widget>[
               TextButton(
@@ -229,9 +246,8 @@ class ChatDrawer extends ConsumerWidget {
         .read(chatSessionProvider.notifier)
         .summarize(chat.id, prompt: l10n.handoffPrompt);
     if (!context.mounted || newChatId == null) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(l10n.handoffDone)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(l10n.handoffDone)));
     ref.read(currentChatProvider.notifier).open(newChatId);
     if (context.mounted) Navigator.of(context).pop();
   }
@@ -249,6 +265,7 @@ class ChatDrawer extends ConsumerWidget {
         builder: (BuildContext dialogContext) {
           final l10n = AppLocalizations.of(dialogContext);
           return AlertDialog(
+            scrollable: true,
             title: Text(l10n.chatSystemPromptLabel),
             content: TextField(
               controller: controller,
@@ -290,6 +307,7 @@ class ChatDrawer extends ConsumerWidget {
       builder: (BuildContext dialogContext) {
         final dialogL10n = AppLocalizations.of(dialogContext);
         return AlertDialog(
+          scrollable: true,
           title: Text(dialogL10n.deleteChat),
           content: Text(chat.title),
           actions: <Widget>[

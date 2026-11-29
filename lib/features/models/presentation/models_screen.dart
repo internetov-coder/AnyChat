@@ -39,12 +39,16 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final settings = ref.watch(settingsControllerProvider).when(
+    final settings = ref
+        .watch(settingsControllerProvider)
+        .when(
           data: (AppSettings value) => value,
           loading: () => const AppSettings(),
           error: (Object error, StackTrace stack) => const AppSettings(),
         );
-    final providers = ref.watch(customProvidersProvider).when(
+    final providers = ref
+        .watch(customProvidersProvider)
+        .when(
           data: (List<CustomProvider> value) => value,
           loading: () => const <CustomProvider>[],
           error: (Object error, StackTrace stack) => const <CustomProvider>[],
@@ -55,7 +59,9 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
     }
     final providerId = provider?.id ?? '';
     final modelsAsync = ref.watch(providerModelsProvider(providerId));
-    final hasKey = ref.watch(hasApiKeyProvider(providerId)).when(
+    final hasKey = ref
+        .watch(hasApiKeyProvider(providerId))
+        .when(
           data: (bool value) => value,
           loading: () => false,
           error: (Object error, StackTrace stack) => false,
@@ -95,14 +101,14 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
         title: Text(l10n.modelsTitle),
         actions: <Widget>[
           IconButton(
-            onPressed: () =>
-                ref.invalidate(providerModelsProvider(providerId)),
+            tooltip: l10n.retry,
+            onPressed: () => ref.invalidate(providerModelsProvider(providerId)),
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
         children: <Widget>[
           ListTile(
             leading: const Icon(Icons.dns_outlined),
@@ -111,8 +117,7 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (BuildContext routeContext) =>
-                    const ProvidersScreen(),
+                builder: (BuildContext routeContext) => const ProvidersScreen(),
               ),
             ),
           ),
@@ -134,10 +139,6 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
                 prefixIcon: const Icon(Icons.search),
                 isDense: true,
                 filled: true,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(28),
-                  borderSide: BorderSide.none,
-                ),
               ),
             ),
           ),
@@ -148,7 +149,18 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
             ),
             error: (Object error, StackTrace stack) => Padding(
               padding: const EdgeInsets.all(24),
-              child: Center(child: Text(l10n.errUnknown('$error'))),
+              child: Column(
+                children: <Widget>[
+                  Text(l10n.errUnknown('$error'), textAlign: TextAlign.center),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        ref.invalidate(providerModelsProvider(providerId)),
+                    icon: const Icon(Icons.refresh),
+                    label: Text(l10n.retry),
+                  ),
+                ],
+              ),
             ),
             data: (List<ModelInfo> models) {
               final query = _query;
@@ -172,31 +184,21 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
                       providerId: providerId,
                       selected: model.id == selectedModelId,
                     ),
-
                 ],
               );
             },
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: <Widget>[
-                Expanded(
-                  child: TextField(
-                    controller: _customController,
-                    onSubmitted: (String value) =>
-                        _applyCustomModel(providerId),
-                    decoration: InputDecoration(
-                      labelText: l10n.customModelLabel,
-                      isDense: true,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(28),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
+                TextField(
+                  controller: _customController,
+                  onSubmitted: (_) => _applyCustomModel(providerId),
+                  decoration: InputDecoration(labelText: l10n.customModelLabel),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(height: 8),
                 FilledButton(
                   onPressed: () => _applyCustomModel(providerId),
                   child: Text(l10n.customModelApply),
@@ -255,6 +257,7 @@ class _ModelTile extends ConsumerWidget {
     final hasIcons = isReasoningModel(model.id) || model.modalities.isNotEmpty;
 
     return ListTile(
+      selected: selected,
       title: Text(model.name, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -278,14 +281,9 @@ class _ModelTile extends ConsumerWidget {
                         meta,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                            ),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   if (isReasoningModel(model.id))
@@ -304,9 +302,13 @@ class _ModelTile extends ConsumerWidget {
             ),
         ],
       ),
-      trailing: selected ? Icon(Icons.check_circle, color: scheme.primary) : null,
+      trailing: selected
+          ? Icon(Icons.check_circle, color: scheme.primary)
+          : null,
       onTap: () async {
-        await ref.read(settingsControllerProvider.notifier).selectModel(
+        await ref
+            .read(settingsControllerProvider.notifier)
+            .selectModel(
               providerId: providerId,
               modelId: model.id,
               contextWindow: model.contextWindow,

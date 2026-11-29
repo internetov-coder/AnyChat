@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:markdown/markdown.dart' as md;
+
+import '../../../../l10n/app_localizations.dart';
 
 /// Custom `pre` builder: monospace card with soft-wrapped long lines.
 ///
@@ -21,9 +24,13 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
     TextStyle? parentStyle,
   ) {
     final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
+    final scheme = theme.colorScheme;
     final code = _stripStrayFences(_textOf(element));
     if (code.trim().isEmpty) return null;
     final baseStyle = (preferredStyle ?? theme.textTheme.bodySmall)?.copyWith(
+      color: scheme.onSurface,
+      backgroundColor: Colors.transparent,
       fontFamily: 'monospace',
       height: 1.45,
     );
@@ -31,12 +38,34 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
       width: double.infinity,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
+        color: scheme.surfaceContainerLow,
+        border: Border.all(color: scheme.outlineVariant),
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Text(code, style: baseStyle, softWrap: true),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          ColoredBox(
+            color: scheme.surfaceContainerHigh,
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: code));
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text(l10n.copied)));
+                },
+                icon: const Icon(Icons.content_copy_rounded, size: 16),
+                label: Text(l10n.copy),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(code, style: baseStyle, softWrap: true),
+          ),
+        ],
       ),
     );
   }

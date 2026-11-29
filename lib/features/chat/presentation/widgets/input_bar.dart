@@ -68,11 +68,15 @@ class _InputBarState extends State<InputBar> {
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
     final remove = widget.onRemoveAttachment;
-    final canAttach = !widget.isBusy &&
+    final canAttach =
+        !widget.isBusy &&
         widget.supportedModalities.isNotEmpty &&
         widget.onAttach != null;
     final sendReady =
         (_hasText || widget.attachments.isNotEmpty) && !widget.isBusy;
+    final compact =
+        MediaQuery.viewInsetsOf(context).bottom > 0 ||
+        MediaQuery.sizeOf(context).height < 480;
     final used = widget.contextUsed;
     final limit = widget.contextLimit;
 
@@ -81,7 +85,7 @@ class _InputBarState extends State<InputBar> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 840),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+          padding: EdgeInsets.fromLTRB(12, 6, 12, compact ? 6 : 12),
           child: Material(
             color: scheme.surfaceContainerLow,
             shape: RoundedRectangleBorder(
@@ -114,10 +118,11 @@ class _InputBarState extends State<InputBar> {
                   controller: widget.controller,
                   focusNode: widget.focusNode,
                   minLines: 1,
-                  maxLines: 4,
+                  maxLines: compact ? 2 : 4,
                   textInputAction: TextInputAction.newline,
                   decoration: InputDecoration(
                     hintText: l10n.messageInputHint,
+                    hintMaxLines: 1,
                     filled: false,
                     contentPadding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
                     border: InputBorder.none,

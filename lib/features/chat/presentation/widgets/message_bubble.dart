@@ -56,7 +56,8 @@ class MessageBubble extends StatelessWidget {
 
     final showCopy = !isStreaming && message.content.trim().isNotEmpty;
     final showBranch = onBranch != null && (isLast || branchPager != null);
-    final hasActions = showCopy ||
+    final hasActions =
+        showCopy ||
         onEdit != null ||
         showBranch ||
         branchPager != null ||
@@ -96,18 +97,13 @@ class MessageBubble extends StatelessWidget {
           children: <Widget>[
             Padding(
               padding: const EdgeInsets.only(top: 1),
-              child: Icon(
-                Icons.error_outline,
-                size: 15,
-                color: scheme.error,
-              ),
+              child: Icon(Icons.error_outline, size: 15, color: scheme.error),
             ),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
                 localizeApiError(l10n, error),
-                style:
-                    theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
               ),
             ),
           ],
@@ -128,8 +124,9 @@ class MessageBubble extends StatelessWidget {
           alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment:
-                isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+            crossAxisAlignment: isUser
+                ? CrossAxisAlignment.end
+                : CrossAxisAlignment.start,
             children: <Widget>[
               if (!isUser)
                 Padding(
@@ -253,7 +250,6 @@ class _BranchPager extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
-      height: 30,
       margin: const EdgeInsets.only(right: 4),
       decoration: BoxDecoration(
         border: Border.all(color: scheme.outlineVariant),
@@ -268,9 +264,9 @@ class _BranchPager extends StatelessWidget {
             child: Text(
               '${pager.current}/${pager.total}',
               style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                  ),
+                color: scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           _arrow(context, Icons.chevron_right, pager.onNext),
@@ -285,8 +281,8 @@ class _BranchPager extends StatelessWidget {
       onTap: onTap,
       customBorder: const CircleBorder(),
       child: SizedBox(
-        width: 30,
-        height: 30,
+        width: 48,
+        height: 48,
         child: Icon(
           icon,
           size: 18,
@@ -324,11 +320,14 @@ class _MessageBody extends StatelessWidget {
         data: data,
         onTapLink: (String text, String? href, String title) =>
             _openLink(context, href),
-        builders: <String, MarkdownElementBuilder>{
-          'pre': CodeBlockBuilder(),
-        },
+        builders: <String, MarkdownElementBuilder>{'pre': CodeBlockBuilder()},
         styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
           p: bodyStyle,
+          blockSpacing: 14,
+          a: TextStyle(
+            color: theme.colorScheme.primary,
+            decoration: TextDecoration.underline,
+          ),
           code: theme.textTheme.bodySmall?.copyWith(
             fontFamily: 'monospace',
             backgroundColor: theme.colorScheme.surfaceContainerHighest,
@@ -340,10 +339,7 @@ class _MessageBody extends StatelessWidget {
           blockquoteDecoration: BoxDecoration(
             color: theme.colorScheme.surfaceContainerHigh,
             border: Border(
-              left: BorderSide(
-                color: theme.colorScheme.outline,
-                width: 3,
-              ),
+              left: BorderSide(color: theme.colorScheme.outline, width: 3),
             ),
           ),
         ),
@@ -358,9 +354,8 @@ class _MessageBody extends StatelessWidget {
     final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened && context.mounted) {
       final l10n = AppLocalizations.of(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.errUnknown(href))),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.errUnknown(href))));
     }
   }
 }
