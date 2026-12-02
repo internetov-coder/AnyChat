@@ -67,10 +67,17 @@ class ChatParams {
 }
 
 /// Factory: wire format -> adapter.
-ProviderAdapter adapterFor(ApiFormat format, {bool usesApiKeyHeader = false}) {
+ProviderAdapter adapterFor(
+  ApiFormat format, {
+  bool usesApiKeyHeader = false,
+  bool usesResponsesApi = false,
+}) {
   switch (format) {
     case ApiFormat.openai:
-      return OpenAIAdapter(usesApiKeyHeader: usesApiKeyHeader);
+      return OpenAIAdapter(
+        usesApiKeyHeader: usesApiKeyHeader,
+        usesResponsesApi: usesResponsesApi,
+      );
     case ApiFormat.anthropic:
       return AnthropicAdapter();
     case ApiFormat.gemini:
@@ -81,7 +88,10 @@ ProviderAdapter adapterFor(ApiFormat format, {bool usesApiKeyHeader = false}) {
 String joinUrl(String baseUrl, String path) {
   final uri = Uri.parse(baseUrl.trim());
   final base = uri.path.replaceFirst(RegExp(r'/+$'), '');
-  final root = base.replaceFirst(RegExp(r'/(models|chat/completions)$'), '');
+  final root = base.replaceFirst(
+    RegExp(r'/(models|chat/completions|responses)$'),
+    '',
+  );
   final suffix = path.startsWith('/') ? path : '/$path';
   return uri.replace(path: '$root$suffix').toString();
 }

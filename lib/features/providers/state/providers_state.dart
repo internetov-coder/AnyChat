@@ -37,5 +37,6 @@ Future<List<ModelInfo>> providerModels(Ref ref, String providerId) async {
   return adapterFor(
     provider.format,
     usesApiKeyHeader: provider.usesApiKeyHeader,
+    usesResponsesApi: provider.usesResponsesApi,
   ).fetchModels(apiKey: key.trim(), baseUrl: provider.baseUrl);
 }

@@ -94,6 +94,7 @@
   "selectProvider": "Select provider",
   "providerSelected": "Provider selected",
   "formatLabel": "Format",
+  "useResponsesApi": "Use Responses API",
   "useApiKeyHeader": "Use the api-key header",
   "apiKeyLabel": "API key",
   "saveKey": "Save key",

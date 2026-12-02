@@ -182,6 +182,7 @@ class ProvidersScreen extends ConsumerWidget {
         final models = await adapterFor(
           provider.format,
           usesApiKeyHeader: provider.usesApiKeyHeader,
+          usesResponsesApi: provider.usesResponsesApi,
         ).fetchModels(apiKey: apiKey, baseUrl: provider.baseUrl);
         model = models.isEmpty ? null : models.first.id;
       } catch (_) {
@@ -207,6 +208,7 @@ class ProvidersScreen extends ConsumerWidget {
       await for (final _ in adapterFor(
         provider.format,
         usesApiKeyHeader: provider.usesApiKeyHeader,
+        usesResponsesApi: provider.usesResponsesApi,
       ).streamChat(probe)) {}
       if (!context.mounted) return;
       _snack(context, l10n.keyOk);
@@ -278,6 +280,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
   bool _hasKey = false;
   String? _keyMask;
   bool _usesApiKeyHeader = false;
+  bool _usesResponsesApi = false;
 
   @override
   void initState() {
@@ -288,6 +291,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
     if (existing != null) {
       _format = existing.format;
       _usesApiKeyHeader = existing.usesApiKeyHeader;
+      _usesResponsesApi = existing.usesResponsesApi;
       _loadKeyState(existing.id);
     }
   }
@@ -339,6 +343,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
         baseUrl: url,
         format: _format,
         usesApiKeyHeader: _format == ApiFormat.openai && _usesApiKeyHeader,
+        usesResponsesApi: _format == ApiFormat.openai && _usesResponsesApi,
       );
       if (key.isNotEmpty) {
         await ref.read(keyStoreProvider).writeKey(created.id, key);
@@ -356,6 +361,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
         baseUrl: url,
         format: _format,
         usesApiKeyHeader: _format == ApiFormat.openai && _usesApiKeyHeader,
+        usesResponsesApi: _format == ApiFormat.openai && _usesResponsesApi,
       );
       if (key.isNotEmpty) {
         await ref.read(keyStoreProvider).writeKey(existing.id, key);
@@ -446,6 +452,15 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
                   value: _usesApiKeyHeader,
                   onChanged: (value) =>
                       setState(() => _usesApiKeyHeader = value),
+                ),
+              if (_format == ApiFormat.openai)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l10n.useResponsesApi),
+                  subtitle: const Text('/v1/responses'),
+                  value: _usesResponsesApi,
+                  onChanged: (value) =>
+                      setState(() => _usesResponsesApi = value ?? false),
                 ),
               TextFormField(
                 controller: _keyController,

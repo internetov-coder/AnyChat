@@ -62,7 +62,17 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
 
   Set<ModelModality> _supportedFor(AppSettings settings) {
     final modelId = settings.selectedModelId ?? '';
-    return mediaModalitiesFor(modelId, declared: settings.modelModalities);
+    final modalities = mediaModalitiesFor(
+      modelId,
+      declared: settings.modelModalities,
+    );
+    final providers = ref.read(customProvidersProvider).asData?.value;
+    final provider = providers
+        ?.where((entry) => entry.id == settings.selectedProviderId)
+        .firstOrNull;
+    return provider?.usesResponsesApi == true
+        ? modalities.intersection(const {ModelModality.image})
+        : modalities;
   }
 
   Set<ModelModality> _supportedNow() {

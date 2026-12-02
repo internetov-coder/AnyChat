@@ -29,6 +29,7 @@ class ProviderConfigRepository {
     required String baseUrl,
     required ApiFormat format,
     bool usesApiKeyHeader = false,
+    bool usesResponsesApi = false,
   }) async {
     final id = '${DateTime.now().microsecondsSinceEpoch}';
     final url = normalizeEndpoint(baseUrl);
@@ -41,6 +42,7 @@ class ProviderConfigRepository {
             baseUrl: Value(url),
             format: Value(format.name),
             usesApiKeyHeader: Value(usesApiKeyHeader),
+            usesResponsesApi: Value(usesResponsesApi),
           ),
         );
     return CustomProvider(
@@ -49,6 +51,7 @@ class ProviderConfigRepository {
       baseUrl: url,
       format: format,
       usesApiKeyHeader: usesApiKeyHeader,
+      usesResponsesApi: usesResponsesApi,
     );
   }
 
@@ -58,12 +61,16 @@ class ProviderConfigRepository {
     String? baseUrl,
     ApiFormat? format,
     bool? usesApiKeyHeader,
+    bool? usesResponsesApi,
   }) {
     final companion = ProvidersConfigCompanion(
       name: name == null ? const Value.absent() : Value(name),
       baseUrl: baseUrl == null
           ? const Value.absent()
           : Value(normalizeEndpoint(baseUrl)),
+      usesResponsesApi: usesResponsesApi == null
+          ? const Value.absent()
+          : Value(usesResponsesApi),
       usesApiKeyHeader: usesApiKeyHeader == null
           ? const Value.absent()
           : Value(usesApiKeyHeader),

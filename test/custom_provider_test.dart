@@ -15,6 +15,7 @@ void main() {
           name: 'My X',
           format: 'openai',
           usesApiKeyHeader: false,
+          usesResponsesApi: false,
         ),
       );
       expect(provider.id, 'abc');
@@ -31,6 +32,7 @@ void main() {
           name: '',
           format: 'openai',
           usesApiKeyHeader: false,
+          usesResponsesApi: false,
           baseUrl: 'https://ai-gateway.vercel.sh/v1',
         ),
       );
@@ -48,6 +50,7 @@ void main() {
           baseUrl: 'https://y.example',
           format: 'nonsense',
           usesApiKeyHeader: false,
+          usesResponsesApi: false,
         ),
       );
       expect(provider.format, ApiFormat.openai);
@@ -63,6 +66,7 @@ void main() {
             name: '',
             format: format.name,
             usesApiKeyHeader: false,
+            usesResponsesApi: false,
           ),
         );
         expect(provider.format, format);
@@ -83,7 +87,15 @@ void main() {
       (await repository.getProvider(provider.id))?.usesApiKeyHeader,
       isFalse,
     );
-    await repository.updateProvider(provider.id, usesApiKeyHeader: true);
+    await repository.updateProvider(
+      provider.id,
+      usesApiKeyHeader: true,
+      usesResponsesApi: true,
+    );
+    expect(
+      (await repository.getProvider(provider.id))?.usesResponsesApi,
+      isTrue,
+    );
     expect(
       (await repository.getProvider(provider.id))?.usesApiKeyHeader,
       isTrue,

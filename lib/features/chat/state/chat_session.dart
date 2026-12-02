@@ -338,6 +338,7 @@ class ChatSession extends _$ChatSession {
       adapter: adapterFor(
         provider.format,
         usesApiKeyHeader: provider.usesApiKeyHeader,
+        usesResponsesApi: provider.usesResponsesApi,
       ),
       apiKey: key.trim(),
       baseUrl: provider.baseUrl,

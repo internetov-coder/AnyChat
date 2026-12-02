@@ -5,9 +5,10 @@ import '../domain/model_info.dart';
 import 'provider_adapter.dart';
 
 class OpenAIAdapter extends ProviderAdapter {
-  OpenAIAdapter({this.usesApiKeyHeader = false});
+  OpenAIAdapter({this.usesApiKeyHeader = false, this.usesResponsesApi = false});
 
   final bool usesApiKeyHeader;
+  final bool usesResponsesApi;
 
   Map<String, String> _auth(String key) =>
       usesApiKeyHeader ? {'api-key': key} : {'Authorization': 'Bearer $key'};
@@ -18,6 +19,7 @@ class OpenAIAdapter extends ProviderAdapter {
   @override
   ChatRequest buildChatRequest(ChatParams params) {
     final turns = ProviderAdapter.mergeTurns(params.turns);
+    if (usesResponsesApi) return _responsesRequest(params, turns);
     return ChatRequest(
       url: joinUrl(params.baseUrl, '/chat/completions'),
       headers: _auth(params.apiKey),
@@ -34,6 +36,52 @@ class OpenAIAdapter extends ProviderAdapter {
         if (params.maxTokens != null) 'max_tokens': params.maxTokens,
       },
     );
+  }
+
+  ChatRequest _responsesRequest(ChatParams params, List<ChatTurn> turns) {
+    return ChatRequest(
+      url: joinUrl(params.baseUrl, '/responses'),
+      headers: _auth(params.apiKey),
+      body: {
+        'model': params.model,
+        'input': [
+          for (final turn in turns)
+            {
+              'role': turn.role,
+              'content': turn.attachments.isEmpty
+                  ? turn.content
+                  : [
+                      if (turn.content.isNotEmpty)
+                        {'type': 'input_text', 'text': turn.content},
+                      for (final attachment in turn.attachments)
+                        _responsesAttachment(attachment),
+                    ],
+            },
+        ],
+        'stream': true,
+        'store': false,
+        if (params.maxTokens != null) 'max_output_tokens': params.maxTokens,
+        if (params.reasoningEffort != null)
+          'reasoning': {'effort': params.reasoningEffort},
+      },
+    );
+  }
+
+  static Map<String, String> _responsesAttachment(
+    chat.ChatAttachment attachment,
+  ) {
+    final mime = attachment.mimeType.toLowerCase();
+    if (!mime.startsWith('image/')) {
+      throw ApiError(
+        type: ApiErrorType.invalidRequest,
+        raw: 'Responses API accepts image attachments in AnyChat.',
+      );
+    }
+    return {
+      'type': 'input_image',
+      'image_url': 'data:$mime;base64,${attachment.data}',
+      'detail': 'auto',
+    };
   }
 
   static Map<String, dynamic> _messageFor(ChatTurn turn) {
@@ -218,6 +266,7 @@ class OpenAIAdapter extends ProviderAdapter {
     final decoded = tryDecodeJson(text);
     if (decoded == null) return '';
     if (decoded is! Map) return '';
+    if (usesResponsesApi) return _parseResponsesEvent(decoded, text);
     if (decoded['error'] != null) {
       final error = decoded['error'];
       final status = error is Map && error['code'] is int
@@ -262,4 +311,45 @@ class OpenAIAdapter extends ProviderAdapter {
     }
     return '';
   }
+
+  String? _parseResponsesEvent(Map<dynamic, dynamic> event, String raw) {
+    final type = event['type'];
+    final response = event['response'];
+    if (type == 'error' ||
+        type == 'response.failed' ||
+        event['error'] != null) {
+      final body = response is Map ? response : event;
+      final error = body['error'];
+      final code = error is Map ? error['code'] : body['code'];
+      throw ApiError.fromResponse(
+        statusCode: code is int ? code : 400,
+        body: raw,
+        format: ApiFormat.openai,
+      );
+    }
+    if (type == 'response.output_text.delta' ||
+        type == 'response.refusal.delta') {
+      return event['delta'] is String ? event['delta'] as String : '';
+    }
+    if (type == 'response.completed' || type == 'response.incomplete') {
+      final usage = response is Map ? response['usage'] : null;
+      if (usage is Map) {
+        final input = usage['input_tokens_details'];
+        final output = usage['output_tokens_details'];
+        lastUsage = ChatUsage()
+          ..inputTokens = _tokenCount(usage['input_tokens'])
+          ..outputTokens = _tokenCount(usage['output_tokens'])
+          ..cachedInputTokens = input is Map
+              ? _tokenCount(input['cached_tokens'])
+              : null
+          ..thinkingTokens = output is Map
+              ? _tokenCount(output['reasoning_tokens'])
+              : null;
+      }
+      return null;
+    }
+    return '';
+  }
+
+  static int? _tokenCount(Object? value) => value is num ? value.toInt() : null;
 }

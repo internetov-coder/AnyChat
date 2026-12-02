@@ -56,6 +56,8 @@ class ProvidersConfig extends Table {
   TextColumn get baseUrlOverride => text().nullable()();
   TextColumn get name => text().withDefault(const Constant(''))();
   TextColumn get baseUrl => text().withDefault(const Constant(''))();
+  BoolColumn get usesResponsesApi =>
+      boolean().withDefault(const Constant(false))();
   BoolColumn get usesApiKeyHeader =>
       boolean().withDefault(const Constant(false))();
   TextColumn get format => text().withDefault(const Constant('openai'))();
@@ -69,7 +71,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.memory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -82,6 +84,9 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(chats, chats.usageInput);
         await m.addColumn(chats, chats.usageOutput);
         await m.addColumn(chats, chats.usageThinking);
+      }
+      if (from < 7) {
+        await m.addColumn(providersConfig, providersConfig.usesResponsesApi);
       }
       if (from < 6) {
         await m.addColumn(chats, chats.usageCacheRead);

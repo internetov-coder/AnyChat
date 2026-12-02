@@ -610,6 +610,54 @@ void main() {
     expect(gemini.lastUsage?.cachedInputTokens, 40);
   });
 
+  test(
+    'Responses API streams text, reports usage and preserves the model URL',
+    () async {
+      final adapter = OpenAIAdapter(
+        usesResponsesApi: true,
+        usesApiKeyHeader: true,
+      );
+      final fake = _FakeHttpAdapter(
+        statusCode: 200,
+        body:
+            'data: {"type":"response.output_text.delta","delta":"hello"}\n\n'
+            'data: {"type":"response.completed","response":{"usage":{"input_tokens":200,'
+            '"output_tokens":23,"input_tokens_details":{"cached_tokens":100},'
+            '"output_tokens_details":{"reasoning_tokens":10}}}}\n\n',
+      );
+      final deltas = await adapter
+          .streamChat(
+            _params(baseUrl: 'https://provider.test/v1/responses'),
+            dio: _dioWith(fake),
+          )
+          .toList();
+      expect(deltas, ['hello']);
+      expect(fake.lastRequest!.uri.path, '/v1/responses');
+      expect(fake.lastRequest!.headers['api-key'], 'sk-test-key');
+      final body = jsonDecode(fake.lastRequestBody!) as Map;
+      expect(body['input'], hasLength(4));
+      expect(body['max_output_tokens'], 100);
+      expect(body['store'], isFalse);
+      expect(adapter.lastUsage?.cachedInputTokens, 100);
+      expect(adapter.lastUsage?.thinkingTokens, 10);
+      expect(
+        adapter
+            .buildModelsRequest(
+              apiKey: 'fixture',
+              baseUrl: 'https://provider.test/v1/responses',
+            )
+            .url,
+        'https://provider.test/v1/models',
+      );
+      expect(
+        () => adapter.parseStreamData(
+          '{"type":"response.failed","response":{"error":{"code":"server_error","message":"Failed"}}}',
+        ),
+        throwsA(isA<ApiError>()),
+      );
+    },
+  );
+
   group('fetchModels through dio', () {
     test('parses a successful response', () async {
       final adapter = OpenAIAdapter();
