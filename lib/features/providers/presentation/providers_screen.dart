@@ -179,11 +179,16 @@ class ProvidersScreen extends ConsumerWidget {
     }
     if (model == null || model.trim().isEmpty) {
       try {
-        final models = await adapterFor(
-          provider.format,
-          usesApiKeyHeader: provider.usesApiKeyHeader,
-          usesResponsesApi: provider.usesResponsesApi,
-        ).fetchModels(apiKey: apiKey, baseUrl: provider.baseUrl);
+        final models =
+            await adapterFor(
+              provider.format,
+              usesApiKeyHeader: provider.usesApiKeyHeader,
+              usesResponsesApi: provider.usesResponsesApi,
+            ).fetchModels(
+              apiKey: apiKey,
+              baseUrl: provider.baseUrl,
+              userAgent: provider.userAgent,
+            );
         model = models.isEmpty ? null : models.first.id;
       } catch (_) {
         model = null;
@@ -200,6 +205,7 @@ class ProvidersScreen extends ConsumerWidget {
       apiKey: apiKey,
       baseUrl: provider.baseUrl,
       model: model,
+      userAgent: provider.userAgent,
       turns: const <ChatTurn>[ChatTurn(role: 'user', content: 'ping')],
       maxTokens: provider.usesResponsesApi ? null : 32,
       timeout: const Duration(seconds: 60),
@@ -275,6 +281,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
   late final TextEditingController _urlController;
+  late final TextEditingController _userAgentController;
   final TextEditingController _keyController = TextEditingController();
   ApiFormat _format = ApiFormat.openai;
   bool _hasKey = false;
@@ -288,6 +295,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
     final existing = widget.existing;
     _nameController = TextEditingController(text: existing?.name ?? '');
     _urlController = TextEditingController(text: existing?.baseUrl ?? '');
+    _userAgentController = TextEditingController(text: existing?.userAgent);
     if (existing != null) {
       _format = existing.format;
       _usesApiKeyHeader = existing.usesApiKeyHeader;
@@ -300,6 +308,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
   void dispose() {
     _nameController.dispose();
     _urlController.dispose();
+    _userAgentController.dispose();
     _keyController.dispose();
     super.dispose();
   }
@@ -335,6 +344,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
     final name = _nameController.text.trim();
     final url = _urlController.text.trim();
     final key = _keyController.text.trim();
+    final userAgent = _userAgentController.text.trim();
     final repo = ref.read(providerConfigRepositoryProvider);
 
     if (existing == null) {
@@ -344,6 +354,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
         format: _format,
         usesApiKeyHeader: _format == ApiFormat.openai && _usesApiKeyHeader,
         usesResponsesApi: _format == ApiFormat.openai && _usesResponsesApi,
+        userAgent: userAgent,
       );
       if (key.isNotEmpty) {
         await ref.read(keyStoreProvider).writeKey(created.id, key);
@@ -362,6 +373,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
         format: _format,
         usesApiKeyHeader: _format == ApiFormat.openai && _usesApiKeyHeader,
         usesResponsesApi: _format == ApiFormat.openai && _usesResponsesApi,
+        userAgent: userAgent,
       );
       if (key.isNotEmpty) {
         await ref.read(keyStoreProvider).writeKey(existing.id, key);
@@ -462,6 +474,21 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
                   onChanged: (value) =>
                       setState(() => _usesResponsesApi = value ?? false),
                 ),
+              TextFormField(
+                controller: _userAgentController,
+                autocorrect: false,
+                decoration: InputDecoration(
+                  labelText: l10n.userAgentLabel,
+                  helperText: l10n.userAgentHint,
+                ),
+                validator: (value) =>
+                    (value ?? '').codeUnits.any(
+                      (unit) => unit < 32 || unit > 126,
+                    )
+                    ? l10n.userAgentInvalid
+                    : null,
+              ),
+              const SizedBox(height: 12),
               TextFormField(
                 controller: _keyController,
                 obscureText: true,

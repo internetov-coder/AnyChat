@@ -56,6 +56,7 @@ class ProvidersConfig extends Table {
   TextColumn get baseUrlOverride => text().nullable()();
   TextColumn get name => text().withDefault(const Constant(''))();
   TextColumn get baseUrl => text().withDefault(const Constant(''))();
+  TextColumn get userAgent => text().nullable()();
   BoolColumn get usesResponsesApi =>
       boolean().withDefault(const Constant(false))();
   BoolColumn get usesApiKeyHeader =>
@@ -71,7 +72,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.memory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -84,6 +85,9 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(chats, chats.usageInput);
         await m.addColumn(chats, chats.usageOutput);
         await m.addColumn(chats, chats.usageThinking);
+      }
+      if (from < 8) {
+        await m.addColumn(providersConfig, providersConfig.userAgent);
       }
       if (from < 7) {
         await m.addColumn(providersConfig, providersConfig.usesResponsesApi);

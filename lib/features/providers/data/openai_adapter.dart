@@ -153,13 +153,16 @@ class OpenAIAdapter extends ProviderAdapter {
   @override
   List<ModelInfo> parseModels(String jsonBody) {
     final decoded = tryDecodeJson(jsonBody);
-    if (decoded is! Map) return const <ModelInfo>[];
-    final data = decoded['data'];
-    if (data is! List) return const <ModelInfo>[];
+    final data = modelCatalogEntries(decoded, format);
+    if (data == null) return const <ModelInfo>[];
     final result = <ModelInfo>[];
-    for (final item in data) {
-      if (item is! Map) continue;
-      final id = item['id'];
+    for (final entry in data) {
+      final item = switch (entry) {
+        String id => {'id': id},
+        Map item => item,
+        _ => const {},
+      };
+      final id = item['id'] ?? item['model'] ?? item['name'];
       if (id is! String || id.isEmpty) continue;
       if (item['archived'] == true) continue;
       var name = id;

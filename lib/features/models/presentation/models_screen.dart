@@ -152,7 +152,7 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           slivers: [
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
               sliver: SliverList.list(
                 children: <Widget>[
                   Material(
@@ -237,7 +237,7 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
               ),
             ),
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 16),
               sliver: modelsAsync.when(
                 loading: () => const SliverToBoxAdapter(
                   child: Padding(
@@ -365,27 +365,17 @@ class _ModelTile extends ConsumerWidget {
     return ListTile(
       shape: const RoundedRectangleBorder(),
       selected: selected,
-      minTileHeight: 46,
+      minTileHeight: 56,
       minVerticalPadding: 5,
-      titleTextStyle: Theme.of(context).textTheme.bodyMedium
+      titleTextStyle: Theme.of(context).textTheme.titleMedium
           ?.copyWith(fontWeight: FontWeight.w600),
       selectedTileColor: Colors.transparent,
       selectedColor: scheme.onSecondaryContainer,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
-      leading: CircleAvatar(
-        radius: 14,
-        backgroundColor: selected
-            ? scheme.secondary
-            : scheme.surfaceContainerHighest,
-        foregroundColor: selected
-            ? scheme.onSecondary
-            : scheme.onSurfaceVariant,
-        child: Icon(
-          selected ? Icons.check_rounded : Icons.auto_awesome_outlined,
-          size: 17,
-        ),
-      ),
-      title: Text(model.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      trailing: selected
+          ? Icon(Icons.check_circle_rounded, color: scheme.primary, size: 22)
+          : null,
+      title: Text(model.name, maxLines: 3, overflow: TextOverflow.ellipsis),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,

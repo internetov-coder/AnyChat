@@ -23,6 +23,7 @@ class CustomProvider {
     required this.format,
     this.usesApiKeyHeader = false,
     this.usesResponsesApi = false,
+    this.userAgent,
   });
 
   final String id;
@@ -31,6 +32,7 @@ class CustomProvider {
   final ApiFormat format;
   final bool usesApiKeyHeader;
   final bool usesResponsesApi;
+  final String? userAgent;
 
   factory CustomProvider.fromRow(db.ProviderConfig row) => CustomProvider(
     id: row.providerId,
@@ -39,6 +41,7 @@ class CustomProvider {
     format: _parseFormat(row.format),
     usesApiKeyHeader: row.usesApiKeyHeader,
     usesResponsesApi: row.usesResponsesApi,
+    userAgent: row.userAgent,
   );
 
   static ApiFormat _parseFormat(String raw) {

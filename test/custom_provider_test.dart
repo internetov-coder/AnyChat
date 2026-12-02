@@ -91,6 +91,7 @@ void main() {
       provider.id,
       usesApiKeyHeader: true,
       usesResponsesApi: true,
+      userAgent: 'AnyChat fixture',
     );
     expect(
       (await repository.getProvider(provider.id))?.usesResponsesApi,
@@ -100,6 +101,12 @@ void main() {
       (await repository.getProvider(provider.id))?.usesApiKeyHeader,
       isTrue,
     );
+    expect(
+      (await repository.getProvider(provider.id))?.userAgent,
+      'AnyChat fixture',
+    );
+    await repository.updateProvider(provider.id, userAgent: '');
+    expect((await repository.getProvider(provider.id))?.userAgent, isNull);
   });
 
   group('normalizeEndpoint', () {

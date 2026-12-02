@@ -50,6 +50,7 @@ class ChatParams {
     required this.model,
     required this.turns,
     this.reasoningEffort,
+    this.userAgent,
     this.maxTokens,
     this.timeout = const Duration(seconds: 90),
   });
@@ -62,6 +63,7 @@ class ChatParams {
   /// `low` / `medium` / `high` for reasoning models (OpenAI-compatible);
   /// `null` = not sent.
   final String? reasoningEffort;
+  final String? userAgent;
   final int? maxTokens;
   final Duration timeout;
 }
@@ -106,6 +108,25 @@ Object? tryDecodeJson(String source) {
   } on FormatException {
     return null;
   }
+}
+
+List<dynamic>? modelCatalogEntries(Object? decoded, ApiFormat format) {
+  if (format == ApiFormat.openai && decoded is List) return decoded;
+  if (decoded is! Map || decoded['error'] != null) return null;
+  final entries = switch (format) {
+    ApiFormat.openai => decoded['data'] ?? decoded['models'],
+    ApiFormat.anthropic => decoded['data'],
+    ApiFormat.gemini => decoded['models'],
+  };
+  return entries is List ? entries : null;
+}
+
+Map<String, String> _requestHeaders(ChatRequest request, String? userAgent) {
+  final value = userAgent?.trim();
+  return {
+    ...request.headers,
+    if (value != null && value.isNotEmpty) HttpHeaders.userAgentHeader: value,
+  };
 }
 
 /// Converts a per-token price (OpenRouter style) to USD per 1M tokens.
@@ -170,7 +191,7 @@ abstract class ProviderAdapter {
       response = await client.post<ResponseBody>(
         request.url,
         options: Options(
-          headers: request.headers,
+          headers: _requestHeaders(request, params.userAgent),
           responseType: ResponseType.stream,
           validateStatus: (_) => true,
           connectTimeout: params.timeout,
@@ -236,6 +257,7 @@ abstract class ProviderAdapter {
     required String apiKey,
     required String baseUrl,
     Dio? dio,
+    String? userAgent,
     Duration timeout = const Duration(seconds: 20),
   }) async {
     final key = apiKey.trim();
@@ -249,7 +271,7 @@ abstract class ProviderAdapter {
           .get<String>(
             request.url,
             options: Options(
-              headers: request.headers,
+              headers: _requestHeaders(request, userAgent),
               responseType: ResponseType.plain,
               validateStatus: (_) => true,
               connectTimeout: timeout,
@@ -282,9 +304,7 @@ abstract class ProviderAdapter {
         headers: response.headers.map,
       );
     }
-    final decoded = tryDecodeJson(body);
-    final listKey = format == ApiFormat.gemini ? 'models' : 'data';
-    if (decoded is! Map || decoded[listKey] is! List) {
+    if (modelCatalogEntries(tryDecodeJson(body), format) == null) {
       throw ApiError.fromResponse(
         statusCode: 400,
         body: body,

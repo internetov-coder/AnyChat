@@ -48,6 +48,7 @@ class _FakeHttpAdapter implements HttpClientAdapter {
 Dio _dioWith(HttpClientAdapter adapter) => Dio()..httpClientAdapter = adapter;
 
 ChatParams _params({
+  String? userAgent,
   String baseUrl = 'https://api.openai.com/v1',
   String model = 'gpt-4o-mini',
   int? maxTokens = 100,
@@ -55,6 +56,7 @@ ChatParams _params({
 }) {
   return ChatParams(
     apiKey: 'sk-test-key',
+    userAgent: userAgent,
     baseUrl: baseUrl,
     model: model,
     maxTokens: maxTokens,
@@ -676,6 +678,37 @@ void main() {
       );
       await expectLater(load('<html>Sign in</html>'), throwsA(isA<ApiError>()));
       expect(await load('{"data":[]}'), isEmpty);
+    },
+  );
+
+  test(
+    'custom User-Agent is sent with chat and alternative model catalogs',
+    () async {
+      final adapter = OpenAIAdapter();
+      final catalog = _FakeHttpAdapter(
+        statusCode: 200,
+        body: '{"models":[{"id":"demo"}]}',
+      );
+      final models = await adapter.fetchModels(
+        apiKey: 'fixture',
+        baseUrl: 'https://provider.test/v1',
+        userAgent: 'AnyChat fixture',
+        dio: _dioWith(catalog),
+      );
+      expect(models.single.id, 'demo');
+      expect(catalog.lastRequest!.headers['user-agent'], 'AnyChat fixture');
+
+      final stream = _FakeHttpAdapter(
+        statusCode: 200,
+        body: 'data: {"choices":[{"delta":{"content":"hello"}}]}\n\n',
+      );
+      await adapter
+          .streamChat(
+            _params(userAgent: 'AnyChat fixture'),
+            dio: _dioWith(stream),
+          )
+          .toList();
+      expect(stream.lastRequest!.headers['user-agent'], 'AnyChat fixture');
     },
   );
 

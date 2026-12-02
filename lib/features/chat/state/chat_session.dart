@@ -49,6 +49,7 @@ class _Session {
     required this.apiKey,
     required this.baseUrl,
     required this.model,
+    required this.userAgent,
   });
 
   final Chat chat;
@@ -69,6 +70,7 @@ class _Session {
   final String apiKey;
   final String baseUrl;
   final String model;
+  final String? userAgent;
 
   _Session withBranch(int branchId) => _Session(
     chat: chat,
@@ -78,6 +80,7 @@ class _Session {
     apiKey: apiKey,
     baseUrl: baseUrl,
     model: model,
+    userAgent: userAgent,
   );
 }
 
@@ -286,6 +289,7 @@ class ChatSession extends _$ChatSession {
           apiKey: session.apiKey,
           baseUrl: session.baseUrl,
           model: session.model,
+          userAgent: session.userAgent,
           turns: turns,
           reasoningEffort: session.reasoningEffort,
           maxTokens: session.settings.maxTokens,
@@ -376,6 +380,7 @@ class ChatSession extends _$ChatSession {
       apiKey: key.trim(),
       baseUrl: provider.baseUrl,
       model: model,
+      userAgent: provider.userAgent,
     );
   }
 
@@ -444,6 +449,7 @@ class ChatSession extends _$ChatSession {
       apiKey: session.apiKey,
       baseUrl: session.baseUrl,
       model: session.model,
+      userAgent: session.userAgent,
       turns: turns,
       reasoningEffort: session.reasoningEffort,
       maxTokens: session.settings.maxTokens,
