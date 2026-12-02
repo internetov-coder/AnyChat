@@ -658,6 +658,27 @@ void main() {
     },
   );
 
+  test('successful HTTP without reply text is a generation error', () async {
+    final fake = _FakeHttpAdapter(statusCode: 200, body: 'data: [DONE]\n\n');
+    await expectLater(
+      OpenAIAdapter().streamChat(_params(), dio: _dioWith(fake)).toList(),
+      throwsA(isA<ApiError>()),
+    );
+  });
+
+  test(
+    'catalog rejects HTML but accepts a genuinely empty collection',
+    () async {
+      Future<List<ModelInfo>> load(String body) => OpenAIAdapter().fetchModels(
+        apiKey: 'fixture',
+        baseUrl: 'https://provider.test/v1',
+        dio: _dioWith(_FakeHttpAdapter(statusCode: 200, body: body)),
+      );
+      await expectLater(load('<html>Sign in</html>'), throwsA(isA<ApiError>()));
+      expect(await load('{"data":[]}'), isEmpty);
+    },
+  );
+
   group('fetchModels through dio', () {
     test('parses a successful response', () async {
       final adapter = OpenAIAdapter();

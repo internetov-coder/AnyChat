@@ -134,6 +134,8 @@ class ChatUsage {
 abstract class ProviderAdapter {
   ApiFormat get format;
 
+  bool supportsAttachment(chat.ChatAttachment attachment) => true;
+
   /// POST body/URL/headers for a streaming chat completion.
   ChatRequest buildChatRequest(ChatParams params);
 
@@ -205,10 +207,18 @@ abstract class ProviderAdapter {
         );
       }
 
+      var hasText = false;
       await for (final event in SseParser.parseBytes(bodyStream)) {
         final delta = parseStreamData(event.data);
-        if (delta == null) return;
+        if (delta == null) break;
+        if (delta.trim().isNotEmpty) hasText = true;
         if (delta.isNotEmpty) yield delta;
+      }
+      if (!hasText) {
+        throw ApiError(
+          type: ApiErrorType.invalidRequest,
+          raw: 'Provider returned no reply text.',
+        );
       }
     } on ApiError {
       rethrow;
@@ -267,6 +277,16 @@ abstract class ProviderAdapter {
     if (status < 200 || status >= 300) {
       throw ApiError.fromResponse(
         statusCode: status,
+        body: body,
+        format: format,
+        headers: response.headers.map,
+      );
+    }
+    final decoded = tryDecodeJson(body);
+    final listKey = format == ApiFormat.gemini ? 'models' : 'data';
+    if (decoded is! Map || decoded[listKey] is! List) {
+      throw ApiError.fromResponse(
+        statusCode: 400,
         body: body,
         format: format,
         headers: response.headers.map,

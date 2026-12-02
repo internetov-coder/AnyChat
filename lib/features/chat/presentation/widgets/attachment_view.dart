@@ -5,19 +5,10 @@ import 'package:flutter/material.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../domain/models.dart';
 
-final Map<String, MemoryImage> _imageCache = <String, MemoryImage>{};
-
-MemoryImage? _imageFor(ChatAttachment attachment) {
-  final cached = _imageCache[attachment.data];
-  if (cached != null) return cached;
+ImageProvider? _imageFor(ChatAttachment attachment) {
   try {
-    if (_imageCache.length >= 32) {
-      _imageCache.clear();
-    }
-    final image = MemoryImage(base64Decode(attachment.data));
-    _imageCache[attachment.data] = image;
-    return image;
-  } catch (_) {
+    return ResizeImage(MemoryImage(base64Decode(attachment.data)), width: 288);
+  } on FormatException {
     return null;
   }
 }
@@ -81,11 +72,7 @@ class AttachmentPreview extends StatelessWidget {
 }
 
 class AttachmentChip extends StatelessWidget {
-  const AttachmentChip({
-    super.key,
-    required this.attachment,
-    this.onRemove,
-  });
+  const AttachmentChip({super.key, required this.attachment, this.onRemove});
 
   final ChatAttachment attachment;
   final VoidCallback? onRemove;
@@ -105,9 +92,11 @@ class AttachmentChip extends StatelessWidget {
                   width: 20,
                   height: 20,
                   fit: BoxFit.cover,
-                  errorBuilder:
-                      (BuildContext ctx, Object error, StackTrace? stack) =>
-                          Icon(iconForAttachment(attachment), size: 18),
+                  errorBuilder: (
+                    BuildContext ctx,
+                    Object error,
+                    StackTrace? stack,
+                  ) => Icon(iconForAttachment(attachment), size: 18),
                 ),
               )
             : Icon(iconForAttachment(attachment), size: 18),

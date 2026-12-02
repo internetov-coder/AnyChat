@@ -31,7 +31,7 @@ class ChatComposer extends ConsumerStatefulWidget {
   final bool isBusy;
   final bool keyboardVisible;
   final VoidCallback onStop;
-  final Future<void> Function(String text, List<ChatAttachment> attachments)
+  final Future<bool> Function(String text, List<ChatAttachment> attachments)
   onSend;
   final int? contextUsed;
   final int? contextLimit;
@@ -51,6 +51,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
       widget.controller ?? _localController;
   FocusNode get _focus => widget.focusNode ?? _localFocus;
 
+  bool _submitting = false;
   final List<ChatAttachment> _pending = <ChatAttachment>[];
 
   @override
@@ -195,14 +196,17 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
   Future<void> _send() async {
     final text = _controller.text;
     final attachments = List<ChatAttachment>.of(_pending);
-    if (text.trim().isEmpty && attachments.isEmpty) return;
-    _controller.clear();
-    if (_pending.isNotEmpty) {
-      setState(_pending.clear);
+    if (_submitting || (text.trim().isEmpty && attachments.isEmpty)) return;
+    _submitting = true;
+    try {
+      final accepted = await widget.onSend(text, attachments);
+      if (!mounted || !accepted) return;
+      if (_controller.text == text) _controller.clear();
+      setState(() => _pending.removeWhere(attachments.contains));
+      _focus.requestFocus();
+    } finally {
+      _submitting = false;
     }
-    await widget.onSend(text, attachments);
-    if (!mounted) return;
-    _focus.requestFocus();
   }
 
   @override

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../providers/domain/model_info.dart';
@@ -50,25 +52,44 @@ class AppSettings {
   final List<String> modelReasoningEfforts;
 
   factory AppSettings.fromPrefs(SharedPreferences prefs) {
+    Map<String, dynamic>? snapshot;
+    final raw = prefs.getString('settings_snapshot');
+    if (raw != null) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) snapshot = decoded;
+      } on FormatException {
+        // Read legacy preferences if the snapshot could not be decoded.
+      }
+    }
+    T? read<T>(String key) {
+      final data = snapshot;
+      final value = data != null ? data[key] : prefs.get(key);
+      if (value is T) return value;
+      if (T == double && value is num) return value.toDouble() as T;
+      return null;
+    }
+
     return AppSettings(
-      themeMode: prefs.getString('theme_mode') ?? 'system',
-      localeCode: prefs.getString('locale_code'),
-      maxTokens: prefs.getInt('max_tokens'),
-      timeoutSeconds: prefs.getInt('timeout_seconds') ?? 90,
-      systemPrompt: prefs.getString('system_prompt') ?? '',
-      contextLimit: prefs.getInt('context_limit'),
-      historyDepth: prefs.getInt('history_depth'),
-      accentColor: prefs.getString('accent_color') ?? 'system',
-      reasoningEffort: prefs.getString('reasoning_effort') ?? '',
-      selectedProviderId: prefs.getString('selected_provider') ?? '',
-      selectedModelId: prefs.getString('selected_model'),
-      modelContextWindow: prefs.getInt('model_context_window'),
-      modelContextApproximate: prefs.getBool('model_context_approx') ?? true,
-      modelInputPricePerM: prefs.getDouble('model_input_price'),
-      modelOutputPricePerM: prefs.getDouble('model_output_price'),
-      modelModalities: _parseModalities(prefs.getString('model_modalities')),
-      modelReasoningEfforts:
-          _parseTokens(prefs.getString('model_reasoning_efforts')),
+      themeMode: read<String>('theme_mode') ?? 'system',
+      localeCode: read<String>('locale_code'),
+      maxTokens: read<int>('max_tokens'),
+      timeoutSeconds: read<int>('timeout_seconds') ?? 90,
+      systemPrompt: read<String>('system_prompt') ?? '',
+      contextLimit: read<int>('context_limit'),
+      historyDepth: read<int>('history_depth'),
+      accentColor: read<String>('accent_color') ?? 'system',
+      reasoningEffort: read<String>('reasoning_effort') ?? '',
+      selectedProviderId: read<String>('selected_provider') ?? '',
+      selectedModelId: read<String>('selected_model'),
+      modelContextWindow: read<int>('model_context_window'),
+      modelContextApproximate: read<bool>('model_context_approx') ?? true,
+      modelInputPricePerM: read<double>('model_input_price'),
+      modelOutputPricePerM: read<double>('model_output_price'),
+      modelModalities: _parseModalities(read<String>('model_modalities')),
+      modelReasoningEfforts: _parseTokens(
+        read<String>('model_reasoning_efforts'),
+      ),
     );
   }
 
@@ -109,10 +130,12 @@ class AppSettings {
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
-      localeCode:
-          identical(localeCode, _unspecified) ? this.localeCode : localeCode as String?,
-      maxTokens:
-          identical(maxTokens, _unspecified) ? this.maxTokens : maxTokens as int?,
+      localeCode: identical(localeCode, _unspecified)
+          ? this.localeCode
+          : localeCode as String?,
+      maxTokens: identical(maxTokens, _unspecified)
+          ? this.maxTokens
+          : maxTokens as int?,
       timeoutSeconds: timeoutSeconds ?? this.timeoutSeconds,
       systemPrompt: systemPrompt ?? this.systemPrompt,
       contextLimit: identical(contextLimit, _unspecified)
@@ -158,41 +181,30 @@ class AppSettings {
   }
 
   Future<void> persist(SharedPreferences prefs) async {
-    await prefs.setString('theme_mode', themeMode);
-    await _setOrNull(prefs, 'locale_code', localeCode);
-    await _setOrNull(prefs, 'max_tokens', maxTokens);
-    await prefs.setInt('timeout_seconds', timeoutSeconds);
-    await prefs.setString('system_prompt', systemPrompt);
-    await _setOrNull(prefs, 'context_limit', contextLimit);
-    await _setOrNull(prefs, 'history_depth', historyDepth);
-    await prefs.setString('accent_color', accentColor);
-    await prefs.setString('reasoning_effort', reasoningEffort);
-    await _setOrNull(
-      prefs,
-      'model_reasoning_efforts',
-      modelReasoningEfforts.isEmpty ? null : modelReasoningEfforts.join(' '),
+    final saved = await prefs.setString(
+      'settings_snapshot',
+      jsonEncode({
+        'theme_mode': themeMode,
+        'locale_code': localeCode,
+        'max_tokens': maxTokens,
+        'timeout_seconds': timeoutSeconds,
+        'system_prompt': systemPrompt,
+        'context_limit': contextLimit,
+        'history_depth': historyDepth,
+        'accent_color': accentColor,
+        'reasoning_effort': reasoningEffort,
+        'selected_provider': selectedProviderId,
+        'selected_model': selectedModelId,
+        'model_context_window': modelContextWindow,
+        'model_context_approx': modelContextApproximate,
+        'model_input_price': modelInputPricePerM,
+        'model_output_price': modelOutputPricePerM,
+        'model_modalities': modelModalities
+            .map((value) => value.name)
+            .join(' '),
+        'model_reasoning_efforts': modelReasoningEfforts.join(' '),
+      }),
     );
-    await prefs.setString('selected_provider', selectedProviderId);
-    await _setOrNull(prefs, 'selected_model', selectedModelId);
-    await _setOrNull(prefs, 'model_context_window', modelContextWindow);
-    await prefs.setBool('model_context_approx', modelContextApproximate);
-    await _setOrNull(prefs, 'model_input_price', modelInputPricePerM);
-    await _setOrNull(prefs, 'model_output_price', modelOutputPricePerM);
-    await _setOrNull(
-      prefs,
-      'model_modalities',
-      modelModalities.isEmpty
-          ? null
-          : modelModalities.map((m) => m.name).join(' '),
-    );
-  }
-
-  Future<void> _setOrNull(SharedPreferences prefs, String key, Object? value) {
-    if (value == null) return prefs.remove(key);
-    if (value is String) return prefs.setString(key, value);
-    if (value is int) return prefs.setInt(key, value);
-    if (value is double) return prefs.setDouble(key, value);
-    if (value is bool) return prefs.setBool(key, value);
-    return prefs.remove(key);
+    if (!saved) throw StateError('Could not save app settings');
   }
 }

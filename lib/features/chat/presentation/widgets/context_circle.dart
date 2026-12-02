@@ -17,9 +17,19 @@ import '../../domain/models.dart';
       : (window ?? 128000);
   final approximate =
       override == null && (window == null || settings.modelContextApproximate);
+  final conversation = messages
+      .where((message) => message.role != 'system')
+      .toList();
+  final depth = settings.historyDepth;
+  final recent = depth != null && depth > 0 && conversation.length > depth
+      ? conversation.sublist(conversation.length - depth)
+      : conversation;
   final used = estimateConversationTokens(<String>[
     if (systemPrompt.trim().isNotEmpty) systemPrompt,
     for (final message in messages)
+      if (message.role == 'system' && message.content.trim().isNotEmpty)
+        message.content,
+    for (final message in recent)
       if (message.content.trim().isNotEmpty) message.content,
   ]);
   return (used: used, limit: limit, approximate: approximate);

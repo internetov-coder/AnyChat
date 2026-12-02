@@ -14,6 +14,8 @@ class SettingsController extends _$SettingsController {
     return AppSettings.fromPrefs(prefs);
   }
 
+  Future<void> _pendingWrite = Future<void>.value();
+
   AppSettings? get _value {
     final current = state;
     if (current is AsyncData<AppSettings>) return current.value;
@@ -25,8 +27,15 @@ class SettingsController extends _$SettingsController {
     if (current == null) return;
     final next = change(current);
     state = AsyncData(next);
-    final prefs = await SharedPreferences.getInstance();
-    await next.persist(prefs);
+    final write = _pendingWrite.then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      await next.persist(prefs);
+    });
+    _pendingWrite = write.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    await write;
   }
 
   Future<void> setThemeMode(String value) =>

@@ -17,6 +17,10 @@ class OpenAIAdapter extends ProviderAdapter {
   ApiFormat get format => ApiFormat.openai;
 
   @override
+  bool supportsAttachment(chat.ChatAttachment attachment) =>
+      !usesResponsesApi || attachment.isImage;
+
+  @override
   ChatRequest buildChatRequest(ChatParams params) {
     final turns = ProviderAdapter.mergeTurns(params.turns);
     if (usesResponsesApi) return _responsesRequest(params, turns);

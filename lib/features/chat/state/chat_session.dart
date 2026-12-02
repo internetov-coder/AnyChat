@@ -84,43 +84,63 @@ class _Session {
 class ChatSession extends _$ChatSession {
   CancelToken? _token;
 
+  bool _operationActive = false;
+
+  Future<T> _run<T>(T rejected, Future<T> Function() operation) async {
+    if (_operationActive) return rejected;
+    _operationActive = true;
+    state = const ChatSessionState(busy: true);
+    try {
+      return await operation();
+    } catch (error) {
+      _setUnknownFailure(error);
+      return rejected;
+    } finally {
+      _operationActive = false;
+      if (state.busy) state = const ChatSessionState();
+    }
+  }
+
   @override
   ChatSessionState build() => const ChatSessionState();
 
-  Future<void> send(
+  Future<bool> send(
     int chatId,
     String text, {
     List<ChatAttachment> attachments = const <ChatAttachment>[],
+    void Function()? onAccepted,
   }) async {
-    final trimmed = text.trim();
-    if ((trimmed.isEmpty && attachments.isEmpty) ||
-        state.isStreaming ||
-        state.busy) {
-      return;
-    }
-    state = const ChatSessionState();
+    var saved = false;
+    await _run(false, () async {
+      final trimmed = text.trim();
+      if (trimmed.isEmpty && attachments.isEmpty) return false;
 
-    final session = await _openSession(chatId);
-    if (session == null) return;
+      final session = await _openSession(chatId);
+      if (session == null) return false;
 
-    final repo = ref.read(messageRepositoryProvider);
-    final history = await repo.messagesInBranch(session.branchId);
-    final isFirstUserMessage = !history.any((m) => m.role == 'user');
-    await repo.insertMessage(
-      chatId: chatId,
-      branchId: session.branchId,
-      role: 'user',
-      content: trimmed,
-      attachments: Message.encodeAttachments(attachments),
-    );
-    if (isFirstUserMessage) {
-      await ref
-          .read(chatRepositoryProvider)
-          .renameChat(chatId, deriveChatTitle(trimmed));
-    }
+      final repo = ref.read(messageRepositoryProvider);
+      final history = await repo.messagesInBranch(session.branchId);
+      final isFirstUserMessage = !history.any((m) => m.role == 'user');
+      await repo.insertMessage(
+        chatId: chatId,
+        branchId: session.branchId,
+        role: 'user',
+        content: trimmed,
+        attachments: Message.encodeAttachments(attachments),
+      );
+      saved = true;
+      onAccepted?.call();
+      if (isFirstUserMessage) {
+        await ref
+            .read(chatRepositoryProvider)
+            .renameChat(chatId, deriveChatTitle(trimmed));
+      }
 
-    final fresh = await repo.messagesInBranch(session.branchId);
-    await _generate(session: session, turns: _historyTurns(session, fresh));
+      final fresh = await repo.messagesInBranch(session.branchId);
+      await _generate(session: session, turns: _historyTurns(session, fresh));
+      return true;
+    });
+    return saved;
   }
 
   void stop() {
@@ -131,177 +151,188 @@ class ChatSession extends _$ChatSession {
   }
 
   Future<void> regenerate(int chatId, {int? targetMessageId}) async {
-    if (state.isStreaming || state.busy) return;
-    state = const ChatSessionState();
-    final session = await _openSession(chatId);
-    if (session == null) return;
-    try {
-      final repo = ref.read(messageRepositoryProvider);
-      final history = await repo.messagesInBranch(session.branchId);
-      if (history.isEmpty) return;
-      var targetId = targetMessageId;
-      if (targetId != null && !history.any((Message m) => m.id == targetId)) {
-        targetId = null;
+    await _run<void>(null, () async {
+      final session = await _openSession(chatId);
+      if (session == null) return;
+      try {
+        final repo = ref.read(messageRepositoryProvider);
+        final history = await repo.messagesInBranch(session.branchId);
+        if (history.isEmpty) return;
+        var targetId = targetMessageId;
+        if (targetId != null && !history.any((Message m) => m.id == targetId)) {
+          targetId = null;
+        }
+        if (targetId == null && history.last.role == 'assistant') {
+          targetId = history.last.id;
+        }
+        if (targetId != null) {
+          final chatRepo = ref.read(chatRepositoryProvider);
+          final branches = await chatRepo.getBranches(chatId);
+          final newBranchId = await chatRepo.forkBranchBefore(
+            chatId: chatId,
+            sourceBranchId: session.branchId,
+            messageId: targetId,
+            name: 'v${branches.length + 1}',
+          );
+          final freshSession = session.withBranch(newBranchId);
+          final freshHistory = await repo.messagesInBranch(newBranchId);
+          if (freshHistory.isEmpty) return;
+          await _generate(
+            session: freshSession,
+            turns: _historyTurns(freshSession, freshHistory),
+          );
+          return;
+        }
+        await _generate(
+          session: session,
+          turns: _historyTurns(session, history),
+        );
+      } catch (e) {
+        _setUnknownFailure(e);
       }
-      if (targetId == null && history.last.role == 'assistant') {
-        targetId = history.last.id;
-      }
-      if (targetId != null) {
+    });
+  }
+
+  Future<int?> branchFrom(int chatId, int messageId) async {
+    return _run<int?>(null, () async {
+      final session = await _openSession(chatId);
+      if (session == null) return null;
+      try {
         final chatRepo = ref.read(chatRepositoryProvider);
+        final branches = await chatRepo.getBranches(chatId);
+        return await chatRepo.forkBranchFrom(
+          chatId: chatId,
+          sourceBranchId: session.branchId,
+          messageId: messageId,
+          name: 'v${branches.length + 1}',
+        );
+      } catch (e) {
+        _setUnknownFailure(e);
+        return null;
+      }
+    });
+  }
+
+  Future<void> editMessage(int chatId, int messageId, String newText) async {
+    await _run<void>(null, () async {
+      final trimmed = newText.trim();
+      if (trimmed.isEmpty) return;
+      final session = await _openSession(chatId);
+      if (session == null) return;
+      try {
+        final chatRepo = ref.read(chatRepositoryProvider);
+        final msgRepo = ref.read(messageRepositoryProvider);
+        final original = (await msgRepo.messagesInBranch(session.branchId))
+            .where(
+              (message) => message.id == messageId && message.role == 'user',
+            )
+            .firstOrNull;
+        if (original == null) return;
         final branches = await chatRepo.getBranches(chatId);
         final newBranchId = await chatRepo.forkBranchBefore(
           chatId: chatId,
           sourceBranchId: session.branchId,
-          messageId: targetId,
+          messageId: messageId,
           name: 'v${branches.length + 1}',
         );
-        final freshSession = session.withBranch(newBranchId);
-        final freshHistory = await repo.messagesInBranch(newBranchId);
-        if (freshHistory.isEmpty) return;
-        await _generate(
-          session: freshSession,
-          turns: _historyTurns(freshSession, freshHistory),
+        await msgRepo.insertMessage(
+          chatId: chatId,
+          branchId: newBranchId,
+          role: 'user',
+          content: trimmed,
+          attachments: Message.encodeAttachments(original.attachments),
         );
-        return;
+        final history = await msgRepo.messagesInBranch(newBranchId);
+        final newSession = session.withBranch(newBranchId);
+        await _generate(
+          session: newSession,
+          turns: _historyTurns(newSession, history),
+        );
+      } catch (e) {
+        _setUnknownFailure(e);
       }
-      await _generate(session: session, turns: _historyTurns(session, history));
-    } catch (e) {
-      _setUnknownFailure(e);
-    }
-  }
-
-  Future<int?> branchFrom(int chatId, int messageId) async {
-    if (state.isStreaming || state.busy) return null;
-    state = const ChatSessionState();
-    final session = await _openSession(chatId);
-    if (session == null) return null;
-    try {
-      final chatRepo = ref.read(chatRepositoryProvider);
-      final branches = await chatRepo.getBranches(chatId);
-      return await chatRepo.forkBranchFrom(
-        chatId: chatId,
-        sourceBranchId: session.branchId,
-        messageId: messageId,
-        name: 'v${branches.length + 1}',
-      );
-    } catch (e) {
-      _setUnknownFailure(e);
-      return null;
-    }
-  }
-
-  Future<void> editMessage(int chatId, int messageId, String newText) async {
-    final trimmed = newText.trim();
-    if (trimmed.isEmpty || state.isStreaming || state.busy) return;
-    state = const ChatSessionState();
-    final session = await _openSession(chatId);
-    if (session == null) return;
-    try {
-      final chatRepo = ref.read(chatRepositoryProvider);
-      final msgRepo = ref.read(messageRepositoryProvider);
-      final branches = await chatRepo.getBranches(chatId);
-      final newBranchId = await chatRepo.forkBranchBefore(
-        chatId: chatId,
-        sourceBranchId: session.branchId,
-        messageId: messageId,
-        name: 'v${branches.length + 1}',
-      );
-      await msgRepo.insertMessage(
-        chatId: chatId,
-        branchId: newBranchId,
-        role: 'user',
-        content: trimmed,
-      );
-      final history = await msgRepo.messagesInBranch(newBranchId);
-      final newSession = session.withBranch(newBranchId);
-      await _generate(
-        session: newSession,
-        turns: _historyTurns(newSession, history),
-      );
-    } catch (e) {
-      _setUnknownFailure(e);
-    }
+    });
   }
 
   Future<void> switchBranch(int chatId, int branchId) async {
-    if (state.isStreaming || state.busy) return;
-    state = const ChatSessionState();
-    await ref.read(chatRepositoryProvider).setActiveBranch(chatId, branchId);
+    await _run<void>(null, () async {
+      await ref.read(chatRepositoryProvider).setActiveBranch(chatId, branchId);
+    });
   }
 
   Future<int?> summarize(int chatId, {required String prompt}) async {
-    if (state.isStreaming || state.busy) return null;
-    final trimmedPrompt = prompt.trim();
-    if (trimmedPrompt.isEmpty) return null;
-    state = const ChatSessionState();
+    return _run<int?>(null, () async {
+      final trimmedPrompt = prompt.trim();
+      if (trimmedPrompt.isEmpty) return null;
 
-    final session = await _openSession(chatId);
-    if (session == null) return null;
+      final session = await _openSession(chatId);
+      if (session == null) return null;
 
-    final msgRepo = ref.read(messageRepositoryProvider);
-    final history = await msgRepo.messagesInBranch(session.branchId);
-    if (history.isEmpty) return null;
+      final msgRepo = ref.read(messageRepositoryProvider);
+      final history = await msgRepo.messagesInBranch(session.branchId);
+      if (history.isEmpty) return null;
 
-    state = const ChatSessionState(busy: true);
-    final token = CancelToken();
-    _token = token;
-    try {
-      final turns = <ChatTurn>[
-        ..._historyTurns(session, history, withAttachments: false),
-        ChatTurn(role: 'user', content: trimmedPrompt),
-      ];
-      final params = ChatParams(
-        apiKey: session.apiKey,
-        baseUrl: session.baseUrl,
-        model: session.model,
-        turns: turns,
-        reasoningEffort: session.reasoningEffort,
-        maxTokens: session.settings.maxTokens,
-        timeout: Duration(seconds: session.settings.timeoutSeconds),
-      );
-      final buffer = StringBuffer();
-      await for (final delta in session.adapter.streamChat(
-        params,
-        cancelToken: token,
-      )) {
-        buffer.write(delta);
-      }
-      final summary = buffer.toString().trim();
-      if (summary.isEmpty) {
+      state = const ChatSessionState(busy: true);
+      final token = CancelToken();
+      _token = token;
+      try {
+        final turns = <ChatTurn>[
+          ..._historyTurns(session, history, withAttachments: false),
+          ChatTurn(role: 'user', content: trimmedPrompt),
+        ];
+        final params = ChatParams(
+          apiKey: session.apiKey,
+          baseUrl: session.baseUrl,
+          model: session.model,
+          turns: turns,
+          reasoningEffort: session.reasoningEffort,
+          maxTokens: session.settings.maxTokens,
+          timeout: Duration(seconds: session.settings.timeoutSeconds),
+        );
+        final buffer = StringBuffer();
+        await for (final delta in session.adapter.streamChat(
+          params,
+          cancelToken: token,
+        )) {
+          buffer.write(delta);
+        }
+        final summary = buffer.toString().trim();
+        if (summary.isEmpty) {
+          state = const ChatSessionState();
+          return null;
+        }
+        final chatRepo = ref.read(chatRepositoryProvider);
+        final created = await chatRepo.createChat(
+          title: deriveChatTitle(summary),
+        );
+        await msgRepo.insertMessage(
+          chatId: created.chatId,
+          branchId: created.branchId,
+          role: 'system',
+          content: summary,
+        );
         state = const ChatSessionState();
+        return created.chatId;
+      } on DioException catch (e) {
+        if (e.type == DioExceptionType.cancel) {
+          state = const ChatSessionState();
+          return null;
+        }
+        final error = ApiError.fromDio(e, session.adapter.format);
+        ref.read(debugLogProvider.notifier).add(error);
+        state = ChatSessionState(lastError: error);
         return null;
-      }
-      final chatRepo = ref.read(chatRepositoryProvider);
-      final created = await chatRepo.createChat(
-        title: deriveChatTitle(summary),
-      );
-      await msgRepo.insertMessage(
-        chatId: created.chatId,
-        branchId: created.branchId,
-        role: 'system',
-        content: summary,
-      );
-      state = const ChatSessionState();
-      return created.chatId;
-    } on DioException catch (e) {
-      if (e.type == DioExceptionType.cancel) {
-        state = const ChatSessionState();
+      } on ApiError catch (error) {
+        ref.read(debugLogProvider.notifier).add(error);
+        state = ChatSessionState(lastError: error);
         return null;
+      } catch (e) {
+        _setUnknownFailure(e);
+        return null;
+      } finally {
+        _token = null;
       }
-      final error = ApiError.fromDio(e, session.adapter.format);
-      ref.read(debugLogProvider.notifier).add(error);
-      state = ChatSessionState(lastError: error);
-      return null;
-    } on ApiError catch (error) {
-      ref.read(debugLogProvider.notifier).add(error);
-      state = ChatSessionState(lastError: error);
-      return null;
-    } catch (e) {
-      _setUnknownFailure(e);
-      return null;
-    } finally {
-      _token = null;
-    }
+    });
   }
 
   Future<_Session?> _openSession(int chatId) async {
@@ -361,13 +392,16 @@ class ChatSession extends _$ChatSession {
     bool withAttachments = true,
   }) {
     final system = _systemTurnFor(session);
-    var source = history;
+    var source = history.where((message) => message.role != 'system').toList();
     final depth = session.settings.historyDepth;
     if (depth != null && depth > 0 && source.length > depth) {
       source = source.sublist(source.length - depth);
     }
     return <ChatTurn>[
       ?system,
+      for (final message in history)
+        if (message.role == 'system' && message.content.trim().isNotEmpty)
+          ChatTurn(role: 'system', content: message.content),
       for (final message in source)
         if ((message.role == 'user' || message.role == 'assistant') &&
             (message.content.trim().isNotEmpty ||
@@ -377,6 +411,8 @@ class ChatSession extends _$ChatSession {
             content: message.content,
             attachments: withAttachments
                 ? message.attachments
+                      .where(session.adapter.supportsAttachment)
+                      .toList()
                 : const <ChatAttachment>[],
           ),
     ];

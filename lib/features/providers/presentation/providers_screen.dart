@@ -201,7 +201,7 @@ class ProvidersScreen extends ConsumerWidget {
       baseUrl: provider.baseUrl,
       model: model,
       turns: const <ChatTurn>[ChatTurn(role: 'user', content: 'ping')],
-      maxTokens: 32,
+      maxTokens: provider.usesResponsesApi ? null : 32,
       timeout: const Duration(seconds: 60),
     );
     try {

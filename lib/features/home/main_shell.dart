@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app_providers.dart';
+import '../../core/errors/error_localizer.dart';
 import '../../l10n/app_localizations.dart';
 import '../chat/presentation/chat_screen.dart';
 import '../chat/presentation/widgets/chat_header.dart';
@@ -60,17 +62,45 @@ class _EmptyHomeState extends ConsumerState<_EmptyHome> {
     _focus.requestFocus();
   }
 
-  Future<void> _send(String text, List<ChatAttachment> attachments) async {
+  Future<bool> _send(String text, List<ChatAttachment> attachments) async {
     final shell = ref.read(currentChatProvider.notifier);
     final session = ref.read(chatSessionProvider.notifier);
-    final newChatId = await shell.startNewChat(
-      AppLocalizations.of(context).newChat,
-    );
-    await session.send(newChatId, text, attachments: attachments);
+    final repo = ref.read(chatRepositoryProvider);
+    final l10n = AppLocalizations.of(context);
+    final created = await repo.createChat(title: l10n.newChat);
+    var saved = false;
+    try {
+      return await session.send(
+        created.chatId,
+        text,
+        attachments: attachments,
+        onAccepted: () {
+          saved = true;
+          if (mounted) shell.open(created.chatId);
+        },
+      );
+    } finally {
+      if (!saved) await repo.deleteChat(created.chatId);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(chatSessionProvider, (previous, next) {
+      if (!next.hasFailure) return;
+      final l10n = AppLocalizations.of(context);
+      final error = next.lastError;
+      final message = error != null
+          ? localizeApiError(l10n, error)
+          : switch (next.lastIssue) {
+              ChatIssue.noKey => l10n.keyMissing,
+              ChatIssue.noProvider => l10n.errNoProvider,
+              ChatIssue.noModel => l10n.errNoModel,
+              _ => l10n.errNoChat,
+            };
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    });
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       appBar: const ChatHeader(),
