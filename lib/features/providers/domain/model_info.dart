@@ -98,8 +98,9 @@ List<String> reasoningEffortsFor(
   String modelId,
   List<String> declared,
 ) {
-  if (format == ApiFormat.openai)
+  if (format == ApiFormat.openai) {
     return openAiReasoningEfforts(modelId, declared);
+  }
   final id = modelId.toLowerCase().split('/').last;
   if (format == ApiFormat.gemini &&
       RegExp(r'^gemini-2[.]5-(pro|flash)(?:$|-(lite|preview|001))')
