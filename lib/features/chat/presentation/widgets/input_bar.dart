@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../../l10n/app_localizations.dart';
-import '../../../providers/domain/model_info.dart';
 import '../../domain/models.dart';
 import 'attachment_view.dart';
 import 'context_circle.dart';
@@ -17,7 +16,6 @@ class InputBar extends StatefulWidget {
     required this.onStop,
     required this.keyboardVisible,
     this.attachments = const <ChatAttachment>[],
-    this.supportedModalities = const <ModelModality>{},
     this.onAttach,
     this.onRemoveAttachment,
     this.contextUsed,
@@ -36,7 +34,6 @@ class InputBar extends StatefulWidget {
   final VoidCallback onSend;
   final VoidCallback onStop;
   final List<ChatAttachment> attachments;
-  final Set<ModelModality> supportedModalities;
   final VoidCallback? onAttach;
   final ValueChanged<int>? onRemoveAttachment;
   final int? contextUsed;
@@ -97,10 +94,7 @@ class _InputBarState extends State<InputBar> {
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
     final remove = widget.onRemoveAttachment;
-    final canAttach =
-        !widget.isBusy &&
-        widget.supportedModalities.isNotEmpty &&
-        widget.onAttach != null;
+    final canAttach = !widget.isBusy && widget.onAttach != null;
     final sendReady =
         (_hasText || widget.attachments.isNotEmpty) && !widget.isBusy;
     final compact =
@@ -150,7 +144,7 @@ class _InputBarState extends State<InputBar> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    if (widget.supportedModalities.isNotEmpty)
+                    if (widget.onAttach != null)
                       IconButton(
                         icon: const Icon(Icons.attach_file_rounded, size: 20),
                         tooltip: l10n.attach,

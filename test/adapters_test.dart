@@ -712,6 +712,23 @@ void main() {
     },
   );
 
+  test('UTF-8 source files are sent as text in both OpenAI modes', () {
+    final attachment = ChatAttachment.fromBytes(
+      mimeType: 'text/plain',
+      name: 'example.py',
+      bytes: utf8.encode('print("Привіт")'),
+    );
+    final params = _params(turns: [
+      ChatTurn(role: 'user', content: '', attachments: [attachment]),
+    ]);
+    for (final responses in [false, true]) {
+      final request = OpenAIAdapter(usesResponsesApi: responses).buildChatRequest(params);
+      final messages = request.body[responses ? 'input' : 'messages'] as List;
+      expect(messages.single['content'], contains('[File: example.py]'));
+      expect(messages.single['content'], contains('print("Привіт")'));
+    }
+  });
+
   group('fetchModels through dio', () {
     test('parses a successful response', () async {
       final adapter = OpenAIAdapter();

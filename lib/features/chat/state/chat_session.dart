@@ -60,6 +60,7 @@ class _Session {
           adapter.format,
           model,
           settings.modelReasoningEfforts,
+          baseUrl: baseUrl,
         ).contains(effort)
         ? effort
         : null;
@@ -416,11 +417,12 @@ class ChatSession extends _$ChatSession {
           ChatTurn(
             role: message.role,
             content: message.content,
-            attachments: withAttachments
-                ? message.attachments
-                      .where(session.adapter.supportsAttachment)
-                      .toList()
-                : const <ChatAttachment>[],
+            attachments: [
+              for (final attachment in message.attachments)
+                if (attachment.isText ||
+                    (withAttachments && session.adapter.supportsAttachment(attachment)))
+                  attachment,
+            ],
           ),
     ];
   }

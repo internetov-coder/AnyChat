@@ -86,6 +86,21 @@ class ChatAttachment {
 
   String get kind => mimeType.split('/').first;
 
+  bool get isText => mimeType == 'text/plain';
+
+  String? get textContent {
+    if (!isText) return null;
+    try {
+      final value = utf8.decode(base64Decode(data));
+      if (value.codeUnits.any((unit) => unit < 32 && unit != 9 && unit != 10 && unit != 13)) {
+        return null;
+      }
+      return value;
+    } on FormatException {
+      return null;
+    }
+  }
+
   bool get isImage => kind == 'image';
   bool get isVideo => kind == 'video';
   bool get isAudio => kind == 'audio';

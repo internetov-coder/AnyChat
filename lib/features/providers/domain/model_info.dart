@@ -96,12 +96,24 @@ List<String> openAiReasoningEfforts(String modelId, List<String> declared) {
 List<String> reasoningEffortsFor(
   ApiFormat format,
   String modelId,
-  List<String> declared,
-) {
+  List<String> declared, {
+  String? baseUrl,
+}) {
+  if (modelId.trim().isEmpty) return const [];
   if (format == ApiFormat.openai) {
-    return openAiReasoningEfforts(modelId, declared);
+    final levels = openAiReasoningEfforts(modelId, declared);
+    if (levels.isNotEmpty) return levels;
+    final host = Uri.tryParse(baseUrl ?? '')?.host ?? '';
+    return host.isNotEmpty && host != 'api.openai.com'
+        ? standardReasoningEfforts
+        : const [];
   }
   final id = modelId.toLowerCase().split('/').last;
+  if (format == ApiFormat.gemini && id.startsWith('gemini-3') &&
+      !RegExp(r'image|audio|tts|live').hasMatch(id)) {
+    if (id.startsWith('gemini-3-pro')) return const ['low', 'high'];
+    return standardReasoningEfforts;
+  }
   if (format == ApiFormat.gemini &&
       RegExp(r'^gemini-2[.]5-(pro|flash)(?:$|-(lite|preview|001))')
           .hasMatch(id) &&

@@ -1,7 +1,17 @@
+import 'package:anychat/core/network/api_format.dart';
 import 'package:anychat/features/providers/domain/model_info.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('allows a manual gateway override and selects supported Gemini levels', () {
+    expect(reasoningEffortsFor(ApiFormat.openai, 'custom-model', [],
+      baseUrl: 'https://gateway.test/v1'), contains('high'));
+    expect(reasoningEffortsFor(ApiFormat.openai, 'gpt-4o', [],
+      baseUrl: 'https://api.openai.com/v1'), isEmpty);
+    expect(reasoningEffortsFor(ApiFormat.gemini, 'gemini-3-pro-preview', []),
+      ['low', 'high']);
+  });
+
   test('reasoning controls respect declared levels and known endpoints', () {
     expect(openAiReasoningEfforts('gateway/custom', ['low']), ['low']);
     expect(openAiReasoningEfforts('openai/o3', []), contains('high'));

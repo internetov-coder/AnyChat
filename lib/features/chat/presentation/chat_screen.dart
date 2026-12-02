@@ -333,9 +333,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           isBusy: session.isStreaming || session.busy,
           canStop: session.isStreaming || session.cancellable,
           onStop: () => ref.read(chatSessionProvider.notifier).stop(),
-          onSend: (String text, List<ChatAttachment> attachments) => ref
+          onSend: (text, attachments, onAccepted) => ref
               .read(chatSessionProvider.notifier)
-              .send(widget.chatId, text, attachments: attachments),
+              .send(widget.chatId, text, attachments: attachments, onAccepted: onAccepted),
           contextUsed: usage.used,
           contextLimit: usage.limit,
           onContextTap: () => _showContextStats(

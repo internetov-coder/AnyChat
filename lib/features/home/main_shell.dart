@@ -62,7 +62,7 @@ class _EmptyHomeState extends ConsumerState<_EmptyHome> {
     _focus.requestFocus();
   }
 
-  Future<bool> _send(String text, List<ChatAttachment> attachments) async {
+  Future<bool> _send(String text, List<ChatAttachment> attachments, VoidCallback onAccepted) async {
     final shell = ref.read(currentChatProvider.notifier);
     final session = ref.read(chatSessionProvider.notifier);
     final repo = ref.read(chatRepositoryProvider);
@@ -76,6 +76,7 @@ class _EmptyHomeState extends ConsumerState<_EmptyHome> {
         attachments: attachments,
         onAccepted: () {
           saved = true;
+          onAccepted();
           if (mounted) shell.open(created.chatId);
         },
       );

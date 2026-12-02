@@ -32,7 +32,10 @@ import '../../domain/models.dart';
     for (final message in recent)
       if (message.content.trim().isNotEmpty) message.content,
   ]);
-  return (used: used, limit: limit, approximate: approximate);
+  final fileTokens = recent.expand((message) => message.attachments)
+      .where((attachment) => attachment.isText)
+      .fold<int>(0, (total, attachment) => total + (attachment.data.length * 3 + 15) ~/ 16);
+  return (used: used + fileTokens, limit: limit, approximate: approximate || fileTokens > 0);
 }
 
 Color contextStatusColor(double ratio) {

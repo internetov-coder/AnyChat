@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/network/api_format.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../providers/domain/model_info.dart';
 import '../../../providers/state/providers_state.dart';
@@ -33,8 +34,7 @@ class ChatComposer extends ConsumerStatefulWidget {
   final bool canStop;
   final bool keyboardVisible;
   final VoidCallback onStop;
-  final Future<bool> Function(String text, List<ChatAttachment> attachments)
-  onSend;
+  final Future<bool> Function(String text, List<ChatAttachment> attachments, VoidCallback onAccepted) onSend;
   final int? contextUsed;
   final int? contextLimit;
   final VoidCallback? onContextTap;
@@ -73,7 +73,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
     final provider = providers
         ?.where((entry) => entry.id == settings.selectedProviderId)
         .firstOrNull;
-    return provider?.usesResponsesApi == true
+    return provider?.usesResponsesApi == true || provider?.format == ApiFormat.anthropic
         ? modalities.intersection(const {ModelModality.image})
         : modalities;
   }
@@ -123,68 +123,49 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
 
   Future<void> _pickAttachment() async {
     final l10n = AppLocalizations.of(context);
-    final supported = _supportedNow();
-    final extensions = <String>{};
-    if (supported.contains(ModelModality.image)) {
-      extensions.addAll(const <String>['jpg', 'jpeg', 'png', 'webp', 'gif']);
-    }
-    if (supported.contains(ModelModality.video)) {
-      extensions.addAll(const <String>['mp4', 'mov', 'webm']);
-    }
-    if (supported.contains(ModelModality.audio)) {
-      extensions.addAll(const <String>['mp3', 'wav']);
-    }
-    if (extensions.isEmpty) return;
-
-    List<PlatformFile> files;
     try {
-      files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: extensions.toList(),
-        dialogTitle: l10n.attach,
+      final files = await FilePicker.pickFiles(type: FileType.any, dialogTitle: l10n.attach);
+      if (files.isEmpty || !mounted) return;
+      final file = files.first;
+      final size = await file.length();
+      if (!mounted) return;
+      if (size != null && size > _maxAttachmentBytes) {
+        _snack(l10n.attachmentTooBig);
+        return;
+      }
+      final extension = file.name.split('.').last.toLowerCase();
+      final mime = _mimeForExtension(extension) ?? 'text/plain';
+      final media = switch (mime.split('/').first) {
+        'image' => ModelModality.image,
+        'video' => ModelModality.video,
+        'audio' => ModelModality.audio,
+        _ => null,
+      };
+      if (media != null && !_supportedNow().contains(media)) {
+        _snack(l10n.unsupportedForModel);
+        return;
+      }
+      // Stop reading as soon as the byte limit is exceeded, including when length is unknown.
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in file.readAsByteStream()) {
+        if (bytes.length + chunk.length > _maxAttachmentBytes) {
+          _snack(l10n.attachmentTooBig);
+          return;
+        }
+        bytes.add(chunk);
+      }
+      if (!mounted) return;
+      final attachment = ChatAttachment.fromBytes(
+        mimeType: mime, name: file.name, bytes: bytes.takeBytes(),
       );
-    } catch (e) {
-      if (mounted) _snack(l10n.errUnknown('$e'));
-      return;
+      if (attachment.isText && attachment.textContent == null) {
+        _snack(l10n.unsupportedFileType);
+        return;
+      }
+      setState(() => _pending.add(attachment));
+    } catch (error) {
+      _snack(l10n.errUnknown('$error'));
     }
-    if (files.isEmpty) return;
-    final file = files.first;
-    final size = await file.length();
-    if (!mounted) return;
-    if (size == null || size > _maxAttachmentBytes) {
-      _snack(l10n.attachmentTooBig);
-      return;
-    }
-    final Uint8List fileBytes;
-    try {
-      fileBytes = await file.readAsBytes();
-    } catch (e) {
-      if (mounted) _snack(l10n.errUnknown('$e'));
-      return;
-    }
-    if (!mounted) return;
-    final mime = _mimeForExtension((file.extension ?? '').toLowerCase());
-    if (mime == null) return;
-    final kind = mime.split('/').first;
-    final ModelModality? modality = switch (kind) {
-      'image' => ModelModality.image,
-      'video' => ModelModality.video,
-      'audio' => ModelModality.audio,
-      _ => null,
-    };
-    if (modality == null || !supported.contains(modality)) {
-      _snack(l10n.unsupportedForModel);
-      return;
-    }
-    setState(() {
-      _pending.add(
-        ChatAttachment.fromBytes(
-          mimeType: mime,
-          name: file.name,
-          bytes: fileBytes,
-        ),
-      );
-    });
   }
 
   void _removePending(int index) {
@@ -205,11 +186,11 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
     }
     setState(() => _submitting = true);
     try {
-      final accepted = await widget.onSend(text, attachments);
-      if (!mounted || !accepted) return;
-      if (_controller.text == text) _controller.clear();
-      setState(() => _pending.removeWhere(attachments.contains));
-      _focus.requestFocus();
+      await widget.onSend(text, attachments, () {
+        if (!mounted) return;
+        if (_controller.text == text) _controller.clear();
+        setState(() => _pending.removeWhere(attachments.contains));
+      });
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -225,16 +206,16 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
           error: (Object error, StackTrace stack) => const AppSettings(),
         );
     final providers = ref.watch(customProvidersProvider).asData?.value;
-    final format = providers
+    final selectedProvider = providers
         ?.where((provider) => provider.id == settings.selectedProviderId)
-        .firstOrNull
-        ?.format;
-    final efforts = format == null
+        .firstOrNull;
+    final efforts = selectedProvider == null
         ? const <String>[]
         : reasoningEffortsFor(
-            format,
+            selectedProvider.format,
             settings.selectedModelId ?? '',
             settings.modelReasoningEfforts,
+            baseUrl: selectedProvider.baseUrl,
           );
     return InputBar(
       reasoningEfforts: efforts,
@@ -250,7 +231,6 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
       onSend: _send,
       onStop: widget.onStop,
       attachments: _pending,
-      supportedModalities: _supportedFor(settings),
       onAttach: _pickAttachment,
       onRemoveAttachment: _removePending,
       contextUsed: widget.contextUsed,

@@ -319,7 +319,20 @@ abstract class ProviderAdapter {
   /// failed reply) so strict providers keep accepting the request.
   static List<ChatTurn> mergeTurns(List<ChatTurn> turns) {
     final merged = <ChatTurn>[];
-    for (final turn in turns) {
+    for (final original in turns) {
+      final text = StringBuffer(original.content);
+      final media = <chat.ChatAttachment>[];
+      for (final attachment in original.attachments) {
+        if (!attachment.isText) {
+          media.add(attachment);
+          continue;
+        }
+        final content = attachment.textContent;
+        if (content != null) {
+          text.write('\n\n[File: ${attachment.name}]\n$content\n[End file]');
+        }
+      }
+      final turn = ChatTurn(role: original.role, content: text.toString(), attachments: media);
       if (turn.content.trim().isEmpty && turn.attachments.isEmpty) continue;
       if (merged.isNotEmpty && merged.last.role == turn.role) {
         final previous = merged.removeLast();

@@ -33,6 +33,9 @@ class GeminiAdapter extends ProviderAdapter {
       'alt': 'sse',
       'key': params.apiKey,
     });
+    final level = params.model.split('/').last.toLowerCase().startsWith('gemini-3')
+        ? params.reasoningEffort
+        : null;
     final budget = switch (params.reasoningEffort) {
       'low' => 512,
       'medium' => 2048,
@@ -50,10 +53,13 @@ class GeminiAdapter extends ProviderAdapter {
             ],
           },
         'contents': contents,
-        if (params.maxTokens != null || budget != null)
+        if (params.maxTokens != null || budget != null || level != null)
           'generationConfig': <String, dynamic>{
             if (params.maxTokens != null) 'maxOutputTokens': params.maxTokens,
-            if (budget != null) 'thinkingConfig': {'thinkingBudget': budget},
+            if (level != null)
+              'thinkingConfig': {'thinkingLevel': level.toUpperCase()}
+            else if (budget != null)
+              'thinkingConfig': {'thinkingBudget': budget},
           },
       },
     );
