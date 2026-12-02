@@ -167,9 +167,9 @@ class _InputBarState extends State<InputBar> {
                           hintText: l10n.messageInputHint,
                           hintMaxLines: 1,
                           filled: false,
-                          contentPadding: const EdgeInsets.symmetric(
+                          contentPadding: EdgeInsets.symmetric(
                             horizontal: 4,
-                            vertical: 14,
+                            vertical: compact ? 12 : 14,
                           ),
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,

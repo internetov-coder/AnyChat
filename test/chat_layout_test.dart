@@ -151,6 +151,7 @@ void main() {
                       keyboardVisible: tester.view.viewInsets.bottom > 0,
                       onSend: () {},
                       onStop: () => stopped = true,
+                      reasoningEfforts: const ['low', 'high'],
                       contextUsed: 1000,
                       contextLimit: 1000,
                       onContextTap: () {},
