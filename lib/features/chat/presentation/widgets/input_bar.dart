@@ -107,9 +107,9 @@ class _InputBarState extends State<InputBar> {
           padding: EdgeInsets.fromLTRB(8, 4, 8, compact ? 4 : 8),
           child: Material(
             animationDuration: const Duration(milliseconds: 120),
-            color: scheme.surfaceContainerLow,
+            color: scheme.surfaceContainer,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(24),
               side: BorderSide(
                 color: widget.focusNode.hasFocus
                     ? scheme.primary

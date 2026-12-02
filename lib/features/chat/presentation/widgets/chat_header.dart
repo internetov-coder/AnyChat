@@ -40,6 +40,7 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
           minimumSize: const Size(48, 48),
           alignment: AlignmentDirectional.centerStart,
           foregroundColor: scheme.onSurface,
+          backgroundColor: scheme.surfaceContainerLow,
         ),
         onPressed: () => Navigator.of(
           context,
@@ -83,7 +84,7 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
       actions: <Widget>[
         ?branchMenu,
         if (onNewChat != null)
-          IconButton(
+          IconButton.filledTonal(
             tooltip: l10n.newChat,
             onPressed: onNewChat,
             icon: const Icon(Icons.add_comment_outlined, size: 20),
@@ -112,12 +113,12 @@ class ChatWelcome extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              const AnyChatMark(size: 52),
+              const AnyChatMark(size: 56),
               const SizedBox(height: 12),
               Text(
                 l10n.startWith,
                 textAlign: TextAlign.center,
-                style: theme.textTheme.titleLarge?.copyWith(
+                style: theme.textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.6,
                 ),
@@ -181,7 +182,8 @@ class ChatWelcome extends StatelessWidget {
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(48, 40),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        backgroundColor: colors.surfaceContainerLow,
+        backgroundColor: colors.secondaryContainer,
+        foregroundColor: colors.onSecondaryContainer,
         side: BorderSide(color: colors.outlineVariant),
       ),
       icon: Icon(icon, size: 16),

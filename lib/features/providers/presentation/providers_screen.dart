@@ -33,7 +33,7 @@ class ProvidersScreen extends ConsumerWidget {
         title: Text(l10n.providersTitle),
         actions: <Widget>[
           if (providersAsync.asData?.value.isNotEmpty != false)
-            IconButton(
+            IconButton.filledTonal(
               tooltip: l10n.addProvider,
               icon: const Icon(Icons.add),
               onPressed: () => _showEditor(ref, context),
@@ -193,9 +193,7 @@ class ProvidersScreen extends ConsumerWidget {
       timeout: const Duration(seconds: 60),
     );
     try {
-      await for (final _ in adapterFor(provider.format).streamChat(probe)) {
-        // Drain: a completed request proves the key works.
-      }
+      await for (final _ in adapterFor(provider.format).streamChat(probe)) {}
       if (!context.mounted) return;
       _snack(context, l10n.keyOk);
     } catch (e) {

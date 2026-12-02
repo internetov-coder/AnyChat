@@ -36,13 +36,14 @@ class ChatDrawer extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
               child: Row(
                 children: <Widget>[
-                  const AnyChatMark(size: 34),
+                  const AnyChatMark(size: 36),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       l10n.appTitle,
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w700,
+                        letterSpacing: -.4,
                       ),
                     ),
                   ),

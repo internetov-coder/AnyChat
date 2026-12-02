@@ -32,11 +32,18 @@ class AnyChatApp extends ConsumerWidget {
 
   Widget _buildApp(AppSettings settings, Color? lightSeed, Color? darkSeed) {
     final accentSeed = kAccentColors[settings.accentColor];
+    final variant = switch (settings.accentColor) {
+      'black' => DynamicSchemeVariant.monochrome,
+      'system' => DynamicSchemeVariant.expressive,
+      _ => DynamicSchemeVariant.fidelity,
+    };
     final lightScheme = ColorScheme.fromSeed(
+      dynamicSchemeVariant: variant,
       seedColor: accentSeed ?? lightSeed ?? _seed,
       brightness: Brightness.light,
     );
     final darkScheme = ColorScheme.fromSeed(
+      dynamicSchemeVariant: variant,
       seedColor: accentSeed ?? darkSeed ?? _seed,
       brightness: Brightness.dark,
     );
@@ -57,11 +64,11 @@ class AnyChatApp extends ConsumerWidget {
   static ThemeData _theme(ColorScheme scheme) {
     final base = ThemeData(useMaterial3: true, colorScheme: scheme);
     final fieldShape = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(16),
       borderSide: BorderSide(color: scheme.outlineVariant),
     );
     final panelShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(24),
       side: BorderSide(color: scheme.outlineVariant),
     );
     return base.copyWith(
@@ -76,12 +83,24 @@ class AnyChatApp extends ConsumerWidget {
         bodyMedium: base.textTheme.bodyMedium?.copyWith(height: 1.4),
       ),
       scaffoldBackgroundColor: scheme.surface,
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: scheme.primary,
+        linearTrackColor: scheme.secondaryContainer,
+      ),
+      chipTheme: base.chipTheme.copyWith(
+        side: BorderSide(color: scheme.outlineVariant),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        selectedColor: scheme.secondaryContainer,
+      ),
+      drawerTheme: DrawerThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      ),
       appBarTheme: AppBarThemeData(
         backgroundColor: scheme.surface,
         foregroundColor: scheme.onSurface,
         centerTitle: false,
         scrolledUnderElevation: 0,
-        shape: Border(bottom: BorderSide(color: scheme.outlineVariant)),
+        surfaceTintColor: Colors.transparent,
         titleTextStyle: base.textTheme.titleMedium?.copyWith(
           color: scheme.onSurface,
           fontWeight: FontWeight.w700,
@@ -114,7 +133,7 @@ class AnyChatApp extends ConsumerWidget {
         style: FilledButton.styleFrom(
           minimumSize: const Size(48, 44),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(16),
           ),
         ),
       ),

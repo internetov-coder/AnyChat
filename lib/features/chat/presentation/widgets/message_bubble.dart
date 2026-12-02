@@ -152,9 +152,9 @@ class MessageBubble extends StatelessWidget {
                     ? BoxDecoration(
                         color: scheme.primaryContainer,
                         borderRadius: const BorderRadius.only(
-                          topLeft: Radius.circular(14),
-                          topRight: Radius.circular(14),
-                          bottomLeft: Radius.circular(14),
+                          topLeft: Radius.circular(18),
+                          topRight: Radius.circular(18),
+                          bottomLeft: Radius.circular(18),
                           bottomRight: Radius.circular(6),
                         ),
                       )

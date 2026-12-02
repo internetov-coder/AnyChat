@@ -228,10 +228,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       activeBranchId: branchId,
     );
 
-    // For branches without a recorded reply fork, keep the original chooser.
-    // The anchor is the message that actually differs between this branch and
-    // a sibling (falling back to the last answer): the ‹1/2› pager and its
-    // actions live there, so they never jump to newer messages.
     Message? anchor;
     if (replyVariants.isEmpty && branches.length > 1) {
       search:

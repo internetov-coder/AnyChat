@@ -595,7 +595,7 @@ void main() {
         body: '{"data":[{"id":"gpt-4o-mini","context_length":128000}]}',
       );
       final models = await adapter.fetchModels(
-        apiKey: 'sk-test-key',
+        apiKey: ' sk-test-key ',
         baseUrl: 'https://api.openai.com/v1',
         dio: _dioWith(fake),
       );
@@ -605,6 +605,37 @@ void main() {
         'https://api.openai.com/v1/models',
       );
       expect(fake.lastRequest!.headers['Authorization'], 'Bearer sk-test-key');
+    });
+
+    test('missing credentials never reach the models endpoint', () async {
+      final fake = _FakeHttpAdapter(statusCode: 200, body: '{"data":[]}');
+      await expectLater(
+        OpenAIAdapter().fetchModels(
+          apiKey: ' ',
+          baseUrl: 'https://provider.test/v1',
+          dio: _dioWith(fake),
+        ),
+        throwsA(
+          isA<ApiError>().having((e) => e.type, 'type', ApiErrorType.authError),
+        ),
+      );
+      expect(fake.lastRequest, isNull);
+    });
+
+    test('a stalled catalog hits the request deadline', () async {
+      final dio = Dio();
+      dio.interceptors.add(InterceptorsWrapper(onRequest: (_, _) {}));
+      await expectLater(
+        OpenAIAdapter().fetchModels(
+          apiKey: 'fixture-token',
+          baseUrl: 'https://provider.test/v1',
+          dio: dio,
+          timeout: const Duration(milliseconds: 30),
+        ),
+        throwsA(
+          isA<ApiError>().having((e) => e.type, 'type', ApiErrorType.timeout),
+        ),
+      );
     });
 
     test('error status throws mapped ApiError', () async {

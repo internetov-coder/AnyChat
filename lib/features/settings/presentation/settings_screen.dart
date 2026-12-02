@@ -358,6 +358,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       runSpacing: 8,
                       children: <Widget>[
                         ChoiceChip(
+                          showCheckmark: false,
+                          avatar: Icon(
+                            settings.accentColor == 'system'
+                                ? Icons.check_rounded
+                                : Icons.wallpaper_outlined,
+                            size: 16,
+                          ),
                           label: Text(l10n.themeSystem),
                           selected: settings.accentColor == 'system',
                           onSelected: (bool selected) =>
@@ -366,6 +373,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         for (final MapEntry<String, Color> entry
                             in kAccentColors.entries)
                           ChoiceChip(
+                            showCheckmark: false,
                             avatar: Container(
                               width: 16,
                               height: 16,
@@ -373,6 +381,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 color: entry.value,
                                 shape: BoxShape.circle,
                               ),
+                              child: settings.accentColor == entry.key
+                                  ? Icon(
+                                      Icons.check_rounded,
+                                      size: 12,
+                                      color:
+                                          entry.value.computeLuminance() > .45
+                                          ? Colors.black
+                                          : Colors.white,
+                                    )
+                                  : null,
                             ),
                             label: Text(_accentLabel(l10n, entry.key)),
                             selected: settings.accentColor == entry.key,
@@ -438,14 +456,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               color: theme.colorScheme.primary,
             ),
           ),
-          const SizedBox(height: 4),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 6,
-            children: children,
+          const SizedBox(height: 6),
+          Material(
+            color: theme.colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(20),
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 6,
+                children: children,
+              ),
+            ),
           ),
-          const SizedBox(height: 8),
-          const Divider(height: 1),
         ],
       ),
     );

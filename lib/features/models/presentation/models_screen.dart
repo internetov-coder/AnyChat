@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/errors/api_error.dart';
 import '../../../core/storage/token_estimator.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../providers/domain/model_info.dart';
@@ -58,15 +59,6 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
     for (final candidate in providers) {
       if (candidate.id == settings.selectedProviderId) provider = candidate;
     }
-    final providerId = provider?.id ?? '';
-
-    final hasKey = ref
-        .watch(hasApiKeyProvider(providerId))
-        .when(
-          data: (bool value) => value,
-          loading: () => false,
-          error: (Object error, StackTrace stack) => false,
-        );
     final selectedModelId = settings.selectedModelId;
 
     if (provider == null) {
@@ -97,6 +89,8 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
       );
     }
 
+    final providerId = provider.id;
+    final hasKey = ref.watch(hasApiKeyProvider(providerId)).asData?.value;
     final modelsAsync = ref.watch(providerModelsProvider(providerId));
 
     return Scaffold(
@@ -133,7 +127,7 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
                       ),
                     ),
                   ),
-                  if (!hasKey)
+                  if (hasKey == false)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Text(
@@ -188,17 +182,24 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
                     child: Center(child: CircularProgressIndicator()),
                   ),
                 ),
-                error: (_, _) => SliverToBoxAdapter(
+                error: (error, _) => SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(
                       children: [
-                        Text(l10n.modelListFailed, textAlign: TextAlign.center),
+                        Text(switch (error) {
+                          ApiError(type: ApiErrorType.authError) =>
+                            l10n.errAuth,
+                          ApiError(type: ApiErrorType.timeout) =>
+                            l10n.errTimeout,
+                          _ => l10n.modelListFailed,
+                        }, textAlign: TextAlign.center),
                         const SizedBox(height: 8),
                         OutlinedButton.icon(
-                          onPressed: () => ref.invalidate(
-                            providerModelsProvider(providerId),
-                          ),
+                          onPressed: () {
+                            ref.invalidate(hasApiKeyProvider(providerId));
+                            ref.invalidate(providerModelsProvider(providerId));
+                          },
                           icon: const Icon(Icons.refresh),
                           label: Text(l10n.retry),
                         ),
@@ -207,6 +208,9 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
                   ),
                 ),
                 data: (models) {
+                  if (hasKey == false) {
+                    return const SliverToBoxAdapter(child: SizedBox.shrink());
+                  }
                   final filtered = models
                       .where(
                         (model) =>

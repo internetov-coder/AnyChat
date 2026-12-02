@@ -210,25 +210,41 @@ abstract class ProviderAdapter {
     }
   }
 
-  /// Fetches the model catalog; callers fall back to a static list on error.
   Future<List<ModelInfo>> fetchModels({
     required String apiKey,
     required String baseUrl,
     Dio? dio,
+    Duration timeout = const Duration(seconds: 20),
   }) async {
-    final request = buildModelsRequest(apiKey: apiKey, baseUrl: baseUrl);
+    final key = apiKey.trim();
+    if (key.isEmpty) throw ApiError(type: ApiErrorType.authError, raw: '');
+    final request = buildModelsRequest(apiKey: key, baseUrl: baseUrl);
     final client = dio ?? DioClient.instance;
+    final token = CancelToken();
     final Response<String> response;
     try {
-      response = await client.get<String>(
-        request.url,
-        options: Options(
-          headers: request.headers,
-          responseType: ResponseType.plain,
-          validateStatus: (_) => true,
-          receiveTimeout: const Duration(seconds: 25),
-        ),
-      );
+      response = await client
+          .get<String>(
+            request.url,
+            options: Options(
+              headers: request.headers,
+              responseType: ResponseType.plain,
+              validateStatus: (_) => true,
+              connectTimeout: timeout,
+              receiveTimeout: timeout,
+            ),
+            cancelToken: token,
+          )
+          .timeout(
+            timeout,
+            onTimeout: () {
+              token.cancel();
+              throw ApiError(
+                type: ApiErrorType.timeout,
+                raw: 'Model catalog timed out',
+              );
+            },
+          );
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) rethrow;
       throw ApiError.fromDio(e, format);
