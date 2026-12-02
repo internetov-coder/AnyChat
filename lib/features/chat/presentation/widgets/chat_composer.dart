@@ -200,8 +200,9 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
     final attachments = List<ChatAttachment>.of(_pending);
     if (widget.isBusy ||
         _submitting ||
-        (text.trim().isEmpty && attachments.isEmpty))
+        (text.trim().isEmpty && attachments.isEmpty)) {
       return;
+    }
     setState(() => _submitting = true);
     try {
       final accepted = await widget.onSend(text, attachments);
