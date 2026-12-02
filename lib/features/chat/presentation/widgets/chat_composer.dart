@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../l10n/app_localizations.dart';
 import '../../../providers/domain/model_info.dart';
+import '../../../providers/state/providers_state.dart';
 import '../../../settings/app_settings.dart';
 import '../../../settings/state/settings_controller.dart';
 import '../../domain/models.dart';
@@ -203,7 +204,24 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
           loading: () => const AppSettings(),
           error: (Object error, StackTrace stack) => const AppSettings(),
         );
+    final providers = ref.watch(customProvidersProvider).asData?.value;
+    final format = providers
+        ?.where((provider) => provider.id == settings.selectedProviderId)
+        .firstOrNull
+        ?.format;
+    final efforts = format == null
+        ? const <String>[]
+        : reasoningEffortsFor(
+            format,
+            settings.selectedModelId ?? '',
+            settings.modelReasoningEfforts,
+          );
     return InputBar(
+      reasoningEfforts: efforts,
+      reasoningEffort: settings.reasoningEffort,
+      onReasoningSelected: ref
+          .read(settingsControllerProvider.notifier)
+          .setReasoningEffort,
       controller: _controller,
       focusNode: _focus,
       isBusy: widget.isBusy,

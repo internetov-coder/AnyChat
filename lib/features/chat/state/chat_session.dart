@@ -3,6 +3,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../app_providers.dart';
 import '../../../core/errors/api_error.dart';
+import '../../providers/domain/model_info.dart';
 import '../../../core/storage/token_estimator.dart';
 import '../../../core/errors/debug_log.dart';
 import '../../../features/providers/data/provider_adapter.dart';
@@ -50,6 +51,17 @@ class _Session {
 
   final Chat chat;
   final int branchId;
+  String? get reasoningEffort {
+    final effort = settings.reasoningEffort;
+    return reasoningEffortsFor(
+          adapter.format,
+          model,
+          settings.modelReasoningEfforts,
+        ).contains(effort)
+        ? effort
+        : null;
+  }
+
   final AppSettings settings;
   final ProviderAdapter adapter;
   final String apiKey;
@@ -243,9 +255,7 @@ class ChatSession extends _$ChatSession {
         baseUrl: session.baseUrl,
         model: session.model,
         turns: turns,
-        reasoningEffort: session.settings.reasoningEffort.isEmpty
-            ? null
-            : session.settings.reasoningEffort,
+        reasoningEffort: session.reasoningEffort,
         maxTokens: session.settings.maxTokens,
         timeout: Duration(seconds: session.settings.timeoutSeconds),
       );
@@ -396,9 +406,7 @@ class ChatSession extends _$ChatSession {
       baseUrl: session.baseUrl,
       model: session.model,
       turns: turns,
-      reasoningEffort: session.settings.reasoningEffort.isEmpty
-          ? null
-          : session.settings.reasoningEffort,
+      reasoningEffort: session.reasoningEffort,
       maxTokens: session.settings.maxTokens,
       timeout: Duration(seconds: session.settings.timeoutSeconds),
     );
@@ -406,6 +414,7 @@ class ChatSession extends _$ChatSession {
     final token = CancelToken();
     _token = token;
     final buffer = StringBuffer();
+    var completed = false;
     try {
       await for (final delta in session.adapter.streamChat(
         params,
@@ -419,6 +428,7 @@ class ChatSession extends _$ChatSession {
           streamText: buffer.toString(),
         );
       }
+      completed = true;
       await repo.setContent(assistantId, buffer.toString());
       state = const ChatSessionState();
     } on DioException catch (e) {
@@ -436,7 +446,9 @@ class ChatSession extends _$ChatSession {
       await _recordFailure(repo, assistantId, buffer.toString(), error);
     } finally {
       _token = null;
-      await _recordUsage(session, turns, buffer.toString());
+      if (completed || buffer.isNotEmpty || session.adapter.lastUsage != null) {
+        await _recordUsage(session, turns, buffer.toString());
+      }
     }
   }
 
@@ -447,8 +459,6 @@ class ChatSession extends _$ChatSession {
   ) async {
     try {
       final chatRepo = ref.read(chatRepositoryProvider);
-      final chat = await chatRepo.getChat(session.chat.id);
-      if (chat == null) return;
       final usage = session.adapter.lastUsage;
       final input =
           usage?.inputTokens ??
@@ -458,11 +468,12 @@ class ChatSession extends _$ChatSession {
       final output =
           usage?.outputTokens ?? estimateConversationTokens(<String>[reply]);
       final thinking = usage?.thinkingTokens ?? 0;
-      await chatRepo.setUsage(
+      await chatRepo.addUsage(
         session.chat.id,
-        input: chat.usageInput + input,
-        output: chat.usageOutput + output,
-        thinking: chat.usageThinking + thinking,
+        input: input,
+        output: output,
+        thinking: thinking,
+        cached: usage?.cachedInputTokens,
       );
     } catch (_) {
       // Usage accounting must never break a conversation.

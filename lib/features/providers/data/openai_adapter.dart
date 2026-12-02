@@ -27,6 +27,8 @@ class OpenAIAdapter extends ProviderAdapter {
           for (final turn in turns) _messageFor(turn),
         ],
         'stream': true,
+        if (Uri.parse(params.baseUrl).host == 'api.openai.com')
+          'stream_options': {'include_usage': true},
         if (params.reasoningEffort != null)
           'reasoning_effort': params.reasoningEffort,
         if (params.maxTokens != null) 'max_tokens': params.maxTokens,
@@ -179,7 +181,8 @@ class OpenAIAdapter extends ProviderAdapter {
     void addAll(Object? values) {
       if (values is! Iterable) return;
       for (final value in values) {
-        final level = '$value';
+        if (value is! String) continue;
+        final level = value.trim().toLowerCase();
         if (level.isNotEmpty && !out.contains(level)) out.add(level);
       }
     }
@@ -195,6 +198,14 @@ class OpenAIAdapter extends ProviderAdapter {
     final reasoning = item['reasoning'];
     if (reasoning is Map) {
       addAll(reasoning['supported_efforts']);
+    }
+    addAll(item['reasoning_efforts']);
+    final parameters = item['supported_parameters'];
+    if (out.isEmpty &&
+        parameters is List &&
+        (parameters.contains('reasoning_effort') ||
+            parameters.contains('reasoning'))) {
+      return standardReasoningEfforts;
     }
     return out;
   }
@@ -227,6 +238,11 @@ class OpenAIAdapter extends ProviderAdapter {
       if (usage['completion_tokens'] is num) {
         target.outputTokens = (usage['completion_tokens'] as num).toInt();
       }
+      final prompt = usage['prompt_tokens_details'];
+      final cached =
+          (prompt is Map ? prompt['cached_tokens'] : null) ??
+          usage['prompt_cache_hit_tokens'];
+      if (cached is num) target.cachedInputTokens = cached.toInt();
       final details = usage['completion_tokens_details'];
       if (details is Map && details['reasoning_tokens'] is num) {
         target.thinkingTokens = (details['reasoning_tokens'] as num).toInt();

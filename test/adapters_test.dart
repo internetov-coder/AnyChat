@@ -587,6 +587,29 @@ void main() {
     });
   });
 
+  test('reports cache reads across provider usage formats', () {
+    final openai = OpenAIAdapter();
+    openai.parseStreamData(
+      '{"usage":{"prompt_tokens":120,"prompt_tokens_details":{"cached_tokens":80}}}',
+    );
+    expect(openai.lastUsage?.cachedInputTokens, 80);
+    expect(openai.lastUsage?.inputTokens, 120);
+
+    final anthropic = AnthropicAdapter();
+    anthropic.parseStreamData(
+      '{"type":"message_start","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":50,"cache_creation_input_tokens":20}}}',
+    );
+    expect(anthropic.lastUsage?.inputTokens, 80);
+    expect(anthropic.lastUsage?.cachedInputTokens, 50);
+
+    final gemini = GeminiAdapter();
+    gemini.parseStreamData(
+      '{"usageMetadata":{"promptTokenCount":60,"cachedContentTokenCount":40}}',
+    );
+    expect(gemini.lastUsage?.inputTokens, 60);
+    expect(gemini.lastUsage?.cachedInputTokens, 40);
+  });
+
   group('fetchModels through dio', () {
     test('parses a successful response', () async {
       final adapter = OpenAIAdapter();

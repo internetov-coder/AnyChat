@@ -22,6 +22,9 @@ class InputBar extends StatefulWidget {
     this.contextUsed,
     this.contextLimit,
     this.onContextTap,
+    this.reasoningEfforts = const [],
+    this.reasoningEffort = '',
+    this.onReasoningSelected,
   });
 
   final TextEditingController controller;
@@ -37,6 +40,10 @@ class InputBar extends StatefulWidget {
   final int? contextUsed;
   final int? contextLimit;
   final VoidCallback? onContextTap;
+
+  final List<String> reasoningEfforts;
+  final String reasoningEffort;
+  final ValueChanged<String>? onReasoningSelected;
 
   @override
   State<InputBar> createState() => _InputBarState();
@@ -162,7 +169,7 @@ class _InputBarState extends State<InputBar> {
                           filled: false,
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 4,
-                            vertical: 12,
+                            vertical: 14,
                           ),
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,
@@ -170,6 +177,44 @@ class _InputBarState extends State<InputBar> {
                         ),
                       ),
                     ),
+                    if (widget.reasoningEfforts.isNotEmpty)
+                      PopupMenuButton<String>(
+                        tooltip: l10n.reasoningMode,
+                        enabled: !widget.isBusy,
+                        initialValue:
+                            widget.reasoningEfforts.contains(
+                              widget.reasoningEffort,
+                            )
+                            ? widget.reasoningEffort
+                            : '',
+                        onSelected: widget.onReasoningSelected,
+                        icon: Icon(
+                          Icons.psychology_rounded,
+                          size: 21,
+                          color:
+                              widget.reasoningEfforts.contains(
+                                widget.reasoningEffort,
+                              )
+                              ? scheme.primary
+                              : scheme.onSurfaceVariant,
+                        ),
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: '',
+                            child: Text(l10n.reasoningOff),
+                          ),
+                          for (final effort in widget.reasoningEfforts)
+                            PopupMenuItem(
+                              value: effort,
+                              child: Text(switch (effort) {
+                                'low' => l10n.reasoningLow,
+                                'medium' => l10n.reasoningMedium,
+                                'high' => l10n.reasoningHigh,
+                                _ => effort,
+                              }),
+                            ),
+                        ],
+                      ),
                     if (used != null &&
                         limit != null &&
                         widget.onContextTap != null)

@@ -16,16 +16,16 @@ class ChatRepository {
 
   Stream<dm.Chat?> watchChat(int chatId) {
     final query = _db.select(_db.chats)..where((t) => t.id.equals(chatId));
-    return query
-        .watchSingleOrNull()
-        .map((row) => row == null ? null : dm.Chat.fromRow(row));
+    return query.watchSingleOrNull().map(
+      (row) => row == null ? null : dm.Chat.fromRow(row),
+    );
   }
 
   Future<dm.Chat?> getChat(int chatId) {
     final query = _db.select(_db.chats)..where((t) => t.id.equals(chatId));
-    return query
-        .getSingleOrNull()
-        .then((row) => row == null ? null : dm.Chat.fromRow(row));
+    return query.getSingleOrNull().then(
+      (row) => row == null ? null : dm.Chat.fromRow(row),
+    );
   }
 
   Future<({int chatId, int branchId})> createChat({
@@ -33,7 +33,9 @@ class ChatRepository {
     String? systemPrompt,
   }) {
     return _db.transaction(() async {
-      final chatId = await _db.into(_db.chats).insert(
+      final chatId = await _db
+          .into(_db.chats)
+          .insert(
             ChatsCompanion.insert(
               title: Value(title),
               systemPrompt: Value(systemPrompt),
@@ -42,51 +44,68 @@ class ChatRepository {
       final branchId = await _db
           .into(_db.branches)
           .insert(BranchesCompanion.insert(chatId: chatId));
-      await (_db.update(_db.chats)..where((t) => t.id.equals(chatId)))
-          .write(ChatsCompanion(activeBranchId: Value(branchId)));
+      await (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
+        ChatsCompanion(activeBranchId: Value(branchId)),
+      );
       return (chatId: chatId, branchId: branchId);
     });
   }
 
   Future<void> renameChat(int chatId, String title) {
-    return (_db.update(_db.chats)..where((t) => t.id.equals(chatId)))
-        .write(ChatsCompanion(title: Value(title)));
+    return (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
+      ChatsCompanion(title: Value(title)),
+    );
   }
 
   Future<void> setSystemPrompt(int chatId, String? prompt) {
     final normalized = (prompt ?? '').trim();
-    return (_db.update(_db.chats)..where((t) => t.id.equals(chatId)))
-        .write(ChatsCompanion(systemPrompt: Value(normalized.isEmpty ? null : normalized)));
-  }
-
-  Future<void> deleteChat(int chatId) {
-    return _db.transaction(() async {
-      await (_db.delete(_db.messages)..where((t) => t.chatId.equals(chatId)))
-          .go();
-      await (_db.delete(_db.branches)..where((t) => t.chatId.equals(chatId)))
-          .go();
-      await (_db.delete(_db.chats)..where((t) => t.id.equals(chatId))).go();
-    });
-  }
-
-  Future<void> setUsage(
-    int chatId, {
-    required int input,
-    required int output,
-    required int thinking,
-  }) {
     return (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
       ChatsCompanion(
-        usageInput: Value(input),
-        usageOutput: Value(output),
-        usageThinking: Value(thinking),
+        systemPrompt: Value(normalized.isEmpty ? null : normalized),
       ),
     );
   }
 
+  Future<void> deleteChat(int chatId) {
+    return _db.transaction(() async {
+      await (_db.delete(
+        _db.messages,
+      )..where((t) => t.chatId.equals(chatId))).go();
+      await (_db.delete(
+        _db.branches,
+      )..where((t) => t.chatId.equals(chatId))).go();
+      await (_db.delete(_db.chats)..where((t) => t.id.equals(chatId))).go();
+    });
+  }
+
+  Future<void> addUsage(
+    int chatId, {
+    required int input,
+    required int output,
+    required int thinking,
+    required int? cached,
+  }) async {
+    await _db.customUpdate(
+      'UPDATE chats SET usage_input = usage_input + ?, '
+      'usage_output = usage_output + ?, usage_thinking = usage_thinking + ?, '
+      'usage_cache_read = CASE WHEN ? IS NULL THEN usage_cache_read '
+      'ELSE COALESCE(usage_cache_read, 0) + ? END WHERE id = ?',
+      variables: [
+        Variable<int>(input),
+        Variable<int>(output),
+        Variable<int>(thinking),
+        Variable<int>(cached),
+        Variable<int>(cached),
+        Variable<int>(chatId),
+      ],
+      updates: {_db.chats},
+    );
+  }
+
   Future<void> setActiveBranch(int chatId, int branchId) {
-    return (_db.update(_db.chats)..where((t) => t.id.equals(chatId)))
-        .write(ChatsCompanion(activeBranchId: Value(branchId)));
+    return (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
+      ChatsCompanion(activeBranchId: Value(branchId)),
+    );
   }
 
   Future<int> ensureActiveBranch(int chatId, dm.Chat chat) async {
@@ -151,7 +170,9 @@ class ChatRepository {
     required Expression<bool> Function(Messages t) include,
   }) {
     return _db.transaction(() async {
-      final newBranchId = await _db.into(_db.branches).insert(
+      final newBranchId = await _db
+          .into(_db.branches)
+          .insert(
             BranchesCompanion.insert(
               chatId: chatId,
               name: Value(name),
@@ -164,7 +185,9 @@ class ChatRepository {
       final sourceMessages = await query.get();
       final idMap = <int, int>{};
       for (final message in sourceMessages) {
-        final newId = await _db.into(_db.messages).insert(
+        final newId = await _db
+            .into(_db.messages)
+            .insert(
               MessagesCompanion.insert(
                 chatId: message.chatId,
                 branchId: newBranchId,
@@ -182,8 +205,9 @@ class ChatRepository {
             );
         idMap[message.id] = newId;
       }
-      await (_db.update(_db.chats)..where((t) => t.id.equals(chatId)))
-          .write(ChatsCompanion(activeBranchId: Value(newBranchId)));
+      await (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
+        ChatsCompanion(activeBranchId: Value(newBranchId)),
+      );
       return newBranchId;
     });
   }

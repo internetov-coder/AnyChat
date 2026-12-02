@@ -2,6 +2,13 @@ import 'package:anychat/features/providers/domain/model_info.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('reasoning controls respect declared levels and known endpoints', () {
+    expect(openAiReasoningEfforts('gateway/custom', ['low']), ['low']);
+    expect(openAiReasoningEfforts('openai/o3', []), contains('high'));
+    expect(openAiReasoningEfforts('gpt-5-chat-latest', []), isEmpty);
+    expect(openAiReasoningEfforts('llama-3', []), isEmpty);
+  });
+
   group('media modality inference', () {
     test('text-only models get no media modalities', () {
       expect(inferMediaModalities('deepseek-chat'), isEmpty);
@@ -55,7 +62,7 @@ void main() {
     test('keeps plain models out', () {
       expect(isReasoningModel('gpt-4o-mini'), isFalse);
       expect(isReasoningModel('llama-3.3-70b-instruct'), isFalse);
-      expect(isReasoningModel('gemini-2.5-flash'), isFalse);
+      expect(isReasoningModel('gemini-2.0-flash'), isFalse);
     });
   });
 }

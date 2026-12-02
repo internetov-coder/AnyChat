@@ -12,6 +12,7 @@ class Chats extends Table {
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 
   /// Cumulative usage reported by the provider (or estimated locally).
+  IntColumn get usageCacheRead => integer().nullable()();
   IntColumn get usageInput => integer().withDefault(const Constant(0))();
   IntColumn get usageOutput => integer().withDefault(const Constant(0))();
   IntColumn get usageThinking => integer().withDefault(const Constant(0))();
@@ -68,7 +69,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.memory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -81,6 +82,9 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(chats, chats.usageInput);
         await m.addColumn(chats, chats.usageOutput);
         await m.addColumn(chats, chats.usageThinking);
+      }
+      if (from < 6) {
+        await m.addColumn(chats, chats.usageCacheRead);
       }
       if (from < 5) {
         await m.addColumn(providersConfig, providersConfig.usesApiKeyHeader);

@@ -117,6 +117,7 @@ class ChatUsage {
   int? inputTokens;
   int? outputTokens;
   int? thinkingTokens;
+  int? cachedInputTokens;
 }
 
 /// Shared HTTP plumbing; subclasses only describe the wire format.

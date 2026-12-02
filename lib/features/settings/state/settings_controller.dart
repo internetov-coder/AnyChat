@@ -56,11 +56,8 @@ class SettingsController extends _$SettingsController {
   Future<void> setReasoningEffort(String value) =>
       _update((s) => s.copyWith(reasoningEffort: value));
 
-  Future<void> selectProvider(String providerId) => _update(
-        (s) => s
-            .copyWith(selectedProviderId: providerId)
-            .withoutModel(),
-      );
+  Future<void> selectProvider(String providerId) =>
+      _update((s) => s.copyWith(selectedProviderId: providerId).withoutModel());
 
   Future<void> selectModel({
     required String providerId,
@@ -82,6 +79,10 @@ class SettingsController extends _$SettingsController {
         modelOutputPricePerM: outputPricePerM,
         modelModalities: modalities,
         modelReasoningEfforts: reasoningEfforts,
+        reasoningEffort:
+            s.selectedProviderId == providerId && s.selectedModelId == modelId
+            ? s.reasoningEffort
+            : '',
       ),
     );
   }

@@ -381,6 +381,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ),
               const Divider(height: 16),
               _statRow(dl.statInput, formatTokenCount(chat.usageInput)),
+              if (chat.usageCacheRead case final cached?)
+                _statRow(dl.statCacheRead, formatTokenCount(cached)),
               _statRow(dl.statOutput, formatTokenCount(chat.usageOutput)),
               _statRow(dl.statThinking, formatTokenCount(chat.usageThinking)),
             ],

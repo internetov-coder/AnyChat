@@ -318,16 +318,22 @@ class _ModelTile extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
     final meta = _metaLine(model);
-    final hasIcons = isReasoningModel(model.id) || model.modalities.isNotEmpty;
+    final hasReasoning =
+        model.reasoningEfforts.isNotEmpty || isReasoningModel(model.id);
+    final hasIcons = hasReasoning || model.modalities.isNotEmpty;
 
     return ListTile(
       shape: const RoundedRectangleBorder(),
       selected: selected,
+      minTileHeight: 46,
+      minVerticalPadding: 5,
+      titleTextStyle: Theme.of(context).textTheme.bodyMedium
+          ?.copyWith(fontWeight: FontWeight.w600),
       selectedTileColor: Colors.transparent,
       selectedColor: scheme.onSecondaryContainer,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
       leading: CircleAvatar(
-        radius: 17,
+        radius: 14,
         backgroundColor: selected
             ? scheme.secondary
             : scheme.surfaceContainerHighest,
@@ -368,7 +374,7 @@ class _ModelTile extends ConsumerWidget {
                         ),
                       ),
                     ),
-                  if (isReasoningModel(model.id))
+                  if (hasReasoning)
                     const Padding(
                       padding: EdgeInsets.only(left: 6),
                       child: Icon(Icons.psychology_outlined, size: 14),

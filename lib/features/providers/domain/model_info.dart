@@ -1,3 +1,5 @@
+import '../../../core/network/api_format.dart';
+
 enum ModelModality { image, video, audio }
 
 Set<ModelModality> inferMediaModalities(String modelId) {
@@ -52,6 +54,8 @@ Set<ModelModality> mediaModalitiesFor(
 
 bool isReasoningModel(String modelId) {
   final id = modelId.toLowerCase();
+  final shortId = id.split('/').last;
+  if (RegExp(r'^(o1|o3|o4)(?:$|-)').hasMatch(shortId)) return true;
   const markers = <String>[
     'o1-',
     'o3-',
@@ -64,8 +68,46 @@ bool isReasoningModel(String modelId) {
     'thinking',
     '-r1',
     'qwq',
+    'glm-4.5',
+    'glm-4.6',
+    'glm-4.7',
+    'qwen3',
+    'qwen-3',
+    'gemini-2.5',
+    'gemini-3',
   ];
   return markers.any(id.contains);
+}
+
+const standardReasoningEfforts = ['low', 'medium', 'high'];
+
+List<String> openAiReasoningEfforts(String modelId, List<String> declared) {
+  if (declared.isNotEmpty) return declared;
+  final id = modelId.toLowerCase().split('/').last;
+  if (RegExp(r'^(o1|o3|o4|gpt-5)(?:$|[.-])').hasMatch(id) &&
+      !id.contains('o1-mini') &&
+      !id.contains('o1-preview') &&
+      !id.contains('chat-latest')) {
+    return standardReasoningEfforts;
+  }
+  return const [];
+}
+
+List<String> reasoningEffortsFor(
+  ApiFormat format,
+  String modelId,
+  List<String> declared,
+) {
+  if (format == ApiFormat.openai)
+    return openAiReasoningEfforts(modelId, declared);
+  final id = modelId.toLowerCase().split('/').last;
+  if (format == ApiFormat.gemini &&
+      RegExp(r'^gemini-2[.]5-(pro|flash)(?:$|-(lite|preview|001))')
+          .hasMatch(id) &&
+      !RegExp(r'image|audio|tts').hasMatch(id)) {
+    return standardReasoningEfforts;
+  }
+  return const [];
 }
 
 class ModelInfo {

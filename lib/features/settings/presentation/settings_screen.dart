@@ -7,7 +7,6 @@ import '../../../core/theme/accent_colors.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../models/presentation/models_screen.dart';
 import '../../providers/domain/custom_provider.dart';
-import '../../providers/domain/model_info.dart';
 import '../../providers/presentation/providers_screen.dart';
 import '../../providers/state/providers_state.dart';
 import '../app_settings.dart';
@@ -197,14 +196,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         provider = candidate;
       }
     }
-    var efforts = settings.modelReasoningEfforts;
-    if (efforts.isEmpty && isReasoningModel(settings.selectedModelId ?? '')) {
-      efforts = const <String>['low', 'medium', 'high'];
-    }
-    final effortValue = efforts.contains(settings.reasoningEffort)
-        ? settings.reasoningEffort
-        : '';
-
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settingsTitle)),
       body: SafeArea(
@@ -289,11 +280,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               const SizedBox(height: 8),
             ]),
             _section(context, l10n.advancedSettings, <Widget>[
-              if (efforts.isNotEmpty)
-                _choice('reasoning_effort', effortValue, {
-                  '': l10n.reasoningOff,
-                  for (final level in efforts) level: level,
-                }, _controller.setReasoningEffort),
               TextField(
                 controller: _contextLimitController,
                 keyboardType: TextInputType.number,

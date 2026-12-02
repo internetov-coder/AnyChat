@@ -33,6 +33,12 @@ class GeminiAdapter extends ProviderAdapter {
       'alt': 'sse',
       'key': params.apiKey,
     });
+    final budget = switch (params.reasoningEffort) {
+      'low' => 512,
+      'medium' => 2048,
+      'high' => 8192,
+      _ => null,
+    };
     return ChatRequest(
       url: url,
       headers: const <String, String>{},
@@ -44,9 +50,10 @@ class GeminiAdapter extends ProviderAdapter {
             ],
           },
         'contents': contents,
-        if (params.maxTokens != null)
+        if (params.maxTokens != null || budget != null)
           'generationConfig': <String, dynamic>{
-            'maxOutputTokens': params.maxTokens,
+            if (params.maxTokens != null) 'maxOutputTokens': params.maxTokens,
+            if (budget != null) 'thinkingConfig': {'thinkingBudget': budget},
           },
       },
     );
@@ -156,6 +163,9 @@ class GeminiAdapter extends ProviderAdapter {
       }
       if (meta['candidatesTokenCount'] is num) {
         target.outputTokens = (meta['candidatesTokenCount'] as num).toInt();
+      }
+      if (meta['cachedContentTokenCount'] case final num cached) {
+        target.cachedInputTokens = cached.toInt();
       }
       if (meta['thoughtsTokenCount'] is num) {
         target.thinkingTokens = (meta['thoughtsTokenCount'] as num).toInt();

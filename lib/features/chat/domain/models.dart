@@ -18,6 +18,7 @@ class Chat {
     this.usageInput = 0,
     this.usageOutput = 0,
     this.usageThinking = 0,
+    this.usageCacheRead,
   });
 
   final int id;
@@ -30,17 +31,19 @@ class Chat {
   final int usageInput;
   final int usageOutput;
   final int usageThinking;
+  final int? usageCacheRead;
 
   factory Chat.fromRow(db.Chat row) => Chat(
-        id: row.id,
-        title: row.title,
-        systemPrompt: row.systemPrompt,
-        activeBranchId: row.activeBranchId,
-        createdAt: row.createdAt,
-        usageInput: row.usageInput,
-        usageOutput: row.usageOutput,
-        usageThinking: row.usageThinking,
-      );
+    id: row.id,
+    title: row.title,
+    systemPrompt: row.systemPrompt,
+    activeBranchId: row.activeBranchId,
+    createdAt: row.createdAt,
+    usageInput: row.usageInput,
+    usageOutput: row.usageOutput,
+    usageThinking: row.usageThinking,
+    usageCacheRead: row.usageCacheRead,
+  );
 }
 
 /// One file attachment carried by a message (photos, video, audio).
@@ -65,26 +68,21 @@ class ChatAttachment {
     required String name,
     required List<int> bytes,
   }) =>
-      ChatAttachment(
-        mimeType: mimeType,
-        name: name,
-        data: base64Encode(bytes),
-      );
+      ChatAttachment(mimeType: mimeType, name: name, data: base64Encode(bytes));
 
-  factory ChatAttachment.fromJson(Map<String, dynamic> json) =>
-      ChatAttachment(
-        mimeType: json['mime'] is String
-            ? json['mime'] as String
-            : 'application/octet-stream',
-        name: json['name'] is String ? json['name'] as String : 'file',
-        data: json['data'] is String ? json['data'] as String : '',
-      );
+  factory ChatAttachment.fromJson(Map<String, dynamic> json) => ChatAttachment(
+    mimeType: json['mime'] is String
+        ? json['mime'] as String
+        : 'application/octet-stream',
+    name: json['name'] is String ? json['name'] as String : 'file',
+    data: json['data'] is String ? json['data'] as String : '',
+  );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'mime': mimeType,
-        'name': name,
-        'data': data,
-      };
+    'mime': mimeType,
+    'name': name,
+    'data': data,
+  };
 
   String get kind => mimeType.split('/').first;
 
@@ -128,18 +126,18 @@ class Message {
   final DateTime createdAt;
 
   factory Message.fromRow(db.Message row) => Message(
-        id: row.id,
-        chatId: row.chatId,
-        branchId: row.branchId,
-        parentId: row.parentId,
-        role: row.role,
-        content: row.content,
-        model: row.model,
-        errorType: row.errorType,
-        errorDetails: row.errorDetails,
-        attachments: parseAttachments(row.attachments),
-        createdAt: row.createdAt,
-      );
+    id: row.id,
+    chatId: row.chatId,
+    branchId: row.branchId,
+    parentId: row.parentId,
+    role: row.role,
+    content: row.content,
+    model: row.model,
+    errorType: row.errorType,
+    errorDetails: row.errorDetails,
+    attachments: parseAttachments(row.attachments),
+    createdAt: row.createdAt,
+  );
 
   /// Lenient JSON parse: malformed payloads yield no attachments.
   static List<ChatAttachment> parseAttachments(String? raw) {
@@ -161,9 +159,9 @@ class Message {
   /// Serializes [attachments] for the storage layer.
   static String? encodeAttachments(List<ChatAttachment> attachments) {
     if (attachments.isEmpty) return null;
-    return jsonEncode(
-      <Map<String, dynamic>>[for (final a in attachments) a.toJson()],
-    );
+    return jsonEncode(<Map<String, dynamic>>[
+      for (final a in attachments) a.toJson(),
+    ]);
   }
 }
 
@@ -183,12 +181,12 @@ class Branch {
   final DateTime createdAt;
 
   factory Branch.fromRow(db.Branch row) => Branch(
-        id: row.id,
-        chatId: row.chatId,
-        name: row.name,
-        forkedFromMessageId: row.forkedFromMessageId,
-        createdAt: row.createdAt,
-      );
+    id: row.id,
+    chatId: row.chatId,
+    name: row.name,
+    forkedFromMessageId: row.forkedFromMessageId,
+    createdAt: row.createdAt,
+  );
 }
 
 /// Derives a chat title from the first user message: whitespace-normalized
