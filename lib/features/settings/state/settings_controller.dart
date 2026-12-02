@@ -26,6 +26,7 @@ class SettingsController extends _$SettingsController {
     final current = _value;
     if (current == null) return;
     final next = change(current);
+    if (identical(next, current)) return;
     state = AsyncData(next);
     final write = _pendingWrite.then((_) async {
       final prefs = await SharedPreferences.getInstance();
@@ -65,8 +66,11 @@ class SettingsController extends _$SettingsController {
   Future<void> setReasoningEffort(String value) =>
       _update((s) => s.copyWith(reasoningEffort: value));
 
-  Future<void> selectProvider(String providerId) =>
-      _update((s) => s.copyWith(selectedProviderId: providerId).withoutModel());
+  Future<void> selectProvider(String providerId) => _update(
+    (s) => s.selectedProviderId == providerId
+        ? s
+        : s.copyWith(selectedProviderId: providerId).withoutModel(),
+  );
 
   Future<void> selectModel({
     required String providerId,

@@ -16,6 +16,7 @@ class ChatComposer extends ConsumerStatefulWidget {
   const ChatComposer({
     super.key,
     required this.isBusy,
+    this.canStop = false,
     required this.onStop,
     required this.keyboardVisible,
     required this.onSend,
@@ -29,6 +30,7 @@ class ChatComposer extends ConsumerStatefulWidget {
   final TextEditingController? controller;
   final FocusNode? focusNode;
   final bool isBusy;
+  final bool canStop;
   final bool keyboardVisible;
   final VoidCallback onStop;
   final Future<bool> Function(String text, List<ChatAttachment> attachments)
@@ -196,8 +198,11 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
   Future<void> _send() async {
     final text = _controller.text;
     final attachments = List<ChatAttachment>.of(_pending);
-    if (_submitting || (text.trim().isEmpty && attachments.isEmpty)) return;
-    _submitting = true;
+    if (widget.isBusy ||
+        _submitting ||
+        (text.trim().isEmpty && attachments.isEmpty))
+      return;
+    setState(() => _submitting = true);
     try {
       final accepted = await widget.onSend(text, attachments);
       if (!mounted || !accepted) return;
@@ -205,7 +210,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
       setState(() => _pending.removeWhere(attachments.contains));
       _focus.requestFocus();
     } finally {
-      _submitting = false;
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
@@ -238,7 +243,8 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
           .setReasoningEffort,
       controller: _controller,
       focusNode: _focus,
-      isBusy: widget.isBusy,
+      isBusy: widget.isBusy || _submitting,
+      canStop: widget.canStop,
       keyboardVisible: widget.keyboardVisible,
       onSend: _send,
       onStop: widget.onStop,

@@ -1,3 +1,4 @@
+import 'package:anychat/core/widgets/text_entry_dialog.dart';
 import 'package:anychat/features/chat/domain/models.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_header.dart';
 import 'package:anychat/features/chat/presentation/widgets/input_bar.dart';
@@ -7,6 +8,47 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('text entry remains valid during dialog exit', (tester) async {
+    String? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                result = await showTextEntryDialog(context, 'original', (
+                  context,
+                  controller,
+                ) {
+                  return AlertDialog(
+                    content: TextField(controller: controller),
+                    actions: [
+                      TextButton(
+                        onPressed: () =>
+                            Navigator.of(context).pop(controller.text),
+                        child: const Text('Save'),
+                      ),
+                    ],
+                  );
+                });
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'edited');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    expect(result, isNull);
+    await tester.pumpAndSettle();
+    expect(result, 'edited');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'compact reply actions fit on a narrow screen and switch variants',
     (tester) async {
@@ -148,6 +190,7 @@ void main() {
                       controller: controller,
                       focusNode: focusNode,
                       isBusy: true,
+                      canStop: true,
                       keyboardVisible: tester.view.viewInsets.bottom > 0,
                       onSend: () {},
                       onStop: () => stopped = true,

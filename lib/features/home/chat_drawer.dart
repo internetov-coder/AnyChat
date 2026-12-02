@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/widgets/text_entry_dialog.dart';
 import '../../app_providers.dart';
 import '../../core/theme/anychat_mark.dart';
 import '../../core/theme/segmented_surface.dart';
@@ -197,38 +198,31 @@ class ChatDrawer extends ConsumerWidget {
     AppLocalizations l10n,
     Chat chat,
   ) async {
-    final controller = TextEditingController(text: chat.title);
-    String? result;
-    try {
-      result = await showDialog<String>(
-        context: context,
-        builder: (BuildContext dialogContext) {
-          final dialogL10n = AppLocalizations.of(dialogContext);
-          return AlertDialog(
-            scrollable: true,
-            title: Text(dialogL10n.renameChat),
-            content: TextField(
-              controller: controller,
-              autofocus: true,
-              decoration: InputDecoration(labelText: dialogL10n.chatNameLabel),
-            ),
-            actions: <Widget>[
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: Text(dialogL10n.cancel),
-              ),
-              FilledButton(
-                onPressed: () =>
-                    Navigator.of(dialogContext).pop(controller.text),
-                child: Text(dialogL10n.save),
-              ),
-            ],
-          );
-        },
+    final result = await showTextEntryDialog(context, chat.title, (
+      dialogContext,
+      controller,
+    ) {
+      final dialogL10n = AppLocalizations.of(dialogContext);
+      return AlertDialog(
+        scrollable: true,
+        title: Text(dialogL10n.renameChat),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(labelText: dialogL10n.chatNameLabel),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(dialogL10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: Text(dialogL10n.save),
+          ),
+        ],
       );
-    } finally {
-      controller.dispose();
-    }
+    });
     final title = result?.trim();
     if (title == null || title.isEmpty || !context.mounted) return;
     await ref.read(chatRepositoryProvider).renameChat(chat.id, title);
@@ -255,40 +249,33 @@ class ChatDrawer extends ConsumerWidget {
     WidgetRef ref,
     Chat chat,
   ) async {
-    final controller = TextEditingController(text: chat.systemPrompt ?? '');
-    String? result;
-    try {
-      result = await showDialog<String>(
-        context: context,
-        builder: (BuildContext dialogContext) {
-          final l10n = AppLocalizations.of(dialogContext);
-          return AlertDialog(
-            scrollable: true,
-            title: Text(l10n.chatSystemPromptLabel),
-            content: TextField(
-              controller: controller,
-              autofocus: true,
-              minLines: 3,
-              maxLines: 8,
-              decoration: InputDecoration(helperText: l10n.systemPromptHint),
-            ),
-            actions: <Widget>[
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: Text(l10n.cancel),
-              ),
-              FilledButton(
-                onPressed: () =>
-                    Navigator.of(dialogContext).pop(controller.text),
-                child: Text(l10n.save),
-              ),
-            ],
-          );
-        },
+    final result = await showTextEntryDialog(context, chat.systemPrompt ?? '', (
+      dialogContext,
+      controller,
+    ) {
+      final l10n = AppLocalizations.of(dialogContext);
+      return AlertDialog(
+        scrollable: true,
+        title: Text(l10n.chatSystemPromptLabel),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: 3,
+          maxLines: 8,
+          decoration: InputDecoration(helperText: l10n.systemPromptHint),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: Text(l10n.save),
+          ),
+        ],
       );
-    } finally {
-      controller.dispose();
-    }
+    });
     if (result == null || !context.mounted) return;
     await ref.read(chatRepositoryProvider).setSystemPrompt(chat.id, result);
   }

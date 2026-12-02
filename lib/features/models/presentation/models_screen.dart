@@ -9,7 +9,6 @@ import '../../providers/domain/model_info.dart';
 import '../../providers/domain/custom_provider.dart';
 import '../../providers/presentation/providers_screen.dart';
 import '../../providers/state/providers_state.dart';
-import '../../settings/app_settings.dart';
 import '../../settings/state/settings_controller.dart';
 
 class ModelsScreen extends ConsumerStatefulWidget {
@@ -23,6 +22,7 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
   final TextEditingController _customController = TextEditingController();
   final _searchController = TextEditingController();
   String _query = '';
+  bool _savingCustomModel = false;
 
   @override
   void dispose() {
@@ -31,28 +31,66 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
     super.dispose();
   }
 
-  void _applyCustomModel(String providerId) {
-    final modelId = _customController.text.trim();
-    if (modelId.isEmpty) return;
-    ref
-        .read(settingsControllerProvider.notifier)
-        .selectModel(providerId: providerId, modelId: modelId);
-    _customController.clear();
+  Future<void> _applyCustomModel(String providerId) async {
+    final draft = _customController.text;
+    final modelId = draft.trim();
+    if (modelId.isEmpty || _savingCustomModel) return;
+    final l10n = AppLocalizations.of(context);
+    setState(() => _savingCustomModel = true);
+    try {
+      await ref
+          .read(settingsControllerProvider.notifier)
+          .selectModel(providerId: providerId, modelId: modelId);
+      if (!mounted) return;
+      if (_customController.text == draft) _customController.clear();
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.modelSelected)));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.errUnknown('$error'))));
+    } finally {
+      if (mounted) setState(() => _savingCustomModel = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
-    final settings = ref
-        .watch(settingsControllerProvider)
-        .when(
-          data: (AppSettings value) => value,
-          loading: () => const AppSettings(),
-          error: (Object error, StackTrace stack) => const AppSettings(),
-        );
+    final settingsAsync = ref.watch(settingsControllerProvider);
     final providersAsync = ref.watch(customProvidersProvider);
-    if (providersAsync.isLoading && !providersAsync.hasValue) {
+    final loadError = settingsAsync.error ?? providersAsync.error;
+    if (loadError != null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(l10n.modelsTitle)),
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  l10n.errUnknown('$loadError'),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    ref.invalidate(settingsControllerProvider);
+                    ref.invalidate(customProvidersProvider);
+                  },
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: Text(l10n.retry),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    final settings = settingsAsync.asData?.value;
+    if (settings == null || !providersAsync.hasValue) {
       return Scaffold(
         appBar: AppBar(title: Text(l10n.modelsTitle)),
         body: const Center(child: CircularProgressIndicator()),
@@ -187,7 +225,9 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
                       Align(
                         alignment: AlignmentDirectional.centerEnd,
                         child: FilledButton(
-                          onPressed: () => _applyCustomModel(providerId),
+                          onPressed: _savingCustomModel
+                              ? null
+                              : () => _applyCustomModel(providerId),
                           child: Text(l10n.customModelApply),
                         ),
                       ),

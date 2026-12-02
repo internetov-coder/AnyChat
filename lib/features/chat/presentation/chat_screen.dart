@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/text_entry_dialog.dart';
 import '../../../core/errors/error_localizer.dart';
 import '../../../core/storage/token_estimator.dart';
 import '../../../l10n/app_localizations.dart';
@@ -28,40 +29,33 @@ class ChatScreen extends ConsumerStatefulWidget {
 
 class _ChatScreenState extends ConsumerState<ChatScreen> {
   Future<void> _editMessage(Message message) async {
-    final controller = TextEditingController(text: message.content);
-    String? result;
-    try {
-      result = await showDialog<String>(
-        context: context,
-        builder: (BuildContext dialogContext) {
-          final l10n = AppLocalizations.of(dialogContext);
-          return AlertDialog(
-            scrollable: true,
-            title: Text(l10n.editMessageTitle),
-            content: TextField(
-              controller: controller,
-              autofocus: true,
-              minLines: 3,
-              maxLines: 8,
-              decoration: InputDecoration(helperText: l10n.editMessageHint),
-            ),
-            actions: <Widget>[
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: Text(l10n.cancel),
-              ),
-              FilledButton(
-                onPressed: () =>
-                    Navigator.of(dialogContext).pop(controller.text),
-                child: Text(l10n.save),
-              ),
-            ],
-          );
-        },
+    final result = await showTextEntryDialog(context, message.content, (
+      dialogContext,
+      controller,
+    ) {
+      final l10n = AppLocalizations.of(dialogContext);
+      return AlertDialog(
+        scrollable: true,
+        title: Text(l10n.editMessageTitle),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: 3,
+          maxLines: 8,
+          decoration: InputDecoration(helperText: l10n.editMessageHint),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: Text(l10n.save),
+          ),
+        ],
       );
-    } finally {
-      controller.dispose();
-    }
+    });
     final edited = result?.trim();
     if (edited == null || edited.isEmpty || !mounted) return;
     if (edited == message.content) return;
@@ -288,6 +282,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         (message.id == anchorId
                             ? branches.map((branch) => branch.id).toList()
                             : null);
+                    final actionsEnabled =
+                        !session.isStreaming && !session.busy;
                     final canRegenerate =
                         isAssistant && (isLast || variants != null);
                     BranchPager? branchPager;
@@ -313,11 +309,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       isStreaming: isStreaming,
                       isLast: isLast,
                       showRegenerate: canRegenerate,
-                      onEdit: message.role == 'user'
+                      onEdit: actionsEnabled && message.role == 'user'
                           ? () => _editMessage(message)
                           : null,
-                      onBranch: () => _branchFrom(message),
-                      onRegenerate: canRegenerate
+                      onBranch: actionsEnabled
+                          ? () => _branchFrom(message)
+                          : null,
+                      onRegenerate: actionsEnabled && canRegenerate
                           ? () => ref
                                 .read(chatSessionProvider.notifier)
                                 .regenerate(
@@ -333,6 +331,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ChatComposer(
           keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
           isBusy: session.isStreaming || session.busy,
+          canStop: session.isStreaming || session.cancellable,
           onStop: () => ref.read(chatSessionProvider.notifier).stop(),
           onSend: (String text, List<ChatAttachment> attachments) => ref
               .read(chatSessionProvider.notifier)

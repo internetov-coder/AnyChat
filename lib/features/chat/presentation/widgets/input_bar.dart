@@ -12,6 +12,7 @@ class InputBar extends StatefulWidget {
     required this.controller,
     required this.focusNode,
     required this.isBusy,
+    this.canStop = false,
     required this.onSend,
     required this.onStop,
     required this.keyboardVisible,
@@ -30,6 +31,7 @@ class InputBar extends StatefulWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool isBusy;
+  final bool canStop;
   final bool keyboardVisible;
   final VoidCallback onSend;
   final VoidCallback onStop;
@@ -225,26 +227,35 @@ class _InputBarState extends State<InputBar> {
                         size: 30,
                       ),
                     IconButton.filled(
-                      onPressed: widget.isBusy
+                      onPressed: widget.canStop
                           ? widget.onStop
                           : sendReady
                           ? widget.onSend
                           : null,
-                      tooltip: widget.isBusy ? l10n.stop : l10n.send,
-                      icon: Icon(
-                        widget.isBusy
-                            ? Icons.stop_rounded
-                            : Icons.arrow_upward_rounded,
-                        size: 20,
-                      ),
+                      tooltip: widget.canStop
+                          ? l10n.stop
+                          : widget.isBusy
+                          ? l10n.loading
+                          : l10n.send,
+                      icon: widget.isBusy && !widget.canStop
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(
+                              widget.canStop
+                                  ? Icons.stop_rounded
+                                  : Icons.arrow_upward_rounded,
+                              size: 20,
+                            ),
                       style: IconButton.styleFrom(
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
                         ),
-                        backgroundColor: widget.isBusy
+                        backgroundColor: widget.canStop
                             ? scheme.error
                             : scheme.primary,
-                        foregroundColor: widget.isBusy
+                        foregroundColor: widget.canStop
                             ? scheme.onError
                             : scheme.onPrimary,
                       ),

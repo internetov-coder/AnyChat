@@ -23,6 +23,7 @@ class ChatSessionState {
     this.streamingMessageId,
     this.streamText = '',
     this.busy = false,
+    this.cancellable = false,
     this.lastError,
     this.lastIssue,
   });
@@ -32,6 +33,7 @@ class ChatSessionState {
   final int? streamingMessageId;
   final String streamText;
   final bool busy;
+  final bool cancellable;
   final ApiError? lastError;
   final ChatIssue? lastIssue;
 
@@ -272,7 +274,7 @@ class ChatSession extends _$ChatSession {
       final history = await msgRepo.messagesInBranch(session.branchId);
       if (history.isEmpty) return null;
 
-      state = const ChatSessionState(busy: true);
+      state = const ChatSessionState(busy: true, cancellable: true);
       final token = CancelToken();
       _token = token;
       try {

@@ -101,6 +101,7 @@ class _EmptyHomeState extends ConsumerState<_EmptyHome> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
     });
+    final session = ref.watch(chatSessionProvider);
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       appBar: const ChatHeader(),
@@ -115,11 +116,12 @@ class _EmptyHomeState extends ConsumerState<_EmptyHome> {
               ),
             ),
             ChatComposer(
-              isBusy: false,
+              isBusy: session.isStreaming || session.busy,
+              canStop: session.isStreaming || session.cancellable,
               keyboardVisible: keyboardVisible,
               controller: _draft,
               focusNode: _focus,
-              onStop: () {},
+              onStop: () => ref.read(chatSessionProvider.notifier).stop(),
               onSend: _send,
             ),
           ],
