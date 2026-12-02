@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app_providers.dart';
 import '../../core/theme/anychat_mark.dart';
+import '../../core/theme/segmented_surface.dart';
 import '../../l10n/app_localizations.dart';
 import '../settings/presentation/settings_screen.dart';
 import '../chat/domain/models.dart';
@@ -80,9 +81,15 @@ class ChatDrawer extends ConsumerWidget {
                     itemCount: chats.length,
                     itemBuilder: (BuildContext ctx, int index) {
                       final chat = chats[index];
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 2),
+                      return SegmentedSurface(
+                        first: index == 0,
+                        last: index == chats.length - 1,
+                        selected: chat.id == currentId,
                         child: ListTile(
+                          shape: const RoundedRectangleBorder(),
+                          selectedTileColor: Colors.transparent,
+                          selectedColor: theme.colorScheme.onSecondaryContainer,
+                          tileColor: theme.colorScheme.surfaceContainer,
                           contentPadding: const EdgeInsetsDirectional.only(
                             start: 12,
                             end: 2,

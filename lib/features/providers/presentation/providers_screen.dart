@@ -7,6 +7,7 @@ import '../../../core/errors/debug_log.dart';
 import '../../../core/errors/error_localizer.dart';
 import '../../../core/network/api_format.dart';
 import '../../../core/storage/secure_storage.dart';
+import '../../../core/theme/segmented_surface.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../settings/state/settings_controller.dart';
 import '../data/provider_adapter.dart';
@@ -72,55 +73,63 @@ class ProvidersScreen extends ConsumerWidget {
           }
           return SafeArea(
             top: false,
-            child: ListView.separated(
+            child: ListView.builder(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-              separatorBuilder: (_, _) =>
-                  const Divider(height: 1, indent: 12, endIndent: 12),
               itemCount: providers.length,
               itemBuilder: (BuildContext ctx, int index) {
                 final provider = providers[index];
-                return ListTile(
-                  leading: Icon(
-                    selectedId == provider.id
-                        ? Icons.check_circle_outline_rounded
-                        : Icons.dns_outlined,
-                  ),
-                  title: Text(provider.name),
-                  subtitle: Text(
-                    '${provider.format.name} · ${provider.baseUrl}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  selected: selectedId == provider.id,
-                  onTap: () => ref
-                      .read(settingsControllerProvider.notifier)
-                      .selectProvider(provider.id),
-                  trailing: PopupMenuButton<String>(
-                    onSelected: (String value) {
-                      switch (value) {
-                        case 'edit':
-                          _showEditor(ref, context, existing: provider);
-                        case 'check':
-                          _checkProvider(ref, context, provider);
-                        case 'delete':
-                          _deleteProvider(ref, context, provider);
-                      }
-                    },
-                    itemBuilder: (BuildContext menuContext) =>
-                        <PopupMenuEntry<String>>[
-                          PopupMenuItem<String>(
-                            value: 'edit',
-                            child: Text(l10n.editProvider),
-                          ),
-                          PopupMenuItem<String>(
-                            value: 'check',
-                            child: Text(l10n.checkKey),
-                          ),
-                          PopupMenuItem<String>(
-                            value: 'delete',
-                            child: Text(l10n.deleteProvider),
-                          ),
-                        ],
+                return SegmentedSurface(
+                  first: index == 0,
+                  last: index == providers.length - 1,
+                  selected: provider.id == selectedId,
+                  child: ListTile(
+                    shape: const RoundedRectangleBorder(),
+                    selectedTileColor: Colors.transparent,
+                    selectedColor: Theme.of(context)
+                        .colorScheme
+                        .onSecondaryContainer,
+                    leading: Icon(
+                      selectedId == provider.id
+                          ? Icons.check_circle_outline_rounded
+                          : Icons.dns_outlined,
+                    ),
+                    title: Text(provider.name),
+                    subtitle: Text(
+                      '${provider.format.name} · ${provider.baseUrl}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    selected: selectedId == provider.id,
+                    onTap: () => ref
+                        .read(settingsControllerProvider.notifier)
+                        .selectProvider(provider.id),
+                    trailing: PopupMenuButton<String>(
+                      onSelected: (String value) {
+                        switch (value) {
+                          case 'edit':
+                            _showEditor(ref, context, existing: provider);
+                          case 'check':
+                            _checkProvider(ref, context, provider);
+                          case 'delete':
+                            _deleteProvider(ref, context, provider);
+                        }
+                      },
+                      itemBuilder: (BuildContext menuContext) =>
+                          <PopupMenuEntry<String>>[
+                            PopupMenuItem<String>(
+                              value: 'edit',
+                              child: Text(l10n.editProvider),
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'check',
+                              child: Text(l10n.checkKey),
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'delete',
+                              child: Text(l10n.deleteProvider),
+                            ),
+                          ],
+                    ),
                   ),
                 );
               },

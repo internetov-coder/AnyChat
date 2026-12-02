@@ -193,6 +193,9 @@ class _InputBarState extends State<InputBar> {
                         size: 20,
                       ),
                       style: IconButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
                         backgroundColor: widget.isBusy
                             ? scheme.error
                             : scheme.primary,

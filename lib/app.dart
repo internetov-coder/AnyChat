@@ -103,7 +103,8 @@ class AnyChatApp extends ConsumerWidget {
         surfaceTintColor: Colors.transparent,
         titleTextStyle: base.textTheme.titleMedium?.copyWith(
           color: scheme.onSurface,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -.35,
         ),
       ),
       cardTheme: CardThemeData(
@@ -171,6 +172,9 @@ class AnyChatApp extends ConsumerWidget {
       ),
       snackBarTheme: const SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(16)),
+        ),
       ),
     );
   }

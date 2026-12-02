@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/errors/api_error.dart';
 import '../../../core/storage/token_estimator.dart';
+import '../../../core/theme/segmented_surface.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../providers/domain/model_info.dart';
 import '../../providers/domain/custom_provider.dart';
@@ -20,11 +21,13 @@ class ModelsScreen extends ConsumerStatefulWidget {
 
 class _ModelsScreenState extends ConsumerState<ModelsScreen> {
   final TextEditingController _customController = TextEditingController();
+  final _searchController = TextEditingController();
   String _query = '';
 
   @override
   void dispose() {
     _customController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -40,6 +43,7 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
     final settings = ref
         .watch(settingsControllerProvider)
         .when(
@@ -97,7 +101,7 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
       appBar: AppBar(
         title: Text(l10n.modelsTitle),
         actions: <Widget>[
-          IconButton(
+          IconButton.filledTonal(
             tooltip: l10n.retry,
             onPressed: () => ref.invalidate(providerModelsProvider(providerId)),
             icon: const Icon(Icons.refresh),
@@ -113,17 +117,24 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               sliver: SliverList.list(
                 children: <Widget>[
-                  ListTile(
-                    leading: const Icon(Icons.dns_outlined),
-                    title: Text(provider.name),
-                    subtitle: Text(
-                      '${l10n.formatLabel}: ${provider.format.name}',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (BuildContext routeContext) =>
-                            const ProvidersScreen(),
+                  Material(
+                    color: colors.primaryContainer,
+                    borderRadius: BorderRadius.circular(24),
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      textColor: colors.onPrimaryContainer,
+                      iconColor: colors.onPrimaryContainer,
+                      leading: const Icon(Icons.dns_rounded),
+                      title: Text(provider.name),
+                      subtitle: Text(
+                        '${l10n.formatLabel}: ${provider.format.name}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (BuildContext routeContext) =>
+                              const ProvidersScreen(),
+                        ),
                       ),
                     ),
                   ),
@@ -136,21 +147,33 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
                       ),
                     ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
                     child: TextField(
+                      controller: _searchController,
                       onChanged: (String value) =>
                           setState(() => _query = value.trim().toLowerCase()),
                       decoration: InputDecoration(
                         hintText: l10n.searchModels,
                         prefixIcon: const Icon(Icons.search),
-                        isDense: true,
-                        filled: true,
+                        fillColor: colors.surfaceContainerHigh,
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: MaterialLocalizations.of(context)
+                                    .deleteButtonTooltip,
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _query = '');
+                                },
+                                icon: const Icon(Icons.close_rounded),
+                              ),
                       ),
                     ),
                   ),
                   ExpansionTile(
                     tilePadding: const EdgeInsets.symmetric(horizontal: 8),
                     childrenPadding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                    leading: const Icon(Icons.tune_rounded, size: 20),
                     title: Text(l10n.customModelLabel),
                     children: [
                       TextField(
@@ -174,7 +197,7 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
               ),
             ),
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
               sliver: modelsAsync.when(
                 loading: () => const SliverToBoxAdapter(
                   child: Padding(
@@ -230,11 +253,17 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
                     itemCount: filtered.length,
                     itemBuilder: (context, index) {
                       final model = filtered[index];
-                      return _ModelTile(
+                      final selected = model.id == selectedModelId;
+                      return SegmentedSurface(
                         key: ValueKey<String>('$providerId/${model.id}'),
-                        model: model,
-                        providerId: providerId,
-                        selected: model.id == selectedModelId,
+                        first: index == 0,
+                        last: index == filtered.length - 1,
+                        selected: selected,
+                        child: _ModelTile(
+                          model: model,
+                          providerId: providerId,
+                          selected: selected,
+                        ),
                       );
                     },
                   );
@@ -275,7 +304,6 @@ IconData _modalityIcon(ModelModality modality) {
 
 class _ModelTile extends ConsumerWidget {
   const _ModelTile({
-    super.key,
     required this.model,
     required this.providerId,
     required this.selected,
@@ -293,18 +321,36 @@ class _ModelTile extends ConsumerWidget {
     final hasIcons = isReasoningModel(model.id) || model.modalities.isNotEmpty;
 
     return ListTile(
+      shape: const RoundedRectangleBorder(),
       selected: selected,
+      selectedTileColor: Colors.transparent,
+      selectedColor: scheme.onSecondaryContainer,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      leading: CircleAvatar(
+        radius: 17,
+        backgroundColor: selected
+            ? scheme.secondary
+            : scheme.surfaceContainerHighest,
+        foregroundColor: selected
+            ? scheme.onSecondary
+            : scheme.onSurfaceVariant,
+        child: Icon(
+          selected ? Icons.check_rounded : Icons.auto_awesome_outlined,
+          size: 17,
+        ),
+      ),
       title: Text(model.name, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Text(
-            model.id,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+          if (model.id != model.name)
+            Text(
+              model.id,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           if (meta.isNotEmpty || hasIcons)
             Padding(
               padding: const EdgeInsets.only(top: 2),
@@ -338,9 +384,6 @@ class _ModelTile extends ConsumerWidget {
             ),
         ],
       ),
-      trailing: selected
-          ? Icon(Icons.check_circle, color: scheme.primary)
-          : null,
       onTap: () async {
         await ref
             .read(settingsControllerProvider.notifier)
