@@ -67,10 +67,10 @@ class ChatParams {
 }
 
 /// Factory: wire format -> adapter.
-ProviderAdapter adapterFor(ApiFormat format) {
+ProviderAdapter adapterFor(ApiFormat format, {bool usesApiKeyHeader = false}) {
   switch (format) {
     case ApiFormat.openai:
-      return OpenAIAdapter();
+      return OpenAIAdapter(usesApiKeyHeader: usesApiKeyHeader);
     case ApiFormat.anthropic:
       return AnthropicAdapter();
     case ApiFormat.gemini:
@@ -78,11 +78,12 @@ ProviderAdapter adapterFor(ApiFormat format) {
   }
 }
 
-/// Strips trailing slashes so `/chat/completions` never doubles up.
 String joinUrl(String baseUrl, String path) {
-  final base = baseUrl.trimRight().replaceAll(RegExp(r'/+$'), '');
+  final uri = Uri.parse(baseUrl.trim());
+  final base = uri.path.replaceFirst(RegExp(r'/+$'), '');
+  final root = base.replaceFirst(RegExp(r'/(models|chat/completions)$'), '');
   final suffix = path.startsWith('/') ? path : '/$path';
-  return '$base$suffix';
+  return uri.replace(path: '$root$suffix').toString();
 }
 
 /// Lenient JSON decode shared by adapters: `null` when the payload is not

@@ -3,6 +3,13 @@ import '../../../core/network/api_format.dart';
 import '../domain/model_info.dart';
 import 'provider_adapter.dart';
 
+String _geminiUrl(String base, String path, Map<String, String> parameters) {
+  final uri = Uri.parse(joinUrl(base, path));
+  return uri
+      .replace(queryParameters: {...uri.queryParameters, ...parameters})
+      .toString();
+}
+
 class GeminiAdapter extends ProviderAdapter {
   @override
   ApiFormat get format => ApiFormat.gemini;
@@ -22,9 +29,10 @@ class GeminiAdapter extends ProviderAdapter {
     final resource = params.model.startsWith('models/')
         ? params.model
         : 'models/${params.model}';
-    final url =
-        '${joinUrl(params.baseUrl, '/$resource')}:streamGenerateContent'
-        '?alt=sse&key=${Uri.encodeQueryComponent(params.apiKey)}';
+    final url = _geminiUrl(params.baseUrl, '/$resource:streamGenerateContent', {
+      'alt': 'sse',
+      'key': params.apiKey,
+    });
     return ChatRequest(
       url: url,
       headers: const <String, String>{},
@@ -69,8 +77,7 @@ class GeminiAdapter extends ProviderAdapter {
     required String baseUrl,
   }) {
     return ChatRequest(
-      url: '${joinUrl(baseUrl, '/models')}'
-          '?key=${Uri.encodeQueryComponent(apiKey)}',
+      url: _geminiUrl(baseUrl, '/models', {'key': apiKey}),
       headers: const <String, String>{},
       body: const <String, dynamic>{},
     );
@@ -87,8 +94,7 @@ class GeminiAdapter extends ProviderAdapter {
       if (item is! Map) continue;
       final name = item['name'];
       if (name is! String || name.isEmpty) continue;
-      final id =
-          name.startsWith('models/') ? name.substring(7) : name;
+      final id = name.startsWith('models/') ? name.substring(7) : name;
       final methods = item['supportedGenerationMethods'];
       if (methods is List && methods.isNotEmpty) {
         final generative = methods.any(
@@ -104,13 +110,15 @@ class GeminiAdapter extends ProviderAdapter {
       int? contextWindow;
       final limit = item['inputTokenLimit'];
       if (limit is num) contextWindow = limit.toInt();
-      result.add(ModelInfo(
-        id: id,
-        name: displayName,
-        contextWindow: contextWindow,
-        approximateContext: contextWindow == null,
-        modalities: mediaModalitiesFor(id),
-      ));
+      result.add(
+        ModelInfo(
+          id: id,
+          name: displayName,
+          contextWindow: contextWindow,
+          approximateContext: contextWindow == null,
+          modalities: mediaModalitiesFor(id),
+        ),
+      );
     }
     return result;
   }
@@ -123,8 +131,9 @@ class GeminiAdapter extends ProviderAdapter {
     if (decoded is! Map) return '';
     if (decoded['error'] != null) {
       final error = decoded['error'];
-      final status =
-          error is Map && error['code'] is int ? error['code'] as int : 400;
+      final status = error is Map && error['code'] is int
+          ? error['code'] as int
+          : 400;
       throw ApiError.fromResponse(
         statusCode: status,
         body: text,

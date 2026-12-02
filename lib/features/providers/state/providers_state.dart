@@ -34,6 +34,8 @@ Future<List<ModelInfo>> providerModels(Ref ref, String providerId) async {
       .readKey(providerId)
       .timeout(const Duration(seconds: 5));
   if (key == null || key.trim().isEmpty) return const <ModelInfo>[];
-  return adapterFor(provider.format)
-      .fetchModels(apiKey: key.trim(), baseUrl: provider.baseUrl);
+  return adapterFor(
+    provider.format,
+    usesApiKeyHeader: provider.usesApiKeyHeader,
+  ).fetchModels(apiKey: key.trim(), baseUrl: provider.baseUrl);
 }

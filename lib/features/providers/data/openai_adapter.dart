@@ -5,6 +5,13 @@ import '../domain/model_info.dart';
 import 'provider_adapter.dart';
 
 class OpenAIAdapter extends ProviderAdapter {
+  OpenAIAdapter({this.usesApiKeyHeader = false});
+
+  final bool usesApiKeyHeader;
+
+  Map<String, String> _auth(String key) =>
+      usesApiKeyHeader ? {'api-key': key} : {'Authorization': 'Bearer $key'};
+
   @override
   ApiFormat get format => ApiFormat.openai;
 
@@ -13,7 +20,7 @@ class OpenAIAdapter extends ProviderAdapter {
     final turns = ProviderAdapter.mergeTurns(params.turns);
     return ChatRequest(
       url: joinUrl(params.baseUrl, '/chat/completions'),
-      headers: <String, String>{'Authorization': 'Bearer ${params.apiKey}'},
+      headers: _auth(params.apiKey),
       body: <String, dynamic>{
         'model': params.model,
         'messages': <Map<String, dynamic>>[
@@ -52,8 +59,9 @@ class OpenAIAdapter extends ProviderAdapter {
       };
     }
     if (mime.startsWith('audio/')) {
-      final format =
-          mime == 'audio/wav' || mime == 'audio/x-wav' ? 'wav' : 'mp3';
+      final format = mime == 'audio/wav' || mime == 'audio/x-wav'
+          ? 'wav'
+          : 'mp3';
       return <String, dynamic>{
         'type': 'input_audio',
         'input_audio': <String, dynamic>{
@@ -83,7 +91,7 @@ class OpenAIAdapter extends ProviderAdapter {
   }) {
     return ChatRequest(
       url: joinUrl(baseUrl, '/models'),
-      headers: <String, String>{'Authorization': 'Bearer $apiKey'},
+      headers: _auth(apiKey),
       body: const <String, dynamic>{},
     );
   }
@@ -115,19 +123,22 @@ class OpenAIAdapter extends ProviderAdapter {
       if (pricing is Map) {
         // OpenRouter uses prompt/completion, Vercel AI Gateway input/output.
         inputPrice = pricePerMillion(pricing['prompt'] ?? pricing['input']);
-        outputPrice =
-            pricePerMillion(pricing['completion'] ?? pricing['output']);
+        outputPrice = pricePerMillion(
+          pricing['completion'] ?? pricing['output'],
+        );
       }
-      result.add(ModelInfo(
-        id: id,
-        name: name,
-        contextWindow: contextWindow,
-        approximateContext: contextWindow == null,
-        inputPricePerM: inputPrice,
-        outputPricePerM: outputPrice,
-        modalities: mediaModalitiesFor(id, declared: declared),
-        reasoningEfforts: _reasoningEfforts(item),
-      ));
+      result.add(
+        ModelInfo(
+          id: id,
+          name: name,
+          contextWindow: contextWindow,
+          approximateContext: contextWindow == null,
+          inputPricePerM: inputPrice,
+          outputPricePerM: outputPrice,
+          modalities: mediaModalitiesFor(id, declared: declared),
+          reasoningEfforts: _reasoningEfforts(item),
+        ),
+      );
     }
     return result;
   }
@@ -198,8 +209,9 @@ class OpenAIAdapter extends ProviderAdapter {
     if (decoded is! Map) return '';
     if (decoded['error'] != null) {
       final error = decoded['error'];
-      final status =
-          error is Map && error['code'] is int ? error['code'] as int : 400;
+      final status = error is Map && error['code'] is int
+          ? error['code'] as int
+          : 400;
       throw ApiError.fromResponse(
         statusCode: status,
         body: text,

@@ -607,6 +607,32 @@ void main() {
       expect(fake.lastRequest!.headers['Authorization'], 'Bearer sk-test-key');
     });
 
+    test(
+      'gateway receives api-key and a pasted models URL is reused',
+      () async {
+        final fake = _FakeHttpAdapter(
+          statusCode: 200,
+          body: '{"data":[{"id":"demo"}]}',
+        );
+        final adapter = OpenAIAdapter(usesApiKeyHeader: true);
+        await adapter.fetchModels(
+          apiKey: 'fixture-token',
+          baseUrl: 'https://provider.test/v1/models/?api-version=fixture',
+          dio: _dioWith(fake),
+        );
+        expect(
+          fake.lastRequest!.uri.toString(),
+          'https://provider.test/v1/models?api-version=fixture',
+        );
+        expect(fake.lastRequest!.headers['api-key'], 'fixture-token');
+        expect(fake.lastRequest!.headers['Authorization'], isNull);
+        expect(
+          adapter.buildChatRequest(_params()).headers['api-key'],
+          'sk-test-key',
+        );
+      },
+    );
+
     test('missing credentials never reach the models endpoint', () async {
       final fake = _FakeHttpAdapter(statusCode: 200, body: '{"data":[]}');
       await expectLater(

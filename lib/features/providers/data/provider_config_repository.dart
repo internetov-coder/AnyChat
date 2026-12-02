@@ -13,8 +13,8 @@ class ProviderConfigRepository {
     final query = _db.select(_db.providersConfig)
       ..orderBy([(t) => OrderingTerm.asc(t.id)]);
     return query.watch().map(
-          (rows) => rows.map(CustomProvider.fromRow).toList(),
-        );
+      (rows) => rows.map(CustomProvider.fromRow).toList(),
+    );
   }
 
   Future<CustomProvider?> getProvider(String providerId) async {
@@ -28,18 +28,28 @@ class ProviderConfigRepository {
     required String name,
     required String baseUrl,
     required ApiFormat format,
+    bool usesApiKeyHeader = false,
   }) async {
     final id = '${DateTime.now().microsecondsSinceEpoch}';
     final url = normalizeEndpoint(baseUrl);
-    await _db.into(_db.providersConfig).insert(
+    await _db
+        .into(_db.providersConfig)
+        .insert(
           ProvidersConfigCompanion.insert(
             providerId: id,
             name: Value(name),
             baseUrl: Value(url),
             format: Value(format.name),
+            usesApiKeyHeader: Value(usesApiKeyHeader),
           ),
         );
-    return CustomProvider(id: id, name: name, baseUrl: url, format: format);
+    return CustomProvider(
+      id: id,
+      name: name,
+      baseUrl: url,
+      format: format,
+      usesApiKeyHeader: usesApiKeyHeader,
+    );
   }
 
   Future<void> updateProvider(
@@ -47,23 +57,26 @@ class ProviderConfigRepository {
     String? name,
     String? baseUrl,
     ApiFormat? format,
+    bool? usesApiKeyHeader,
   }) {
     final companion = ProvidersConfigCompanion(
       name: name == null ? const Value.absent() : Value(name),
       baseUrl: baseUrl == null
           ? const Value.absent()
           : Value(normalizeEndpoint(baseUrl)),
+      usesApiKeyHeader: usesApiKeyHeader == null
+          ? const Value.absent()
+          : Value(usesApiKeyHeader),
       format: format == null ? const Value.absent() : Value(format.name),
     );
-    return (_db.update(_db.providersConfig)
-          ..where((t) => t.providerId.equals(providerId)))
-        .write(companion);
+    return (_db.update(
+      _db.providersConfig,
+    )..where((t) => t.providerId.equals(providerId))).write(companion);
   }
 
   Future<void> deleteProvider(String providerId) {
-    return (_db.delete(_db.providersConfig)
-          ..where((t) => t.providerId.equals(providerId)))
-        .go();
+    return (_db.delete(
+      _db.providersConfig,
+    )..where((t) => t.providerId.equals(providerId))).go();
   }
-
 }

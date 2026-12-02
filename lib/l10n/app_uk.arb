@@ -94,6 +94,7 @@
   "selectProvider": "Обрати провайдера",
   "providerSelected": "Провайдер обрано",
   "formatLabel": "Формат",
+  "useApiKeyHeader": "Використовувати заголовок api-key",
   "apiKeyLabel": "API-ключ",
   "saveKey": "Зберегти ключ",
   "deleteKey": "Видалити ключ",

@@ -27,44 +27,32 @@ class ChatDrawer extends ConsumerWidget {
         );
 
     return Drawer(
+      width: 288,
       backgroundColor: theme.colorScheme.surfaceContainerLow,
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+              padding: const EdgeInsets.fromLTRB(12, 4, 8, 0),
               child: Row(
-                children: <Widget>[
-                  const AnyChatMark(size: 36),
-                  const SizedBox(width: 12),
+                children: [
+                  const AnyChatMark(size: 26),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      l10n.appTitle,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -.4,
-                      ),
+                      l10n.recentChats,
+                      style: theme.textTheme.titleSmall,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  IconButton.filledTonal(
+                    onPressed: () => _startNewChat(context, ref, l10n),
+                    icon: const Icon(Icons.add_rounded, size: 20),
+                    tooltip: l10n.newChat,
+                  ),
                 ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-              child: FilledButton.icon(
-                onPressed: () => _startNewChat(context, ref, l10n),
-                icon: const Icon(Icons.add_rounded),
-                label: Text(l10n.newChat),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-              child: Text(
-                l10n.recentChats,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
               ),
             ),
             Expanded(
@@ -93,19 +81,26 @@ class ChatDrawer extends ConsumerWidget {
                     itemBuilder: (BuildContext ctx, int index) {
                       final chat = chats[index];
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
+                        padding: const EdgeInsets.only(bottom: 2),
                         child: ListTile(
-                          leading: const Icon(
-                            Icons.chat_bubble_outline_rounded,
+                          contentPadding: const EdgeInsetsDirectional.only(
+                            start: 12,
+                            end: 2,
                           ),
+                          minTileHeight: 46,
+                          titleTextStyle: theme.textTheme.bodyMedium,
                           selected: chat.id == currentId,
                           title: Text(
                             chat.title,
-                            maxLines: 2,
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                           onTap: () => _openChat(context, ref, chat.id),
                           trailing: PopupMenuButton<String>(
+                            icon: const Icon(
+                              Icons.more_horiz_rounded,
+                              size: 18,
+                            ),
                             onSelected: (String value) {
                               switch (value) {
                                 case 'rename':
@@ -155,7 +150,8 @@ class ChatDrawer extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
               child: ListTile(
-                leading: const Icon(Icons.settings_outlined),
+                minTileHeight: 46,
+                leading: const Icon(Icons.settings_outlined, size: 19),
                 title: Text(l10n.settingsTitle),
                 onTap: () {
                   final navigator = Navigator.of(context);

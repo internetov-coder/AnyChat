@@ -21,19 +21,22 @@ class CustomProvider {
     required this.name,
     required this.baseUrl,
     required this.format,
+    this.usesApiKeyHeader = false,
   });
 
   final String id;
   final String name;
   final String baseUrl;
   final ApiFormat format;
+  final bool usesApiKeyHeader;
 
   factory CustomProvider.fromRow(db.ProviderConfig row) => CustomProvider(
-        id: row.providerId,
-        name: row.name.isNotEmpty ? row.name : row.providerId,
-        baseUrl: row.baseUrl,
-        format: _parseFormat(row.format),
-      );
+    id: row.providerId,
+    name: row.name.isNotEmpty ? row.name : row.providerId,
+    baseUrl: row.baseUrl,
+    format: _parseFormat(row.format),
+    usesApiKeyHeader: row.usesApiKeyHeader,
+  );
 
   static ApiFormat _parseFormat(String raw) {
     for (final format in ApiFormat.values) {

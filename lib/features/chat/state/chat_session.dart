@@ -57,14 +57,14 @@ class _Session {
   final String model;
 
   _Session withBranch(int branchId) => _Session(
-        chat: chat,
-        branchId: branchId,
-        settings: settings,
-        adapter: adapter,
-        apiKey: apiKey,
-        baseUrl: baseUrl,
-        model: model,
-      );
+    chat: chat,
+    branchId: branchId,
+    settings: settings,
+    adapter: adapter,
+    apiKey: apiKey,
+    baseUrl: baseUrl,
+    model: model,
+  );
 }
 
 /// Keep-alive so an in-flight generation survives navigation.
@@ -202,7 +202,10 @@ class ChatSession extends _$ChatSession {
       );
       final history = await msgRepo.messagesInBranch(newBranchId);
       final newSession = session.withBranch(newBranchId);
-      await _generate(session: newSession, turns: _historyTurns(newSession, history));
+      await _generate(
+        session: newSession,
+        turns: _historyTurns(newSession, history),
+      );
     } catch (e) {
       _setUnknownFailure(e);
     }
@@ -247,8 +250,10 @@ class ChatSession extends _$ChatSession {
         timeout: Duration(seconds: session.settings.timeoutSeconds),
       );
       final buffer = StringBuffer();
-      await for (final delta
-          in session.adapter.streamChat(params, cancelToken: token)) {
+      await for (final delta in session.adapter.streamChat(
+        params,
+        cancelToken: token,
+      )) {
         buffer.write(delta);
       }
       final summary = buffer.toString().trim();
@@ -320,7 +325,10 @@ class ChatSession extends _$ChatSession {
       chat: chat,
       branchId: branchId,
       settings: settings,
-      adapter: adapterFor(provider.format),
+      adapter: adapterFor(
+        provider.format,
+        usesApiKeyHeader: provider.usesApiKeyHeader,
+      ),
       apiKey: key.trim(),
       baseUrl: provider.baseUrl,
       model: model,
@@ -399,8 +407,10 @@ class ChatSession extends _$ChatSession {
     _token = token;
     final buffer = StringBuffer();
     try {
-      await for (final delta
-          in session.adapter.streamChat(params, cancelToken: token)) {
+      await for (final delta in session.adapter.streamChat(
+        params,
+        cancelToken: token,
+      )) {
         buffer.write(delta);
         state = ChatSessionState(
           isStreaming: true,
@@ -422,11 +432,7 @@ class ChatSession extends _$ChatSession {
     } on ApiError catch (error) {
       await _recordFailure(repo, assistantId, buffer.toString(), error);
     } catch (e) {
-      final error = ApiError(
-        type: ApiErrorType.unknown,
-        raw: '$e',
-        cause: e,
-      );
+      final error = ApiError(type: ApiErrorType.unknown, raw: '$e', cause: e);
       await _recordFailure(repo, assistantId, buffer.toString(), error);
     } finally {
       _token = null;
@@ -444,12 +450,13 @@ class ChatSession extends _$ChatSession {
       final chat = await chatRepo.getChat(session.chat.id);
       if (chat == null) return;
       final usage = session.adapter.lastUsage;
-      final input = usage?.inputTokens ??
-          estimateConversationTokens(
-            <String>[for (final turn in sent) turn.content],
-          );
-      final output = usage?.outputTokens ??
-          estimateConversationTokens(<String>[reply]);
+      final input =
+          usage?.inputTokens ??
+          estimateConversationTokens(<String>[
+            for (final turn in sent) turn.content,
+          ]);
+      final output =
+          usage?.outputTokens ?? estimateConversationTokens(<String>[reply]);
       final thinking = usage?.thinkingTokens ?? 0;
       await chatRepo.setUsage(
         session.chat.id,

@@ -170,8 +170,10 @@ class ProvidersScreen extends ConsumerWidget {
     }
     if (model == null || model.trim().isEmpty) {
       try {
-        final models = await adapterFor(provider.format)
-            .fetchModels(apiKey: apiKey, baseUrl: provider.baseUrl);
+        final models = await adapterFor(
+          provider.format,
+          usesApiKeyHeader: provider.usesApiKeyHeader,
+        ).fetchModels(apiKey: apiKey, baseUrl: provider.baseUrl);
         model = models.isEmpty ? null : models.first.id;
       } catch (_) {
         model = null;
@@ -193,7 +195,10 @@ class ProvidersScreen extends ConsumerWidget {
       timeout: const Duration(seconds: 60),
     );
     try {
-      await for (final _ in adapterFor(provider.format).streamChat(probe)) {}
+      await for (final _ in adapterFor(
+        provider.format,
+        usesApiKeyHeader: provider.usesApiKeyHeader,
+      ).streamChat(probe)) {}
       if (!context.mounted) return;
       _snack(context, l10n.keyOk);
     } catch (e) {
@@ -263,6 +268,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
   ApiFormat _format = ApiFormat.openai;
   bool _hasKey = false;
   String? _keyMask;
+  bool _usesApiKeyHeader = false;
 
   @override
   void initState() {
@@ -272,6 +278,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
     _urlController = TextEditingController(text: existing?.baseUrl ?? '');
     if (existing != null) {
       _format = existing.format;
+      _usesApiKeyHeader = existing.usesApiKeyHeader;
       _loadKeyState(existing.id);
     }
   }
@@ -322,6 +329,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
         name: name,
         baseUrl: url,
         format: _format,
+        usesApiKeyHeader: _format == ApiFormat.openai && _usesApiKeyHeader,
       );
       if (key.isNotEmpty) {
         await ref.read(keyStoreProvider).writeKey(created.id, key);
@@ -338,6 +346,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
         name: name,
         baseUrl: url,
         format: _format,
+        usesApiKeyHeader: _format == ApiFormat.openai && _usesApiKeyHeader,
       );
       if (key.isNotEmpty) {
         await ref.read(keyStoreProvider).writeKey(existing.id, key);
@@ -422,6 +431,13 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
                 ],
               ),
               const SizedBox(height: 12),
+              if (_format == ApiFormat.openai)
+                SwitchListTile(
+                  title: Text(l10n.useApiKeyHeader),
+                  value: _usesApiKeyHeader,
+                  onChanged: (value) =>
+                      setState(() => _usesApiKeyHeader = value),
+                ),
               TextFormField(
                 controller: _keyController,
                 obscureText: true,

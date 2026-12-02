@@ -1,5 +1,6 @@
 import 'package:anychat/core/network/api_format.dart';
 import 'package:anychat/core/storage/db.dart' as db;
+import 'package:anychat/features/providers/data/provider_config_repository.dart';
 import 'package:anychat/features/providers/domain/custom_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -13,6 +14,7 @@ void main() {
           baseUrl: 'https://x.example/v1',
           name: 'My X',
           format: 'openai',
+          usesApiKeyHeader: false,
         ),
       );
       expect(provider.id, 'abc');
@@ -28,6 +30,7 @@ void main() {
           providerId: 'legacy-vercel',
           name: '',
           format: 'openai',
+          usesApiKeyHeader: false,
           baseUrl: 'https://ai-gateway.vercel.sh/v1',
         ),
       );
@@ -44,6 +47,7 @@ void main() {
           name: '',
           baseUrl: 'https://y.example',
           format: 'nonsense',
+          usesApiKeyHeader: false,
         ),
       );
       expect(provider.format, ApiFormat.openai);
@@ -58,11 +62,32 @@ void main() {
             baseUrl: 'https://z.example',
             name: '',
             format: format.name,
+            usesApiKeyHeader: false,
           ),
         );
         expect(provider.format, format);
       }
     });
+  });
+
+  test('remembers the gateway auth header for an existing provider', () async {
+    final database = db.AppDatabase.memory();
+    addTearDown(database.close);
+    final repository = ProviderConfigRepository(database);
+    final provider = await repository.create(
+      name: 'Fixture',
+      baseUrl: 'https://provider.test/v1',
+      format: ApiFormat.openai,
+    );
+    expect(
+      (await repository.getProvider(provider.id))?.usesApiKeyHeader,
+      isFalse,
+    );
+    await repository.updateProvider(provider.id, usesApiKeyHeader: true);
+    expect(
+      (await repository.getProvider(provider.id))?.usesApiKeyHeader,
+      isTrue,
+    );
   });
 
   group('normalizeEndpoint', () {
@@ -75,7 +100,10 @@ void main() {
         normalizeEndpoint('https://api.example.com'),
         'https://api.example.com',
       );
-      expect(normalizeEndpoint('http://10.0.2.2:11434/v1/'), 'http://10.0.2.2:11434/v1');
+      expect(
+        normalizeEndpoint('http://10.0.2.2:11434/v1/'),
+        'http://10.0.2.2:11434/v1',
+      );
     });
   });
 }

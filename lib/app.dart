@@ -129,6 +129,23 @@ class AnyChatApp extends ConsumerWidget {
         iconColor: scheme.onSurfaceVariant,
       ),
       dividerTheme: DividerThemeData(color: scheme.outlineVariant),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          side: BorderSide(color: scheme.outlineVariant),
+        ),
+      ),
+      expansionTileTheme: ExpansionTileThemeData(
+        iconColor: scheme.primary,
+        collapsedIconColor: scheme.onSurfaceVariant,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        collapsedShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+        backgroundColor: scheme.surfaceContainerLow,
+      ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size(48, 44),

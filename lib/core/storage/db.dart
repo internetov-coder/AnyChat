@@ -55,6 +55,8 @@ class ProvidersConfig extends Table {
   TextColumn get baseUrlOverride => text().nullable()();
   TextColumn get name => text().withDefault(const Constant(''))();
   TextColumn get baseUrl => text().withDefault(const Constant(''))();
+  BoolColumn get usesApiKeyHeader =>
+      boolean().withDefault(const Constant(false))();
   TextColumn get format => text().withDefault(const Constant('openai'))();
 }
 
@@ -66,28 +68,31 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.memory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        onCreate: (m) async => m.createAll(),
-        onUpgrade: (m, from, to) async {
-          if (from < 2) {
-            await m.addColumn(messages, messages.attachments);
-          }
-          if (from < 3) {
-            await m.addColumn(chats, chats.usageInput);
-            await m.addColumn(chats, chats.usageOutput);
-            await m.addColumn(chats, chats.usageThinking);
-          }
-          if (from < 4) {
-            await m.addColumn(providersConfig, providersConfig.name);
-            await m.addColumn(providersConfig, providersConfig.baseUrl);
-            await m.addColumn(providersConfig, providersConfig.format);
-            await _backfillCustomProviders();
-          }
-        },
-      );
+    onCreate: (m) async => m.createAll(),
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.addColumn(messages, messages.attachments);
+      }
+      if (from < 3) {
+        await m.addColumn(chats, chats.usageInput);
+        await m.addColumn(chats, chats.usageOutput);
+        await m.addColumn(chats, chats.usageThinking);
+      }
+      if (from < 5) {
+        await m.addColumn(providersConfig, providersConfig.usesApiKeyHeader);
+      }
+      if (from < 4) {
+        await m.addColumn(providersConfig, providersConfig.name);
+        await m.addColumn(providersConfig, providersConfig.baseUrl);
+        await m.addColumn(providersConfig, providersConfig.format);
+        await _backfillCustomProviders();
+      }
+    },
+  );
 
   /// Fills the new custom-provider columns for rows created while presets
   /// still existed (keeps the stored API keys working under the same id).
@@ -96,39 +101,119 @@ class AppDatabase extends _$AppDatabase {
     for (final row in rows) {
       final legacy = _legacyProviders[row.providerId];
       if (legacy == null) continue;
-      await (update(providersConfig)..where((t) => t.id.equals(row.id)))
-          .write(ProvidersConfigCompanion(
-        name: Value(legacy.name),
-        baseUrl: Value(row.baseUrlOverride ?? legacy.baseUrl),
-        format: Value(legacy.format),
-      ));
+      await (update(providersConfig)..where((t) => t.id.equals(row.id))).write(
+        ProvidersConfigCompanion(
+          name: Value(legacy.name),
+          baseUrl: Value(row.baseUrlOverride ?? legacy.baseUrl),
+          format: Value(legacy.format),
+        ),
+      );
     }
   }
 }
 
 /// Old built-in registry, used only to migrate existing installations.
 const Map<String, ({String name, String baseUrl, String format})>
-    _legacyProviders =
-    <String, ({String name, String baseUrl, String format})>{
-  'openai': (name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', format: 'openai'),
-  'openrouter': (name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', format: 'openai'),
-  'deepseek': (name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', format: 'openai'),
-  'xiaomi': (name: 'Xiaomi MiMo', baseUrl: 'https://api.xiaomimimo.com/v1', format: 'openai'),
-  'together': (name: 'Together AI', baseUrl: 'https://api.together.xyz/v1', format: 'openai'),
-  'groq': (name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', format: 'openai'),
-  'fireworks': (name: 'Fireworks', baseUrl: 'https://api.fireworks.ai/inference/v1', format: 'openai'),
-  'novita': (name: 'Novita AI', baseUrl: 'https://api.novita.ai/v3/openai', format: 'openai'),
-  'deepinfra': (name: 'DeepInfra', baseUrl: 'https://api.deepinfra.com/v1/openai', format: 'openai'),
-  'mistral': (name: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', format: 'openai'),
+_legacyProviders = <String, ({String name, String baseUrl, String format})>{
+  'openai': (
+    name: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    format: 'openai',
+  ),
+  'openrouter': (
+    name: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    format: 'openai',
+  ),
+  'deepseek': (
+    name: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    format: 'openai',
+  ),
+  'xiaomi': (
+    name: 'Xiaomi MiMo',
+    baseUrl: 'https://api.xiaomimimo.com/v1',
+    format: 'openai',
+  ),
+  'together': (
+    name: 'Together AI',
+    baseUrl: 'https://api.together.xyz/v1',
+    format: 'openai',
+  ),
+  'groq': (
+    name: 'Groq',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    format: 'openai',
+  ),
+  'fireworks': (
+    name: 'Fireworks',
+    baseUrl: 'https://api.fireworks.ai/inference/v1',
+    format: 'openai',
+  ),
+  'novita': (
+    name: 'Novita AI',
+    baseUrl: 'https://api.novita.ai/v3/openai',
+    format: 'openai',
+  ),
+  'deepinfra': (
+    name: 'DeepInfra',
+    baseUrl: 'https://api.deepinfra.com/v1/openai',
+    format: 'openai',
+  ),
+  'mistral': (
+    name: 'Mistral',
+    baseUrl: 'https://api.mistral.ai/v1',
+    format: 'openai',
+  ),
   'xai': (name: 'xAI', baseUrl: 'https://api.x.ai/v1', format: 'openai'),
-  'perplexity': (name: 'Perplexity', baseUrl: 'https://api.perplexity.ai', format: 'openai'),
-  'hyperbolic': (name: 'Hyperbolic', baseUrl: 'https://api.hyperbolic.xyz/v1', format: 'openai'),
-  'cerebras': (name: 'Cerebras', baseUrl: 'https://api.cerebras.ai/v1', format: 'openai'),
-  'sambanova': (name: 'SambaNova', baseUrl: 'https://api.sambanova.ai/v1', format: 'openai'),
-  'lambda': (name: 'Lambda', baseUrl: 'https://api.lambdalabs.com/v1', format: 'openai'),
-  'cohere': (name: 'Cohere', baseUrl: 'https://api.cohere.com/compatibility/v1', format: 'openai'),
-  'ollama': (name: 'Ollama (local)', baseUrl: 'http://10.0.2.2:11434/v1', format: 'openai'),
-  'vercel': (name: 'Vercel AI Gateway', baseUrl: 'https://ai-gateway.vercel.sh/v1', format: 'openai'),
-  'anthropic': (name: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1', format: 'anthropic'),
-  'gemini': (name: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', format: 'gemini'),
+  'perplexity': (
+    name: 'Perplexity',
+    baseUrl: 'https://api.perplexity.ai',
+    format: 'openai',
+  ),
+  'hyperbolic': (
+    name: 'Hyperbolic',
+    baseUrl: 'https://api.hyperbolic.xyz/v1',
+    format: 'openai',
+  ),
+  'cerebras': (
+    name: 'Cerebras',
+    baseUrl: 'https://api.cerebras.ai/v1',
+    format: 'openai',
+  ),
+  'sambanova': (
+    name: 'SambaNova',
+    baseUrl: 'https://api.sambanova.ai/v1',
+    format: 'openai',
+  ),
+  'lambda': (
+    name: 'Lambda',
+    baseUrl: 'https://api.lambdalabs.com/v1',
+    format: 'openai',
+  ),
+  'cohere': (
+    name: 'Cohere',
+    baseUrl: 'https://api.cohere.com/compatibility/v1',
+    format: 'openai',
+  ),
+  'ollama': (
+    name: 'Ollama (local)',
+    baseUrl: 'http://10.0.2.2:11434/v1',
+    format: 'openai',
+  ),
+  'vercel': (
+    name: 'Vercel AI Gateway',
+    baseUrl: 'https://ai-gateway.vercel.sh/v1',
+    format: 'openai',
+  ),
+  'anthropic': (
+    name: 'Anthropic',
+    baseUrl: 'https://api.anthropic.com/v1',
+    format: 'anthropic',
+  ),
+  'gemini': (
+    name: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    format: 'gemini',
+  ),
 };
