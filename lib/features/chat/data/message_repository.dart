@@ -46,14 +46,28 @@ class MessageRepository {
         );
   }
 
-  Future<void> setContent(int messageId, String content) {
-    return (_db.update(_db.messages)..where((t) => t.id.equals(messageId)))
-        .write(MessagesCompanion(content: Value(content)));
+  Future<void> setContent(
+    int messageId,
+    String content, {
+    String? reasoningText,
+    int? reasoningTokens,
+  }) {
+    return (_db.update(
+      _db.messages,
+    )..where((t) => t.id.equals(messageId))).write(
+      MessagesCompanion(
+        content: Value(content),
+        reasoningText: Value.absentIfNull(reasoningText),
+        reasoningTokens: Value.absentIfNull(reasoningTokens),
+      ),
+    );
   }
 
   Future<void> setError(
     int messageId, {
     String? content,
+    String? reasoningText,
+    int? reasoningTokens,
     required String? errorType,
     required String? errorDetails,
   }) {
@@ -62,6 +76,8 @@ class MessageRepository {
     )..where((t) => t.id.equals(messageId))).write(
       MessagesCompanion(
         content: content == null ? const Value.absent() : Value(content),
+        reasoningText: Value.absentIfNull(reasoningText),
+        reasoningTokens: Value.absentIfNull(reasoningTokens),
         errorType: Value(errorType),
         errorDetails: Value(errorDetails),
       ),

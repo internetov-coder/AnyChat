@@ -92,7 +92,9 @@ class ChatAttachment {
     if (!isText) return null;
     try {
       final value = utf8.decode(base64Decode(data));
-      if (value.codeUnits.any((unit) => unit < 32 && unit != 9 && unit != 10 && unit != 13)) {
+      if (value.codeUnits.any(
+        (unit) => unit < 32 && unit != 9 && unit != 10 && unit != 13,
+      )) {
         return null;
       }
       return value;
@@ -114,6 +116,8 @@ class Message {
     this.parentId,
     required this.role,
     this.content = '',
+    this.reasoningText,
+    this.reasoningTokens,
     this.model,
     this.errorType,
     this.errorDetails,
@@ -129,6 +133,8 @@ class Message {
   /// `system`, `user` or `assistant`.
   final String role;
   final String content;
+  final String? reasoningText;
+  final int? reasoningTokens;
   final String? model;
 
   /// [ApiErrorType.name] of the last failure, if the reply failed.
@@ -147,6 +153,8 @@ class Message {
     parentId: row.parentId,
     role: row.role,
     content: row.content,
+    reasoningText: row.reasoningText,
+    reasoningTokens: row.reasoningTokens,
     model: row.model,
     errorType: row.errorType,
     errorDetails: row.errorDetails,

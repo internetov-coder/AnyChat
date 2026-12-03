@@ -43,7 +43,7 @@ class ChatRepository {
           .customSelect(
             r'''
         SELECT id, branch_id, parent_id, role, content, model, error_type,
-               created_at, (
+               created_at, reasoning_text, reasoning_tokens, (
           SELECT json_group_array(json_object(
             'name', json_extract(value, '$.name'),
             'mimeType', json_extract(value, '$.mime')
@@ -72,6 +72,8 @@ class ChatRepository {
           'parentId': ?row.readNullable<int>('parent_id'),
           'role': row.read<String>('role'),
           'content': row.read<String>('content'),
+          'reasoningText': ?row.readNullable<String>('reasoning_text'),
+          'reasoningTokens': ?row.readNullable<int>('reasoning_tokens'),
           'model': ?row.readNullable<String>('model'),
           'errorType': ?row.readNullable<String>('error_type'),
           'createdAt': row
@@ -294,6 +296,8 @@ class ChatRepository {
                 ),
                 role: message.role,
                 content: Value(message.content),
+                reasoningText: Value(message.reasoningText),
+                reasoningTokens: Value(message.reasoningTokens),
                 model: Value(message.model),
                 errorType: Value(message.errorType),
                 errorDetails: Value(message.errorDetails),

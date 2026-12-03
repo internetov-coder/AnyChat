@@ -12,6 +12,7 @@ import 'attachment_view.dart';
 import 'chat_error.dart';
 import 'chat_timeline.dart';
 import 'code_block.dart';
+import 'reasoning_panel.dart';
 
 /// Compact `‹ 2/2 ›` switcher between regenerations of the same message.
 typedef BranchPager = ({
@@ -27,6 +28,8 @@ class MessageBubble extends StatelessWidget {
     required this.message,
     this.requestError,
     required this.streamingText,
+    this.streamingReasoning,
+    this.reasoningTokens,
     required this.isStreaming,
     required this.isLast,
     required this.showRegenerate,
@@ -39,6 +42,8 @@ class MessageBubble extends StatelessWidget {
   final Message message;
   final ApiError? requestError;
   final String streamingText;
+  final String? streamingReasoning;
+  final int? reasoningTokens;
   final bool isStreaming;
   final bool isLast;
   final bool showRegenerate;
@@ -63,6 +68,11 @@ class MessageBubble extends StatelessWidget {
     final text = generating || requestError != null
         ? streamingText
         : message.content;
+    final reasoning = (streamingReasoning ?? message.reasoningText ?? '')
+        .trim();
+    final tokens = reasoningTokens ?? message.reasoningTokens;
+    final showReasoning =
+        !isUser && (reasoning.isNotEmpty || (tokens ?? 0) > 0);
     final showCopy = !generating && text.trim().isNotEmpty;
     final showBranch = onBranch != null && (isLast || branchPager != null);
     final hasActions =
@@ -90,11 +100,20 @@ class MessageBubble extends StatelessWidget {
             ],
           ),
         ),
-      if (generating && text.isEmpty)
+      if (showReasoning)
+        ReasoningPanel(
+          key: PageStorageKey(('reasoning', message.id)),
+          isThinking: generating && text.trim().isEmpty,
+          tokens: tokens,
+          body: reasoning.isEmpty
+              ? null
+              : _MessageBody(content: reasoning, isUser: false),
+        ),
+      if (generating && text.isEmpty && !showReasoning)
         Text(l10n.generating, style: generatingStyle)
       else if (text.isNotEmpty)
         _MessageBody(content: text, isUser: isUser, streaming: generating)
-      else if (error == null && !isUser)
+      else if (!generating && error == null && !isUser && !showReasoning)
         Text(l10n.emptyReply, style: generatingStyle),
       if (!isUser)
         AnimatedSize(

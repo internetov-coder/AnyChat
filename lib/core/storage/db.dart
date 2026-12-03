@@ -41,6 +41,8 @@ class Messages extends Table {
   TextColumn get model => text().nullable()();
   TextColumn get errorType => text().nullable()();
   TextColumn get errorDetails => text().nullable()();
+  TextColumn get reasoningText => text().nullable()();
+  IntColumn get reasoningTokens => integer().nullable()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 }
 
@@ -72,7 +74,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.memory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -85,6 +87,10 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(chats, chats.usageInput);
         await m.addColumn(chats, chats.usageOutput);
         await m.addColumn(chats, chats.usageThinking);
+      }
+      if (from < 9) {
+        await m.addColumn(messages, messages.reasoningText);
+        await m.addColumn(messages, messages.reasoningTokens);
       }
       if (from < 8) {
         await m.addColumn(providersConfig, providersConfig.userAgent);

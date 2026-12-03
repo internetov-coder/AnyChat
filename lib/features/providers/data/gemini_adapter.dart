@@ -43,6 +43,16 @@ class GeminiAdapter extends ProviderAdapter {
       'high' => 8192,
       _ => null,
     };
+    final includeThoughts =
+        Uri.parse(params.baseUrl).host == 'generativelanguage.googleapis.com' &&
+        reasoningEffortsFor(format, params.model, const []).isNotEmpty;
+    final thinkingConfig = {
+      if (level != null)
+        'thinkingLevel': level.toUpperCase()
+      else if (budget != null)
+        'thinkingBudget': budget,
+      if (includeThoughts) 'includeThoughts': true,
+    };
     return ChatRequest(
       url: url,
       headers: const <String, String>{},
@@ -54,13 +64,10 @@ class GeminiAdapter extends ProviderAdapter {
             ],
           },
         'contents': contents,
-        if (params.maxTokens != null || budget != null || level != null)
+        if (params.maxTokens != null || thinkingConfig.isNotEmpty)
           'generationConfig': <String, dynamic>{
             if (params.maxTokens != null) 'maxOutputTokens': params.maxTokens,
-            if (level != null)
-              'thinkingConfig': {'thinkingLevel': level.toUpperCase()}
-            else if (budget != null)
-              'thinkingConfig': {'thinkingBudget': budget},
+            if (thinkingConfig.isNotEmpty) 'thinkingConfig': thinkingConfig,
           },
       },
     );
@@ -138,7 +145,10 @@ class GeminiAdapter extends ProviderAdapter {
   }
 
   @override
-  String? parseStreamData(String data) {
+  String? parseStreamData(
+    String data, {
+    void Function(String delta)? onReasoning,
+  }) {
     final text = data.trim();
     if (text.isEmpty) return '';
     final decoded = tryDecodeJson(text);
@@ -186,10 +196,12 @@ class GeminiAdapter extends ProviderAdapter {
         if (content is Map && content['parts'] is List) {
           final buffer = StringBuffer();
           for (final part in content['parts'] as List) {
-            if (part is Map &&
-                part['thought'] != true &&
-                part['text'] is String) {
-              buffer.write(part['text'] as String);
+            if (part is! Map || part['text'] is! String) continue;
+            final text = part['text'] as String;
+            if (part['thought'] == true) {
+              if (text.isNotEmpty) onReasoning?.call(text);
+            } else {
+              buffer.write(text);
             }
           }
           return buffer.toString();

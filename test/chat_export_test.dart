@@ -88,13 +88,15 @@ void main() {
       );
       await messages.setError(
         replyId,
+        reasoningText: 'Міркування',
+        reasoningTokens: 5,
         errorType: 'timeout',
         errorDetails: 'Internal provider diagnostics',
       );
       final variant = await chats.forkBranchFrom(
         chatId: main.chatId,
         sourceBranchId: main.branchId,
-        messageId: questionId,
+        messageId: replyId,
         name: 'v2',
       );
       await messages.insertMessage(
@@ -142,13 +144,15 @@ void main() {
 
       final branches = data['branches'] as List<Map<String, Object?>>;
       expect(branches.map((branch) => branch['name']), ['main', 'v2']);
-      expect(branches.last['forkedFromMessageId'], questionId);
+      expect(branches.last['forkedFromMessageId'], replyId);
       final original = branches.first['messages'] as List<Map<String, Object?>>;
       expect(original.map((message) => message['role']), ['user', 'assistant']);
       expect(original.first['attachments'], [
         {'name': 'деталі.txt', 'mimeType': 'text/plain'},
       ]);
       expect(original.last['content'], '**Перша відповідь**');
+      expect(original.last['reasoningText'], 'Міркування');
+      expect(original.last['reasoningTokens'], 5);
       expect(original.last['model'], 'model-a');
       expect(original.last['errorType'], 'timeout');
       expect(original.last['parentId'], questionId);
@@ -157,6 +161,8 @@ void main() {
         isTrue,
       );
       final alternate = branches.last['messages'] as List<Map<String, Object?>>;
+      expect(alternate[1]['reasoningText'], 'Міркування');
+      expect(alternate[1]['reasoningTokens'], 5);
       expect(alternate.last['content'], 'Друга відповідь');
       expect(alternate.last['attachments'], isEmpty);
       final encoded = jsonEncode(data);

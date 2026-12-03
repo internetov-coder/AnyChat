@@ -201,6 +201,18 @@
   "statInput": "Вход за весь чат",
   "statOutput": "output",
   "statThinking": "Токены размышлений по данным провайдера",
+  "reasoningDetails": "Размышления модели",
+  "reasoningInProgress": "Модель размышляет…",
+  "reasoningTextUnavailable": "Провайдер вернул только число токенов.",
+  "reasoningTokenCount": "Токены размышлений: {count}",
+  "@reasoningTokenCount": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "reasoningMode": "Размышления",
   "reasoningLow": "Низкий",
   "reasoningMedium": "Средний",

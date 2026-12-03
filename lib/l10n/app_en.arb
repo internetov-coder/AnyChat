@@ -201,6 +201,18 @@
   "statInput": "Input total",
   "statOutput": "output",
   "statThinking": "Thinking tokens reported by provider",
+  "reasoningDetails": "Model reasoning",
+  "reasoningInProgress": "Thinking…",
+  "reasoningTextUnavailable": "The provider returned token counts only.",
+  "reasoningTokenCount": "Reasoning tokens: {count}",
+  "@reasoningTokenCount": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "reasoningMode": "Thinking",
   "reasoningLow": "Low",
   "reasoningMedium": "Medium",

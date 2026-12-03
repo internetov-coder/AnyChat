@@ -767,13 +767,126 @@ void main() {
     );
   });
 
-  test('Gemini thought parts stay separate from the visible reply', () {
-    final adapter = GeminiAdapter();
-    expect(
-      adapter.parseStreamData(
-        '{"candidates":[{"content":{"parts":[{"text":"thinking","thought":true},{"text":"answer"}]}}]}',
-      ),
-      'answer',
+  group('provider reasoning output', () {
+    test('streams gateway fields and a split thinking block separately', () async {
+      final transport = _FakeHttpAdapter(
+        statusCode: 200,
+        body:
+            'data: {"choices":[{"delta":{"reasoning_content":"First. "}}]}\n\n'
+            'data: {"choices":[{"delta":{"content":"<th"}}]}\n\n'
+            'data: {"choices":[{"delta":{"content":"ink>Second.</th"}}]}\n\n'
+            'data: {"choices":[{"delta":{"content":"ink>Answer"}}]}\n\n'
+            'data: [DONE]\n\n',
+      );
+      final thoughts = StringBuffer();
+      final answer = await OpenAIAdapter()
+          .streamChat(
+            _params(),
+            dio: _dioWith(transport),
+            onReasoning: thoughts.write,
+          )
+          .join();
+      expect(thoughts.toString(), 'First. Second.');
+      expect(answer, 'Answer');
+    });
+
+    test('passes literal tags written after the start of an answer', () async {
+      final transport = _FakeHttpAdapter(
+        statusCode: 200,
+        body:
+            'data: {"choices":[{"delta":{"content":"Example: "}}]}\n\n'
+            'data: {"choices":[{"delta":{"content":"<think>demo</think>"}}]}\n\n'
+            'data: [DONE]\n\n',
+      );
+      final thoughts = StringBuffer();
+      final answer = await OpenAIAdapter()
+          .streamChat(
+            _params(),
+            dio: _dioWith(transport),
+            onReasoning: thoughts.write,
+          )
+          .join();
+      expect(answer, 'Example: <think>demo</think>');
+      expect(thoughts.isEmpty, isTrue);
+    });
+
+    test('reads structured gateway reasoning and skips encrypted entries', () {
+      final thoughts = <String>[];
+      final adapter = OpenAIAdapter();
+      expect(
+        adapter.parseStreamData(
+          '{"choices":[{"delta":{"content":"Answer","reasoning_details":['
+          '{"type":"reasoning.text","text":"Reasoning"},'
+          '{"type":"reasoning.encrypted","data":"opaque"}]}}]}',
+          onReasoning: thoughts.add,
+        ),
+        'Answer',
+      );
+      expect(thoughts, ['Reasoning']);
+    });
+
+    test(
+      'streams Responses summaries once and keeps them out of the answer',
+      () {
+        final thoughts = <String>[];
+        final adapter = OpenAIAdapter(usesResponsesApi: true);
+        for (final event in [
+          '{"type":"response.reasoning_summary_text.delta","delta":"Summary"}',
+          '{"type":"response.reasoning_summary_text.done","text":"Summary"}',
+        ]) {
+          expect(adapter.parseStreamData(event, onReasoning: thoughts.add), '');
+        }
+        expect(thoughts, ['Summary']);
+      },
+    );
+
+    test('keeps Claude thinking and signatures out of the reply', () {
+      final thoughts = <String>[];
+      final adapter = AnthropicAdapter();
+      for (final event in [
+        '{"type":"content_block_start","content_block":{"type":"thinking","thinking":"Start. "}}',
+        '{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Continue."}}',
+        '{"type":"content_block_delta","delta":{"type":"signature_delta","signature":"opaque"}}',
+      ]) {
+        expect(adapter.parseStreamData(event, onReasoning: thoughts.add), '');
+      }
+      expect(thoughts, ['Start. ', 'Continue.']);
+    });
+
+    test('Gemini thought parts stay separate from the visible reply', () {
+      final thoughts = <String>[];
+      final adapter = GeminiAdapter();
+      expect(
+        adapter.parseStreamData(
+          '{"candidates":[{"content":{"parts":[{"text":"thinking","thought":true},{"text":"answer"}]}}]}',
+          onReasoning: thoughts.add,
+        ),
+        'answer',
+      );
+      expect(thoughts, ['thinking']);
+    });
+
+    test(
+      'requests Gemini summaries only on the native endpoint for known models',
+      () {
+        final adapter = GeminiAdapter();
+        final native = adapter.buildChatRequest(
+          _params(
+            baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+            model: 'gemini-2.5-flash',
+          ),
+        );
+        final proxy = adapter.buildChatRequest(
+          _params(
+            baseUrl: 'https://example.test/v1beta',
+            model: 'gemini-2.5-flash',
+          ),
+        );
+        expect(native.body['generationConfig']['thinkingConfig'], {
+          'includeThoughts': true,
+        });
+        expect(proxy.body['generationConfig']['thinkingConfig'], isNull);
+      },
     );
   });
 

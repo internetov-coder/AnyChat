@@ -201,6 +201,18 @@
   "statInput": "Вхід за весь чат",
   "statOutput": "output",
   "statThinking": "Токени міркувань за даними провайдера",
+  "reasoningDetails": "Міркування моделі",
+  "reasoningInProgress": "Модель міркує…",
+  "reasoningTextUnavailable": "Провайдер повернув лише кількість токенів.",
+  "reasoningTokenCount": "Токени міркувань: {count}",
+  "@reasoningTokenCount": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "reasoningMode": "Міркування",
   "reasoningLow": "Низький",
   "reasoningMedium": "Середній",

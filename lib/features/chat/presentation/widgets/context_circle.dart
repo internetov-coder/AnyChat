@@ -32,16 +32,18 @@ import '../../domain/models.dart';
     for (final message in recent)
       if (message.content.trim().isNotEmpty) message.content,
   ]);
-  final fileTokens = recent.expand((message) => message.attachments)
+  final fileTokens = recent
+      .expand((message) => message.attachments)
       .where((attachment) => attachment.isText)
-      .fold<int>(0, (total, attachment) => total + (attachment.data.length * 3 + 15) ~/ 16);
-  return (used: used + fileTokens, limit: limit, approximate: approximate || fileTokens > 0);
-}
-
-Color contextStatusColor(double ratio) {
-  if (ratio < 0.6) return const Color(0xFF2E7D32);
-  if (ratio <= 0.85) return const Color(0xFFF9A825);
-  return const Color(0xFFE53935);
+      .fold<int>(
+        0,
+        (total, attachment) => total + (attachment.data.length * 3 + 15) ~/ 16,
+      );
+  return (
+    used: used + fileTokens,
+    limit: limit,
+    approximate: approximate || fileTokens > 0,
+  );
 }
 
 /// Compact determinate progress ring (MD3 proportions) showing how much of
@@ -66,7 +68,11 @@ class ContextCircle extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
     final ratio = limit <= 0 ? 0.0 : used / limit;
-    final color = contextStatusColor(ratio);
+    final color = switch (ratio) {
+      < 0.6 => scheme.primary,
+      <= 0.85 => scheme.tertiary,
+      _ => scheme.error,
+    };
     final percent = '${(ratio.clamp(0.0, 1.0) * 100).toStringAsFixed(0)}%';
 
     return Tooltip(

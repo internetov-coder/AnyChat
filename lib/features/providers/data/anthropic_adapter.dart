@@ -112,7 +112,10 @@ class AnthropicAdapter extends ProviderAdapter {
   }
 
   @override
-  String? parseStreamData(String data) {
+  String? parseStreamData(
+    String data, {
+    void Function(String delta)? onReasoning,
+  }) {
     final text = data.trim();
     if (text.isEmpty) return '';
     final decoded = tryDecodeJson(text);
@@ -151,10 +154,24 @@ class AnthropicAdapter extends ProviderAdapter {
       return '';
     }
     if (type == 'message_stop') return null;
+    if (type == 'content_block_start') {
+      final block = decoded['content_block'];
+      if (block is Map && block['type'] == 'thinking') {
+        if (block['thinking'] case final String text when text.isNotEmpty) {
+          onReasoning?.call(text);
+        }
+      }
+    }
     if (type == 'content_block_delta') {
       final delta = decoded['delta'];
-      if (delta is Map && delta['text'] is String) {
-        return delta['text'] as String;
+      if (delta is Map) {
+        if (delta['type'] == 'thinking_delta') {
+          if (delta['thinking'] case final String text when text.isNotEmpty) {
+            onReasoning?.call(text);
+          }
+        } else if (delta['text'] case final String text) {
+          return text;
+        }
       }
     }
     return '';

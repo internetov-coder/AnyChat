@@ -45,6 +45,7 @@ class _ChatSessionFake extends ChatSession {
       streamingChatId: 1,
       streamingMessageId: 2,
       streamText: 'Partial reply',
+      streamReasoning: 'Reasoning details from the test provider.',
     );
     onAccepted?.call();
     return sending.future;
@@ -55,6 +56,7 @@ class _ChatSessionFake extends ChatSession {
       lastError: ApiError(type: ApiErrorType.timeout),
       failedMessageId: 2,
       streamText: 'Partial reply',
+      streamReasoning: 'Reasoning details from the test provider.',
     );
     sending.complete(true);
   }
@@ -140,6 +142,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byType(ChatWelcome), findsNothing);
       expect(find.text('Partial reply▌'), findsOneWidget);
+      final panel = find.text('Model reasoning');
+      expect(panel, findsOneWidget);
+      final reasoning = find.text('Reasoning details from the test provider.');
+      expect(reasoning, findsNothing);
+      await tester.tap(panel);
+      await tester.pumpAndSettle();
+      expect(reasoning, findsOneWidget);
 
       session.fail();
       await tester.pump();
@@ -151,6 +160,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Partial reply'), findsOneWidget);
+      expect(reasoning, findsOneWidget);
       expect(find.byType(SnackBar), findsNothing);
       expect(tester.takeException(), isNull);
 

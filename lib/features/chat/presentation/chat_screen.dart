@@ -422,12 +422,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             );
           }
         }
+        final hasLiveReasoning =
+            isStreaming || session.failedMessageId == message.id;
         return MessageBubble(
           message: message,
           requestError: session.failedMessageId == message.id
               ? session.lastError
               : null,
           streamingText: session.streamText,
+          streamingReasoning: hasLiveReasoning ? session.streamReasoning : null,
+          reasoningTokens: hasLiveReasoning ? session.reasoningTokens : null,
           isStreaming: isStreaming,
           isLast: isLast,
           showRegenerate: canRegenerate,
@@ -500,7 +504,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       child: Row(
         children: <Widget>[
           Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
-          Text(value, style: theme.textTheme.titleSmall),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: theme.textTheme.titleSmall,
+            ),
+          ),
         ],
       ),
     );

@@ -22,6 +22,8 @@ class ChatSessionState {
     this.streamingChatId,
     this.streamingMessageId,
     this.streamText = '',
+    this.streamReasoning = '',
+    this.reasoningTokens,
     this.busy = false,
     this.cancellable = false,
     this.lastError,
@@ -33,6 +35,8 @@ class ChatSessionState {
   final int? streamingChatId;
   final int? streamingMessageId;
   final String streamText;
+  final String streamReasoning;
+  final int? reasoningTokens;
   final bool busy;
   final bool cancellable;
   final ApiError? lastError;
@@ -465,12 +469,6 @@ class ChatSession extends _$ChatSession {
       model: session.model,
     );
 
-    state = ChatSessionState(
-      isStreaming: true,
-      streamingChatId: session.chat.id,
-      streamingMessageId: assistantId,
-    );
-
     final params = ChatParams(
       apiKey: session.apiKey,
       baseUrl: session.baseUrl,
@@ -485,42 +483,84 @@ class ChatSession extends _$ChatSession {
     final token = CancelToken();
     _token = token;
     final buffer = StringBuffer();
+    final reasoning = StringBuffer();
+    void publishDelta() {
+      state = ChatSessionState(
+        isStreaming: true,
+        streamingChatId: session.chat.id,
+        streamingMessageId: assistantId,
+        streamText: buffer.toString(),
+        streamReasoning: reasoning.toString(),
+        reasoningTokens: session.adapter.lastUsage?.thinkingTokens,
+      );
+    }
+
+    publishDelta();
+    ApiError? failure;
     var completed = false;
     try {
       await for (final delta in session.adapter.streamChat(
         params,
         cancelToken: token,
+        onReasoning: (delta) {
+          reasoning.write(delta);
+          publishDelta();
+        },
       )) {
         buffer.write(delta);
-        state = ChatSessionState(
-          isStreaming: true,
-          streamingChatId: session.chat.id,
-          streamingMessageId: assistantId,
-          streamText: buffer.toString(),
-        );
+        publishDelta();
       }
       completed = true;
-      await repo.setContent(assistantId, buffer.toString());
-      state = const ChatSessionState();
-    } on DioException catch (e) {
-      if (e.type == DioExceptionType.cancel) {
-        await repo.setContent(assistantId, buffer.toString());
-        state = const ChatSessionState();
-      } else {
-        final error = ApiError.fromDio(e, session.adapter.format);
-        await _recordFailure(repo, assistantId, buffer.toString(), error);
+    } on DioException catch (error) {
+      if (error.type != DioExceptionType.cancel) {
+        failure = ApiError.fromDio(error, session.adapter.format);
       }
     } on ApiError catch (error) {
-      await _recordFailure(repo, assistantId, buffer.toString(), error);
-    } catch (e) {
-      final error = ApiError(type: ApiErrorType.unknown, raw: '$e', cause: e);
-      await _recordFailure(repo, assistantId, buffer.toString(), error);
+      failure = error;
+    } catch (error) {
+      failure = ApiError(
+        type: ApiErrorType.unknown,
+        raw: '$error',
+        cause: error,
+      );
     } finally {
       _token = null;
-      if (completed || buffer.isNotEmpty || session.adapter.lastUsage != null) {
-        await _recordUsage(session, turns, buffer.toString());
-      }
     }
+
+    final content = buffer.toString();
+    final reasoningText = reasoning.toString().trim();
+    final savedReasoning = reasoningText.isEmpty ? null : reasoningText;
+    final reasoningTokens = session.adapter.lastUsage?.thinkingTokens;
+    if (failure == null) {
+      await repo.setContent(
+        assistantId,
+        content,
+        reasoningText: savedReasoning,
+        reasoningTokens: reasoningTokens,
+      );
+    } else {
+      await repo.setError(
+        assistantId,
+        content: content,
+        reasoningText: savedReasoning,
+        reasoningTokens: reasoningTokens,
+        errorType: failure.type.name,
+        errorDetails: failure.details,
+      );
+      ref.read(debugLogProvider.notifier).add(failure);
+    }
+    if (completed || buffer.isNotEmpty || session.adapter.lastUsage != null) {
+      await _recordUsage(session, turns, content);
+    }
+    state = failure == null
+        ? const ChatSessionState()
+        : ChatSessionState(
+            lastError: failure,
+            failedMessageId: assistantId,
+            streamText: content,
+            streamReasoning: reasoningText,
+            reasoningTokens: reasoningTokens,
+          );
   }
 
   Future<void> _recordUsage(
@@ -549,26 +589,6 @@ class ChatSession extends _$ChatSession {
     } catch (_) {
       // Usage accounting must never break a conversation.
     }
-  }
-
-  Future<void> _recordFailure(
-    MessageRepository repo,
-    int messageId,
-    String content,
-    ApiError error,
-  ) async {
-    await repo.setError(
-      messageId,
-      content: content,
-      errorType: error.type.name,
-      errorDetails: error.details,
-    );
-    ref.read(debugLogProvider.notifier).add(error);
-    state = ChatSessionState(
-      lastError: error,
-      failedMessageId: messageId,
-      streamText: content,
-    );
   }
 
   void _setUnknownFailure(Object cause) {

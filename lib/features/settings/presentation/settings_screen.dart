@@ -129,6 +129,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             final entries = refs.watch(debugLogProvider);
             final reversed = entries.reversed.toList();
             return AlertDialog(
+              scrollable: true,
               title: Text(l10n.debugLog),
               content: SizedBox(
                 width: double.maxFinite,

@@ -19,6 +19,9 @@ class OpenAIAdapter extends ProviderAdapter {
   ApiFormat get format => ApiFormat.openai;
 
   @override
+  bool get supportsTaggedReasoning => !usesResponsesApi;
+
+  @override
   bool supportsAttachment(chat.ChatAttachment attachment) =>
       !usesResponsesApi || attachment.isImage;
 
@@ -268,14 +271,19 @@ class OpenAIAdapter extends ProviderAdapter {
   }
 
   @override
-  String? parseStreamData(String data) {
+  String? parseStreamData(
+    String data, {
+    void Function(String delta)? onReasoning,
+  }) {
     final text = data.trim();
     if (text.isEmpty) return '';
     if (text == '[DONE]') return null;
     final decoded = tryDecodeJson(text);
     if (decoded == null) return '';
     if (decoded is! Map) return '';
-    if (usesResponsesApi) return _parseResponsesEvent(decoded);
+    if (usesResponsesApi) {
+      return _parseResponsesEvent(decoded, onReasoning: onReasoning);
+    }
     if (decoded['error'] != null) {
       final error = decoded['error'];
       final status = error is Map && error['code'] is int
@@ -311,8 +319,9 @@ class OpenAIAdapter extends ProviderAdapter {
       final first = choices[0];
       if (first is Map) {
         final delta = first['delta'];
-        if (delta is Map && delta['content'] is String) {
-          return delta['content'] as String;
+        if (delta is Map) {
+          if (onReasoning != null) _emitReasoning(delta, onReasoning);
+          if (delta['content'] case final String content) return content;
         }
         final legacy = first['text'];
         if (legacy is String) return legacy;
@@ -321,7 +330,29 @@ class OpenAIAdapter extends ProviderAdapter {
     return '';
   }
 
-  String? _parseResponsesEvent(Map<dynamic, dynamic> event) {
+  static void _emitReasoning(Map delta, void Function(String) emit) {
+    for (final key in ['reasoning_content', 'reasoning']) {
+      if (delta[key] case final String text when text.isNotEmpty) {
+        emit(text);
+        return;
+      }
+    }
+    if (delta['reasoning_details'] case final List details) {
+      for (final detail in details.whereType<Map>()) {
+        final text = switch (detail['type']) {
+          'reasoning.text' => detail['text'],
+          'reasoning.summary' => detail['summary'],
+          _ => null,
+        };
+        if (text is String && text.isNotEmpty) emit(text);
+      }
+    }
+  }
+
+  String? _parseResponsesEvent(
+    Map<dynamic, dynamic> event, {
+    void Function(String delta)? onReasoning,
+  }) {
     final type = event['type'];
     final response = event['response'];
     if (type == 'error' ||
@@ -341,6 +372,13 @@ class OpenAIAdapter extends ProviderAdapter {
         body: jsonEncode(body),
         format: ApiFormat.openai,
       );
+    }
+    if (type == 'response.reasoning_summary_text.delta' ||
+        type == 'response.reasoning_text.delta') {
+      if (event['delta'] case final String delta when delta.isNotEmpty) {
+        onReasoning?.call(delta);
+      }
+      return '';
     }
     if (type == 'response.output_text.delta' ||
         type == 'response.refusal.delta') {

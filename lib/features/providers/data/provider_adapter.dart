@@ -12,6 +12,7 @@ import '../domain/model_info.dart';
 import 'anthropic_adapter.dart';
 import 'gemini_adapter.dart';
 import 'openai_adapter.dart';
+import 'tagged_reasoning.dart';
 
 /// One conversation turn as understood by every wire format.
 class ChatTurn {
@@ -157,6 +158,8 @@ abstract class ProviderAdapter {
 
   bool supportsAttachment(chat.ChatAttachment attachment) => true;
 
+  bool get supportsTaggedReasoning => false;
+
   /// POST body/URL/headers for a streaming chat completion.
   ChatRequest buildChatRequest(ChatParams params);
 
@@ -171,7 +174,10 @@ abstract class ProviderAdapter {
 
   /// Returns the text delta for one SSE event, `null` when the stream is
   /// finished, or throws [ApiError] when the provider reported an error.
-  String? parseStreamData(String data);
+  String? parseStreamData(
+    String data, {
+    void Function(String delta)? onReasoning,
+  });
 
   /// Filled by [parseStreamData] when the provider reports usage
   /// (Gemini `usageMetadata`, Anthropic `usage`, OpenAI `usage`).
@@ -182,6 +188,7 @@ abstract class ProviderAdapter {
     ChatParams params, {
     Dio? dio,
     CancelToken? cancelToken,
+    void Function(String delta)? onReasoning,
   }) async* {
     lastUsage = null;
     final request = buildChatRequest(params);
@@ -228,14 +235,19 @@ abstract class ProviderAdapter {
         );
       }
 
+      final tagged = supportsTaggedReasoning ? TaggedReasoning() : null;
       var hasText = false;
       await for (final event in SseParser.parseBytes(bodyStream)) {
-        final delta = parseStreamData(event.data);
+        final delta = parseStreamData(event.data, onReasoning: onReasoning);
         if (delta == null) break;
-        if (delta.trim().isNotEmpty) hasText = true;
-        if (delta.isNotEmpty) yield delta;
+        if (delta.isEmpty) continue;
+        final answer = tagged?.add(delta, onReasoning) ?? delta;
+        if (answer.trim().isNotEmpty) hasText = true;
+        if (answer.isNotEmpty) yield answer;
       }
-      if (!hasText) {
+      final remainder = tagged?.finish() ?? '';
+      if (remainder.isNotEmpty) yield remainder;
+      if (!hasText && remainder.trim().isEmpty) {
         throw ApiError(
           type: ApiErrorType.invalidRequest,
           raw: 'Provider returned no reply text.',

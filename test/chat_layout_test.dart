@@ -223,6 +223,59 @@ void main() {
     },
   );
 
+  testWidgets('token-only reasoning fits with large text in dark theme', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 480);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('uk'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        theme: ThemeData(brightness: Brightness.dark),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: ListView(
+            children: [
+              MessageBubble(
+                message: Message(
+                  id: 1,
+                  chatId: 1,
+                  branchId: 1,
+                  role: 'assistant',
+                  content: 'Готова відповідь',
+                  reasoningTokens: 5420,
+                  createdAt: DateTime.utc(2026),
+                ),
+                streamingText: '',
+                isStreaming: false,
+                isLast: true,
+                showRegenerate: true,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(MessageBubble)),
+    );
+    expect(find.text(l10n.reasoningDetails).hitTestable(), findsOneWidget);
+    expect(find.textContaining(l10n.reasoningTokenCount(5420)), findsOneWidget);
+    expect(find.textContaining(l10n.reasoningTextUnavailable), findsOneWidget);
+    expect(find.byType(ExpansionTile), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final language in ['en', 'ru', 'uk']) {
     testWidgets('welcome suggestions stay actionable ($language)', (
       tester,
