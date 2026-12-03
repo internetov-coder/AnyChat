@@ -181,8 +181,9 @@ class ChatRepository {
                     t.branchId.equals(sourceBranchId),
               ))
               .getSingleOrNull();
-      if (source == null)
+      if (source == null) {
         throw StateError('Cannot fork from a message outside this branch');
+      }
       final newBranchId = await _db
           .into(_db.branches)
           .insert(
