@@ -3,6 +3,7 @@ import 'package:anychat/features/models/presentation/models_screen.dart';
 import 'package:anychat/features/providers/domain/custom_provider.dart';
 import 'package:anychat/features/providers/domain/model_info.dart';
 import 'package:anychat/features/providers/state/providers_state.dart';
+import 'package:anychat/features/settings/state/settings_controller.dart';
 import 'package:anychat/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -77,9 +78,18 @@ void main() {
     final field = find.descendant(of: search, matching: find.byType(TextField));
     await tester.enterText(field, 'model-23');
     await tester.pumpAndSettle();
-    final model = find.widgetWithText(ListTile, 'Model 23').hitTestable();
-    expect(model, findsOneWidget);
-    await tester.tap(model);
+    final model = find.widgetWithText(ListTile, 'Model 23');
+    expect(model.hitTestable(), findsOneWidget);
+    await tester.tap(model.hitTestable());
+    await tester.pumpAndSettle();
+
+    final modelsContext = tester.element(find.byType(ModelsScreen));
+    final container = ProviderScope.containerOf(modelsContext);
+    expect(
+      container.read(settingsControllerProvider).asData?.value.selectedModelId,
+      'model-23',
+    );
+    scroll.jumpTo(0);
     await tester.pumpAndSettle();
     expect(tester.widget<ListTile>(model).selected, isTrue);
     expect(tester.takeException(), isNull);

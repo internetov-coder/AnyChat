@@ -212,6 +212,7 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
                       child: SearchBar(
                         controller: _searchController,
                         hintText: l10n.searchModels,
+                        textInputAction: TextInputAction.search,
                         leading: const Icon(Icons.search_rounded),
                         trailing: [
                           if (_searchController.text.isNotEmpty)
@@ -415,6 +416,7 @@ class _ModelTile extends ConsumerWidget {
               ],
             ),
       onTap: () async {
+        FocusScope.of(context).unfocus();
         await ref
             .read(settingsControllerProvider.notifier)
             .selectModel(
