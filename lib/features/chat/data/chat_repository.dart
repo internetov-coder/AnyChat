@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
 import '../../../core/storage/db.dart';
@@ -29,6 +31,88 @@ class ChatRepository {
     return query.getSingleOrNull().then(
       (row) => row == null ? null : dm.Chat.fromRow(row),
     );
+  }
+
+  Future<({String title, Map<String, Object?> json})?> exportChat(int chatId) {
+    return _db.transaction(() async {
+      final chat = await getChat(chatId);
+      if (chat == null) return null;
+      final branches = await getBranches(chatId);
+      // Project attachment metadata in SQLite to keep file payloads out of memory.
+      final rows = await _db
+          .customSelect(
+            r'''
+        SELECT id, branch_id, parent_id, role, content, model, error_type,
+               created_at, (
+          SELECT json_group_array(json_object(
+            'name', json_extract(value, '$.name'),
+            'mimeType', json_extract(value, '$.mime')
+          ))
+          FROM json_each(
+            CASE WHEN json_valid(messages.attachments) THEN
+              CASE WHEN json_type(messages.attachments) = 'array'
+                   THEN messages.attachments END
+            END
+          )
+          WHERE type = 'object'
+        ) AS attachment_metadata
+        FROM messages
+        WHERE chat_id = ?
+        ORDER BY id
+        ''',
+            variables: [Variable<int>(chatId)],
+            readsFrom: {_db.messages},
+          )
+          .get();
+      final messagesByBranch = <int, List<Map<String, Object?>>>{};
+      for (final row in rows) {
+        final branchId = row.read<int>('branch_id');
+        (messagesByBranch[branchId] ??= []).add({
+          'id': row.read<int>('id'),
+          'parentId': ?row.readNullable<int>('parent_id'),
+          'role': row.read<String>('role'),
+          'content': row.read<String>('content'),
+          'model': ?row.readNullable<String>('model'),
+          'errorType': ?row.readNullable<String>('error_type'),
+          'createdAt': row
+              .read<DateTime>('created_at')
+              .toUtc()
+              .toIso8601String(),
+          'attachments': jsonDecode(row.read<String>('attachment_metadata')),
+        });
+      }
+
+      return (
+        title: chat.title,
+        json: {
+          'format': 'anychat-chat',
+          'version': 1,
+          'chat': {
+            'id': chat.id,
+            'title': chat.title,
+            'createdAt': chat.createdAt.toUtc().toIso8601String(),
+            'systemPrompt': ?chat.systemPrompt,
+            'activeBranchId': ?chat.activeBranchId,
+            'usage': {
+              'inputTokens': chat.usageInput,
+              'outputTokens': chat.usageOutput,
+              'thinkingTokens': chat.usageThinking,
+              'cachedInputTokens': ?chat.usageCacheRead,
+            },
+          },
+          'branches': [
+            for (final branch in branches)
+              {
+                'id': branch.id,
+                'name': branch.name,
+                'createdAt': branch.createdAt.toUtc().toIso8601String(),
+                'forkedFromMessageId': ?branch.forkedFromMessageId,
+                'messages': messagesByBranch[branch.id] ?? const [],
+              },
+          ],
+        },
+      );
+    });
   }
 
   Future<({int chatId, int branchId})> createChat({

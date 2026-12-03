@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,11 +16,18 @@ import '../chat/state/chat_providers.dart';
 import '../chat/state/chat_session.dart';
 import '../chat/state/current_chat.dart';
 
-class ChatDrawer extends ConsumerWidget {
+class ChatDrawer extends ConsumerStatefulWidget {
   const ChatDrawer({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ChatDrawer> createState() => _ChatDrawerState();
+}
+
+class _ChatDrawerState extends ConsumerState<ChatDrawer> {
+  bool _exporting = false;
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final chatsAsync = ref.watch(chatListProvider);
@@ -131,6 +141,8 @@ class ChatDrawer extends ConsumerWidget {
                                   _summarizeChat(context, ref, l10n, chat);
                                 case 'prompt':
                                   _chatSystemPrompt(context, ref, chat);
+                                case 'export':
+                                  _exportChat(chat.id);
                                 case 'delete':
                                   _deleteChat(
                                     context,
@@ -154,6 +166,11 @@ class ChatDrawer extends ConsumerWidget {
                                   PopupMenuItem<String>(
                                     value: 'prompt',
                                     child: Text(l10n.systemPromptLabel),
+                                  ),
+                                  PopupMenuItem<String>(
+                                    value: 'export',
+                                    enabled: !_exporting,
+                                    child: Text(l10n.exportChat),
                                   ),
                                   PopupMenuItem<String>(
                                     value: 'delete',
@@ -295,6 +312,43 @@ class ChatDrawer extends ConsumerWidget {
     });
     if (result == null || !context.mounted) return;
     await ref.read(chatRepositoryProvider).setSystemPrompt(chat.id, result);
+  }
+
+  Future<void> _exportChat(int chatId) async {
+    if (_exporting) return;
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _exporting = true);
+    try {
+      final export = await ref.read(chatRepositoryProvider).exportChat(chatId);
+      if (!mounted) return;
+      if (export == null) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.errNoChat)));
+        return;
+      }
+      final title = export.title
+          .replaceAll(RegExp(r'[\x00-\x1f\x7f<>:"/\\|?*]'), '-')
+          .trim();
+      final suffix = title.isEmpty
+          ? ''
+          : '-${String.fromCharCodes(title.runes.take(48)).trimRight()}';
+      final json = const JsonEncoder.withIndent('  ').convert(export.json);
+      final saved = await FilePicker.saveFile(
+        dialogTitle: l10n.exportChat,
+        fileName: 'AnyChat-$chatId$suffix.json',
+        mimeType: 'application/json',
+        bytes: utf8.encode('$json\n'),
+      );
+      if (saved != null && messenger.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.chatExported)));
+      }
+    } catch (_) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.chatExportFailed)));
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
   }
 
   Future<void> _deleteChat(
