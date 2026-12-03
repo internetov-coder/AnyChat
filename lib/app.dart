@@ -125,6 +125,11 @@ class AnyChatApp extends ConsumerWidget {
           scheme.primary.withValues(alpha: .06),
         ),
         elevation: const WidgetStatePropertyAll(0),
+        side: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.focused)
+              ? BorderSide(color: scheme.primary)
+              : BorderSide.none,
+        ),
         constraints: const BoxConstraints(minHeight: 52),
         padding: const WidgetStatePropertyAll(
           EdgeInsets.symmetric(horizontal: 14),

@@ -61,14 +61,18 @@ void main() {
     expect(tester.widget<ListTile>(selection).selected, isTrue);
 
     final search = find.byType(SearchBar);
+    final scroll = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
     final initialTop = tester.getTopLeft(search).dy;
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -370));
+    scroll.jumpTo(700);
     await tester.pumpAndSettle();
     final pinnedTop = tester.getTopLeft(search).dy;
     expect(pinnedTop, lessThan(initialTop));
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+    scroll.jumpTo(1050);
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(search).dy, pinnedTop);
+    expect(search.hitTestable(), findsOneWidget);
 
     final field = find.descendant(of: search, matching: find.byType(TextField));
     await tester.enterText(field, 'model-23');

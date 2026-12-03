@@ -207,24 +207,27 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
                   color: colors.surface,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
-                    child: SearchBar(
-                      controller: _searchController,
-                      hintText: l10n.searchModels,
-                      leading: const Icon(Icons.search_rounded),
-                      trailing: [
-                        if (_searchController.text.isNotEmpty)
-                          IconButton(
-                            tooltip: MaterialLocalizations.of(context)
-                                .deleteButtonTooltip,
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _query = '');
-                            },
-                            icon: const Icon(Icons.close_rounded),
-                          ),
-                      ],
-                      onChanged: (value) =>
-                          setState(() => _query = value.trim().toLowerCase()),
+                    child: InputDecorationTheme(
+                      data: const InputDecorationThemeData(filled: false),
+                      child: SearchBar(
+                        controller: _searchController,
+                        hintText: l10n.searchModels,
+                        leading: const Icon(Icons.search_rounded),
+                        trailing: [
+                          if (_searchController.text.isNotEmpty)
+                            IconButton(
+                              tooltip: MaterialLocalizations.of(context)
+                                  .deleteButtonTooltip,
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _query = '');
+                              },
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                        ],
+                        onChanged: (value) =>
+                            setState(() => _query = value.trim().toLowerCase()),
+                      ),
                     ),
                   ),
                 ),
