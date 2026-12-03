@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../chat/domain/models.dart' as chat;
 import '../../../core/errors/api_error.dart';
 import '../../../core/network/api_format.dart';
@@ -273,7 +275,7 @@ class OpenAIAdapter extends ProviderAdapter {
     final decoded = tryDecodeJson(text);
     if (decoded == null) return '';
     if (decoded is! Map) return '';
-    if (usesResponsesApi) return _parseResponsesEvent(decoded, text);
+    if (usesResponsesApi) return _parseResponsesEvent(decoded);
     if (decoded['error'] != null) {
       final error = decoded['error'];
       final status = error is Map && error['code'] is int
@@ -319,7 +321,7 @@ class OpenAIAdapter extends ProviderAdapter {
     return '';
   }
 
-  String? _parseResponsesEvent(Map<dynamic, dynamic> event, String raw) {
+  String? _parseResponsesEvent(Map<dynamic, dynamic> event) {
     final type = event['type'];
     final response = event['response'];
     if (type == 'error' ||
@@ -329,8 +331,14 @@ class OpenAIAdapter extends ProviderAdapter {
       final error = body['error'];
       final code = error is Map ? error['code'] : body['code'];
       throw ApiError.fromResponse(
-        statusCode: code is int ? code : 400,
-        body: raw,
+        statusCode: switch (code) {
+          int status => status,
+          'invalid_api_key' || 'authentication_error' => 401,
+          'rate_limit_exceeded' => 429,
+          'server_error' => 500,
+          _ => 400,
+        },
+        body: jsonEncode(body),
         format: ApiFormat.openai,
       );
     }

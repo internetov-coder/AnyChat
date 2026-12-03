@@ -33,7 +33,8 @@ class GeminiAdapter extends ProviderAdapter {
       'alt': 'sse',
       'key': params.apiKey,
     });
-    final level = params.model.split('/').last.toLowerCase().startsWith('gemini-3')
+    final level =
+        params.model.split('/').last.toLowerCase().startsWith('gemini-3')
         ? params.reasoningEffort
         : null;
     final budget = switch (params.reasoningEffort) {
@@ -185,7 +186,9 @@ class GeminiAdapter extends ProviderAdapter {
         if (content is Map && content['parts'] is List) {
           final buffer = StringBuffer();
           for (final part in content['parts'] as List) {
-            if (part is Map && part['text'] is String) {
+            if (part is Map &&
+                part['thought'] != true &&
+                part['text'] is String) {
               buffer.write(part['text'] as String);
             }
           }

@@ -45,6 +45,20 @@ class ApiError implements Exception {
 
   final Object? cause;
 
+  ApiError withoutCredential(String credential) {
+    if (credential.isEmpty) return this;
+    String redact(String value) => value
+        .replaceAll(Uri.encodeQueryComponent(credential), '[redacted]')
+        .replaceAll(credential, '[redacted]');
+    return ApiError(
+      type: type,
+      statusCode: statusCode,
+      retryAfter: retryAfter,
+      raw: redact(raw),
+      details: details == null ? null : redact(details!),
+    );
+  }
+
   bool get isAuth => type == ApiErrorType.authError;
 
   @override

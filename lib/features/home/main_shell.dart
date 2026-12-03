@@ -62,7 +62,11 @@ class _EmptyHomeState extends ConsumerState<_EmptyHome> {
     _focus.requestFocus();
   }
 
-  Future<bool> _send(String text, List<ChatAttachment> attachments, VoidCallback onAccepted) async {
+  Future<bool> _send(
+    String text,
+    List<ChatAttachment> attachments,
+    VoidCallback onAccepted,
+  ) async {
     final shell = ref.read(currentChatProvider.notifier);
     final session = ref.read(chatSessionProvider.notifier);
     final repo = ref.read(chatRepositoryProvider);
@@ -97,6 +101,7 @@ class _EmptyHomeState extends ConsumerState<_EmptyHome> {
               ChatIssue.noKey => l10n.keyMissing,
               ChatIssue.noProvider => l10n.errNoProvider,
               ChatIssue.noModel => l10n.errNoModel,
+              ChatIssue.unsupportedAttachment => l10n.unsupportedForModel,
               _ => l10n.errNoChat,
             };
       ScaffoldMessenger.of(context)

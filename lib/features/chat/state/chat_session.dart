@@ -14,7 +14,7 @@ import '../domain/models.dart';
 
 part 'chat_session.g.dart';
 
-enum ChatIssue { noKey, noModel, noChat, noProvider }
+enum ChatIssue { noKey, noModel, noChat, noProvider, unsupportedAttachment }
 
 class ChatSessionState {
   const ChatSessionState({
@@ -50,6 +50,7 @@ class _Session {
     required this.baseUrl,
     required this.model,
     required this.userAgent,
+    required this.mediaModalities,
   });
 
   final Chat chat;
@@ -72,6 +73,12 @@ class _Session {
   final String baseUrl;
   final String model;
   final String? userAgent;
+  final Set<ModelModality> mediaModalities;
+
+  bool supportsAttachment(ChatAttachment attachment) =>
+      attachment.isText ||
+      mediaModalities.any((modality) => modality.name == attachment.kind) &&
+          adapter.supportsAttachment(attachment);
 
   _Session withBranch(int branchId) => _Session(
     chat: chat,
@@ -82,6 +89,7 @@ class _Session {
     baseUrl: baseUrl,
     model: model,
     userAgent: userAgent,
+    mediaModalities: mediaModalities,
   );
 }
 
@@ -124,6 +132,12 @@ class ChatSession extends _$ChatSession {
       final session = await _openSession(chatId);
       if (session == null) return false;
 
+      if (!attachments.every(session.supportsAttachment)) {
+        state = const ChatSessionState(
+          lastIssue: ChatIssue.unsupportedAttachment,
+        );
+        return false;
+      }
       final repo = ref.read(messageRepositoryProvider);
       final history = await repo.messagesInBranch(session.branchId);
       final isFirstUserMessage = !history.any((m) => m.role == 'user');
@@ -165,8 +179,9 @@ class ChatSession extends _$ChatSession {
         final history = await repo.messagesInBranch(session.branchId);
         if (history.isEmpty) return;
         var targetId = targetMessageId;
-        if (targetId != null && !history.any((Message m) => m.id == targetId)) {
-          targetId = null;
+        if (targetId != null &&
+            !history.any((m) => m.id == targetId && m.role == 'assistant')) {
+          return;
         }
         if (targetId == null && history.last.role == 'assistant') {
           targetId = history.last.id;
@@ -201,14 +216,15 @@ class ChatSession extends _$ChatSession {
 
   Future<int?> branchFrom(int chatId, int messageId) async {
     return _run<int?>(null, () async {
-      final session = await _openSession(chatId);
-      if (session == null) return null;
+      final chatRepo = ref.read(chatRepositoryProvider);
+      final chat = await chatRepo.getChat(chatId);
+      final branchId = chat?.activeBranchId;
+      if (branchId == null) return null;
       try {
-        final chatRepo = ref.read(chatRepositoryProvider);
         final branches = await chatRepo.getBranches(chatId);
         return await chatRepo.forkBranchFrom(
           chatId: chatId,
-          sourceBranchId: session.branchId,
+          sourceBranchId: branchId,
           messageId: messageId,
           name: 'v${branches.length + 1}',
         );
@@ -382,6 +398,12 @@ class ChatSession extends _$ChatSession {
       baseUrl: provider.baseUrl,
       model: model,
       userAgent: provider.userAgent,
+      mediaModalities: chatMediaModalities(
+        model,
+        format: provider.format,
+        usesResponsesApi: provider.usesResponsesApi,
+        declared: settings.modelModalities,
+      ),
     );
   }
 
@@ -420,7 +442,7 @@ class ChatSession extends _$ChatSession {
             attachments: [
               for (final attachment in message.attachments)
                 if (attachment.isText ||
-                    (withAttachments && session.adapter.supportsAttachment(attachment)))
+                    (withAttachments && session.supportsAttachment(attachment)))
                   attachment,
             ],
           ),

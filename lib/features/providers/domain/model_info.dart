@@ -52,6 +52,19 @@ Set<ModelModality> mediaModalitiesFor(
   return out;
 }
 
+Set<ModelModality> chatMediaModalities(
+  String modelId, {
+  required ApiFormat format,
+  required bool usesResponsesApi,
+  Set<ModelModality> declared = const {},
+}) {
+  final modalities = mediaModalitiesFor(modelId, declared: declared);
+  if (format == ApiFormat.anthropic || usesResponsesApi) {
+    return modalities.intersection(const {ModelModality.image});
+  }
+  return modalities;
+}
+
 bool isReasoningModel(String modelId) {
   final id = modelId.toLowerCase();
   final shortId = id.split('/').last;
@@ -109,7 +122,8 @@ List<String> reasoningEffortsFor(
         : const [];
   }
   final id = modelId.toLowerCase().split('/').last;
-  if (format == ApiFormat.gemini && id.startsWith('gemini-3') &&
+  if (format == ApiFormat.gemini &&
+      id.startsWith('gemini-3') &&
       !RegExp(r'image|audio|tts|live').hasMatch(id)) {
     if (id.startsWith('gemini-3-pro')) return const ['low', 'high'];
     return standardReasoningEfforts;

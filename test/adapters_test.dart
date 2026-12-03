@@ -718,15 +718,63 @@ void main() {
       name: 'example.py',
       bytes: utf8.encode('print("Привіт")'),
     );
-    final params = _params(turns: [
-      ChatTurn(role: 'user', content: '', attachments: [attachment]),
-    ]);
+    final params = _params(
+      turns: [
+        ChatTurn(role: 'user', content: '', attachments: [attachment]),
+      ],
+    );
     for (final responses in [false, true]) {
-      final request = OpenAIAdapter(usesResponsesApi: responses).buildChatRequest(params);
+      final request = OpenAIAdapter(usesResponsesApi: responses)
+          .buildChatRequest(params);
       final messages = request.body[responses ? 'input' : 'messages'] as List;
       expect(messages.single['content'], contains('[File: example.py]'));
       expect(messages.single['content'], contains('print("Привіт")'));
     }
+  });
+
+  test('catalog failures redact the request credential', () async {
+    const key = 'sample-private-token';
+    final fake = _FakeHttpAdapter(
+      statusCode: 400,
+      body: '{"error":{"message":"Invalid header: $key"}}',
+    );
+    await expectLater(
+      OpenAIAdapter().fetchModels(
+        apiKey: key,
+        baseUrl: 'https://provider.test/v1',
+        dio: _dioWith(fake),
+      ),
+      throwsA(
+        isA<ApiError>()
+            .having((error) => error.raw, 'raw', isNot(contains(key)))
+            .having(
+              (error) => error.details,
+              'details',
+              contains('[redacted]'),
+            ),
+      ),
+    );
+  });
+
+  test('Responses API retains the status and details of nested errors', () {
+    expect(
+      () => OpenAIAdapter(usesResponsesApi: true).parseStreamData(
+        '{"type":"response.failed","response":{"error":{"code":"rate_limit_exceeded","message":"Retry later"}}}',
+      ),
+      throwsA(
+        isA<ApiError>().having((e) => e.type, 'type', ApiErrorType.rateLimit),
+      ),
+    );
+  });
+
+  test('Gemini thought parts stay separate from the visible reply', () {
+    final adapter = GeminiAdapter();
+    expect(
+      adapter.parseStreamData(
+        '{"candidates":[{"content":{"parts":[{"text":"thinking","thought":true},{"text":"answer"}]}}]}',
+      ),
+      'answer',
+    );
   });
 
   group('fetchModels through dio', () {

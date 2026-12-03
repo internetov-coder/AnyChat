@@ -10,7 +10,10 @@ class ChatRepository {
 
   Stream<List<dm.Chat>> watchChats() {
     final query = _db.select(_db.chats)
-      ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]);
+      ..orderBy([
+        (t) => OrderingTerm.desc(t.createdAt),
+        (t) => OrderingTerm.desc(t.id),
+      ]);
     return query.watch().map((rows) => rows.map(dm.Chat.fromRow).toList());
   }
 
@@ -170,6 +173,16 @@ class ChatRepository {
     required Expression<bool> Function(Messages t) include,
   }) {
     return _db.transaction(() async {
+      final source =
+          await (_db.select(_db.messages)..where(
+                (t) =>
+                    t.id.equals(forkedFromMessageId) &
+                    t.chatId.equals(chatId) &
+                    t.branchId.equals(sourceBranchId),
+              ))
+              .getSingleOrNull();
+      if (source == null)
+        throw StateError('Cannot fork from a message outside this branch');
       final newBranchId = await _db
           .into(_db.branches)
           .insert(

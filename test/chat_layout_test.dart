@@ -1,14 +1,64 @@
+import 'dart:async';
+
 import 'package:anychat/core/widgets/choice_sheet.dart';
 import 'package:anychat/core/widgets/text_entry_dialog.dart';
 import 'package:anychat/features/chat/domain/models.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_header.dart';
+import 'package:anychat/features/chat/presentation/widgets/chat_composer.dart';
+import 'package:anychat/features/providers/state/providers_state.dart';
 import 'package:anychat/features/chat/presentation/widgets/input_bar.dart';
 import 'package:anychat/features/chat/presentation/widgets/message_bubble.dart';
 import 'package:anychat/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('composer clears the accepted draft while the reply is pending', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final pendingReply = Completer<bool>();
+    VoidCallback? accept;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          customProvidersProvider.overrideWith((ref) => Stream.value(const [])),
+        ],
+        child: MaterialApp(
+          locale: const Locale('en'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: ChatComposer(
+              isBusy: false,
+              keyboardVisible: false,
+              onStop: () {},
+              onSend: (text, attachments, onAccepted) {
+                accept = onAccepted;
+                return pendingReply.future;
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Attach file'), findsOneWidget);
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'draft');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pump();
+    expect(tester.widget<TextField>(field).controller!.text, 'draft');
+    accept!();
+    await tester.pump();
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    pendingReply.complete(true);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets(
     'choice sheet shows selection and returns a new value at large text size',
     (tester) async {
@@ -49,7 +99,14 @@ void main() {
       final current = find.widgetWithText(ListTile, 'Provider default');
       expect(tester.widget<ListTile>(current).selected, isTrue);
       final high = find.text('High');
-      await tester.ensureVisible(high);
+      await tester.scrollUntilVisible(
+        high,
+        64,
+        scrollable: find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(Scrollable),
+        ),
+      );
       await tester.tap(high);
       await tester.pumpAndSettle();
       expect(selection, 'high');

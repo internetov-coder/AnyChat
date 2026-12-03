@@ -343,8 +343,17 @@ class _MessageBody extends StatelessWidget {
   static Future<void> _openLink(BuildContext context, String? href) async {
     if (href == null || href.isEmpty) return;
     final uri = Uri.tryParse(href);
-    if (uri == null || !uri.hasScheme) return;
-    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (uri == null ||
+        !{'http', 'https'}.contains(uri.scheme) ||
+        uri.host.isEmpty) {
+      return;
+    }
+    var opened = false;
+    try {
+      opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      // Some Android builds throw when there is no app for the URL.
+    }
     if (!opened && context.mounted) {
       final l10n = AppLocalizations.of(context);
       ScaffoldMessenger.of(context)

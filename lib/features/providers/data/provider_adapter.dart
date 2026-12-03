@@ -137,7 +137,7 @@ double? pricePerMillion(Object? value) {
   } else if (value is String) {
     parsed = double.tryParse(value);
   }
-  if (parsed == null || parsed < 0) return null;
+  if (parsed == null || !parsed.isFinite || parsed < 0) return null;
   if (parsed > 1) return parsed;
   return parsed * 1e6;
 }
@@ -203,7 +203,7 @@ abstract class ProviderAdapter {
       );
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) rethrow;
-      throw ApiError.fromDio(e, format);
+      throw ApiError.fromDio(e, format).withoutCredential(params.apiKey);
     }
 
     final status = response.statusCode ?? 0;
@@ -241,15 +241,21 @@ abstract class ProviderAdapter {
           raw: 'Provider returned no reply text.',
         );
       }
-    } on ApiError {
-      rethrow;
+    } on ApiError catch (error) {
+      throw error.withoutCredential(params.apiKey);
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) rethrow;
-      throw ApiError.fromDio(e, format);
+      throw ApiError.fromDio(e, format).withoutCredential(params.apiKey);
     } on SocketException catch (e) {
-      throw ApiError(type: ApiErrorType.networkError, raw: '$e', cause: e);
+      throw ApiError(
+        type: ApiErrorType.networkError,
+        raw: '$e',
+      ).withoutCredential(params.apiKey);
     } catch (e) {
-      throw ApiError(type: ApiErrorType.unknown, raw: '$e', cause: e);
+      throw ApiError(
+        type: ApiErrorType.unknown,
+        raw: '$e',
+      ).withoutCredential(params.apiKey);
     }
   }
 
@@ -291,7 +297,7 @@ abstract class ProviderAdapter {
           );
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) rethrow;
-      throw ApiError.fromDio(e, format);
+      throw ApiError.fromDio(e, format).withoutCredential(key);
     }
 
     final status = response.statusCode ?? 0;
@@ -302,7 +308,7 @@ abstract class ProviderAdapter {
         body: body,
         format: format,
         headers: response.headers.map,
-      );
+      ).withoutCredential(key);
     }
     if (modelCatalogEntries(tryDecodeJson(body), format) == null) {
       throw ApiError.fromResponse(
@@ -310,7 +316,7 @@ abstract class ProviderAdapter {
         body: body,
         format: format,
         headers: response.headers.map,
-      );
+      ).withoutCredential(key);
     }
     return parseModels(body);
   }
@@ -332,7 +338,11 @@ abstract class ProviderAdapter {
           text.write('\n\n[File: ${attachment.name}]\n$content\n[End file]');
         }
       }
-      final turn = ChatTurn(role: original.role, content: text.toString(), attachments: media);
+      final turn = ChatTurn(
+        role: original.role,
+        content: text.toString(),
+        attachments: media,
+      );
       if (turn.content.trim().isEmpty && turn.attachments.isEmpty) continue;
       if (merged.isNotEmpty && merged.last.role == turn.role) {
         final previous = merged.removeLast();

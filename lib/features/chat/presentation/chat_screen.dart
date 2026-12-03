@@ -335,7 +335,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           onStop: () => ref.read(chatSessionProvider.notifier).stop(),
           onSend: (text, attachments, onAccepted) => ref
               .read(chatSessionProvider.notifier)
-              .send(widget.chatId, text, attachments: attachments, onAccepted: onAccepted),
+              .send(
+                widget.chatId,
+                text,
+                attachments: attachments,
+                onAccepted: onAccepted,
+              ),
           contextUsed: usage.used,
           contextLimit: usage.limit,
           onContextTap: () => _showContextStats(
@@ -422,6 +427,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ChatIssue.noModel => l10n.errNoModel,
       ChatIssue.noChat => l10n.errNoChat,
       ChatIssue.noProvider => l10n.errNoProvider,
+      ChatIssue.unsupportedAttachment => l10n.unsupportedForModel,
     };
   }
 }

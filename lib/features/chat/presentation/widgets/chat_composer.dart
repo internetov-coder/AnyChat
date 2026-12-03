@@ -4,7 +4,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/network/api_format.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../providers/domain/model_info.dart';
 import '../../../providers/state/providers_state.dart';
@@ -34,7 +33,12 @@ class ChatComposer extends ConsumerStatefulWidget {
   final bool canStop;
   final bool keyboardVisible;
   final VoidCallback onStop;
-  final Future<bool> Function(String text, List<ChatAttachment> attachments, VoidCallback onAccepted) onSend;
+  final Future<bool> Function(
+    String text,
+    List<ChatAttachment> attachments,
+    VoidCallback onAccepted,
+  )
+  onSend;
   final int? contextUsed;
   final int? contextLimit;
   final VoidCallback? onContextTap;
@@ -64,18 +68,17 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
   }
 
   Set<ModelModality> _supportedFor(AppSettings settings) {
-    final modelId = settings.selectedModelId ?? '';
-    final modalities = mediaModalitiesFor(
-      modelId,
-      declared: settings.modelModalities,
-    );
     final providers = ref.read(customProvidersProvider).asData?.value;
     final provider = providers
         ?.where((entry) => entry.id == settings.selectedProviderId)
         .firstOrNull;
-    return provider?.usesResponsesApi == true || provider?.format == ApiFormat.anthropic
-        ? modalities.intersection(const {ModelModality.image})
-        : modalities;
+    if (provider == null) return const {};
+    return chatMediaModalities(
+      settings.selectedModelId ?? '',
+      format: provider.format,
+      usesResponsesApi: provider.usesResponsesApi,
+      declared: settings.modelModalities,
+    );
   }
 
   Set<ModelModality> _supportedNow() {
@@ -124,7 +127,10 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
   Future<void> _pickAttachment() async {
     final l10n = AppLocalizations.of(context);
     try {
-      final files = await FilePicker.pickFiles(type: FileType.any, dialogTitle: l10n.attach);
+      final files = await FilePicker.pickFiles(
+        type: FileType.any,
+        dialogTitle: l10n.attach,
+      );
       if (files.isEmpty || !mounted) return;
       final file = files.first;
       final size = await file.length();
@@ -133,21 +139,12 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
         _snack(l10n.attachmentTooBig);
         return;
       }
-      final extension = file.name.split('.').last.toLowerCase();
+      final extension = (file.extension ?? '').toLowerCase();
       final mime = _mimeForExtension(extension) ?? 'text/plain';
-      final media = switch (mime.split('/').first) {
-        'image' => ModelModality.image,
-        'video' => ModelModality.video,
-        'audio' => ModelModality.audio,
-        _ => null,
-      };
-      if (media != null && !_supportedNow().contains(media)) {
-        _snack(l10n.unsupportedForModel);
-        return;
-      }
       // Stop reading as soon as the byte limit is exceeded, including when length is unknown.
       final bytes = BytesBuilder(copy: false);
       await for (final chunk in file.readAsByteStream()) {
+        if (!mounted) return;
         if (bytes.length + chunk.length > _maxAttachmentBytes) {
           _snack(l10n.attachmentTooBig);
           return;
@@ -156,8 +153,17 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
       }
       if (!mounted) return;
       final attachment = ChatAttachment.fromBytes(
-        mimeType: mime, name: file.name, bytes: bytes.takeBytes(),
+        mimeType: mime,
+        name: file.name,
+        bytes: bytes.takeBytes(),
       );
+      if (!attachment.isText &&
+          !_supportedNow().any(
+            (modality) => modality.name == attachment.kind,
+          )) {
+        _snack(l10n.unsupportedForModel);
+        return;
+      }
       if (attachment.isText && attachment.textContent == null) {
         _snack(l10n.unsupportedFileType);
         return;
@@ -191,6 +197,8 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
         if (_controller.text == text) _controller.clear();
         setState(() => _pending.removeWhere(attachments.contains));
       });
+    } catch (error) {
+      if (mounted) _snack(AppLocalizations.of(context).errUnknown('$error'));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }

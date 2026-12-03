@@ -146,7 +146,7 @@ jobs:
               --target "${GITHUB_SHA}" \
               --title "AnyChat Alpha ${n}" \
               --notes "Automated alpha build \`${sha7}\` — ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
-              --latest
+              --prerelease --latest=false
             echo "published alpha-${n} with asset ${asset}"
             exit 0
           done
