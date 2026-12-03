@@ -1,4 +1,4 @@
-/// Separates an initial <think> block from text sent by compatible gateways.
+/// Separates an initial `<think>` block from text sent by compatible gateways.
 class TaggedReasoning {
   static const _start = '<think>';
   static const _end = '</think>';

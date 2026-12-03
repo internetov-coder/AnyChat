@@ -49,8 +49,8 @@ class GeminiAdapter extends ProviderAdapter {
     final thinkingConfig = {
       if (level != null)
         'thinkingLevel': level.toUpperCase()
-      else if (budget != null)
-        'thinkingBudget': budget,
+      else
+        'thinkingBudget': ?budget,
       if (includeThoughts) 'includeThoughts': true,
     };
     return ChatRequest(
