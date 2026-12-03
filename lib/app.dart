@@ -69,10 +69,20 @@ class AnyChatApp extends ConsumerWidget {
     );
     final panelShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(24),
-      side: BorderSide(color: scheme.outlineVariant),
+    );
+    final controlShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(18),
     );
     return base.copyWith(
       textTheme: base.textTheme.copyWith(
+        headlineMedium: base.textTheme.headlineMedium?.copyWith(
+          fontWeight: FontWeight.w800,
+          letterSpacing: -.7,
+        ),
+        titleMedium: base.textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+          letterSpacing: -.2,
+        ),
         titleLarge: base.textTheme.titleLarge?.copyWith(
           fontWeight: FontWeight.w700,
         ),
@@ -93,10 +103,36 @@ class AnyChatApp extends ConsumerWidget {
         selectedColor: scheme.secondaryContainer,
       ),
       drawerTheme: DrawerThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadiusDirectional.horizontal(
+            end: Radius.circular(28),
+          ),
+        ),
+        backgroundColor: scheme.surfaceContainerLow,
+        surfaceTintColor: Colors.transparent,
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        modalBackgroundColor: scheme.surfaceContainer,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+        ),
+        dragHandleColor: scheme.onSurfaceVariant,
+      ),
+      searchBarTheme: SearchBarThemeData(
+        backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainerHigh),
+        overlayColor: WidgetStatePropertyAll(
+          scheme.primary.withValues(alpha: .06),
+        ),
+        elevation: const WidgetStatePropertyAll(0),
+        constraints: const BoxConstraints(minHeight: 52),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 14),
+        ),
       ),
       appBarTheme: AppBarThemeData(
         backgroundColor: scheme.surface,
+        actionsPadding: const EdgeInsetsDirectional.only(end: 8),
         foregroundColor: scheme.onSurface,
         centerTitle: false,
         scrolledUnderElevation: 0,
@@ -113,8 +149,11 @@ class AnyChatApp extends ConsumerWidget {
         shape: panelShape,
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: scheme.surfaceContainerLow,
-        shape: panelShape,
+        backgroundColor: scheme.surfaceContainerHigh,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(28)),
+        ),
         insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       ),
       popupMenuTheme: PopupMenuThemeData(
@@ -132,9 +171,7 @@ class AnyChatApp extends ConsumerWidget {
       dividerTheme: DividerThemeData(color: scheme.outlineVariant),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
+          shape: controlShape,
           side: BorderSide(color: scheme.outlineVariant),
         ),
       ),
@@ -150,9 +187,7 @@ class AnyChatApp extends ConsumerWidget {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size(48, 44),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
+          shape: controlShape,
         ),
       ),
       inputDecorationTheme: InputDecorationThemeData(

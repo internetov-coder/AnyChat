@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/widgets/choice_sheet.dart';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/errors/debug_log.dart';
 import '../../../core/theme/accent_colors.dart';
+import '../../../core/widgets/choice_sheet.dart';
+import '../../../core/widgets/screen_notice.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../models/presentation/models_screen.dart';
 import '../../providers/domain/custom_provider.dart';
@@ -175,17 +175,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final loaded = ref
-        .watch(settingsControllerProvider)
-        .when(
-          data: (AppSettings value) => value,
-          loading: () => null,
-          error: (Object error, StackTrace stack) => null,
-        );
-    if (loaded != null && !_synced) {
-      _syncFromSettings(loaded);
+    final settingsAsync = ref.watch(settingsControllerProvider);
+    final settings = settingsAsync.asData?.value;
+    if (settings == null) {
+      final error = settingsAsync.error;
+      return Scaffold(
+        appBar: AppBar(title: Text(l10n.settingsTitle)),
+        body: error == null
+            ? const Center(child: CircularProgressIndicator())
+            : Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: ScreenNotice(
+                    icon: Icons.error_outline_rounded,
+                    message: l10n.errUnknown('$error'),
+                    isError: true,
+                    action: OutlinedButton(
+                      onPressed: () =>
+                          ref.invalidate(settingsControllerProvider),
+                      child: Text(l10n.retry),
+                    ),
+                  ),
+                ),
+              ),
+      );
     }
-    final settings = loaded ?? const AppSettings();
+    if (!_synced) _syncFromSettings(settings);
     final providers = ref
         .watch(customProvidersProvider)
         .when(
@@ -207,191 +222,212 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.only(bottom: 16),
           children: <Widget>[
-            _section(context, l10n.providerSection, <Widget>[
-              ListTile(
-                leading: const Icon(Icons.dns_outlined),
-                title: Text(l10n.providersTitle),
-                subtitle: Text(provider?.name ?? l10n.errNoProvider),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (BuildContext routeContext) =>
-                        const ProvidersScreen(),
-                  ),
-                ),
-              ),
-              const Divider(height: 1, indent: 12, endIndent: 12),
-              ListTile(
-                leading: const Icon(Icons.auto_awesome_outlined),
-                title: Text(l10n.modelsTitle),
-                subtitle: Text(
-                  settings.selectedModelId ?? l10n.errNoModel,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (BuildContext routeContext) =>
-                        const ModelsScreen(),
-                  ),
-                ),
-              ),
-            ]),
-            _section(context, l10n.generateSection, <Widget>[
-              TextField(
-                controller: _maxTokensController,
-                keyboardType: TextInputType.number,
-                onChanged: _onMaxTokensChanged,
-                decoration: InputDecoration(
-                  labelText: 'max_tokens',
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                ),
-              ),
-              TextField(
-                controller: _timeoutController,
-                keyboardType: TextInputType.number,
-                onChanged: _onTimeoutChanged,
-                decoration: InputDecoration(
-                  labelText: l10n.timeoutLabel,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                ),
-              ),
-              TextField(
-                controller: _systemPromptController,
-                minLines: 2,
-                maxLines: 6,
-                onChanged: (String value) => _controller.setSystemPrompt(value),
-                decoration: InputDecoration(
-                  labelText: l10n.systemPromptLabel,
-                  helperText: l10n.systemPromptHint,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-            ]),
-            _section(context, l10n.advancedSettings, <Widget>[
-              TextField(
-                controller: _contextLimitController,
-                keyboardType: TextInputType.number,
-                onChanged: _onContextLimitChanged,
-                decoration: InputDecoration(
-                  labelText: l10n.contextLimitLabel,
-                  helperText: l10n.contextLimitHint,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                ),
-              ),
-              TextField(
-                controller: _historyDepthController,
-                keyboardType: TextInputType.number,
-                onChanged: _onHistoryDepthChanged,
-                decoration: InputDecoration(
-                  labelText: l10n.historyDepthLabel,
-                  helperText: l10n.historyDepthHint,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                ),
-              ),
-            ]),
-            _section(context, l10n.appearanceSection, <Widget>[
-              _choice(
-                l10n.language,
-                settings.localeCode ?? 'auto',
-                {
-                  'auto': l10n.langAuto,
-                  'en': 'English',
-                  'ru': 'Русский',
-                  'uk': 'Українська',
-                },
-                (value) =>
-                    _controller.setLocale(value == 'auto' ? null : value),
-              ),
-              _choice(l10n.themeMode, settings.themeMode, {
-                'system': l10n.themeSystem,
-                'light': l10n.themeLight,
-                'dark': l10n.themeDark,
-              }, _controller.setThemeMode),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      l10n.accentColor,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: theme.colorScheme.primary,
-                      ),
+            _section(
+              context,
+              l10n.providerSection,
+              Icons.hub_outlined,
+              <Widget>[
+                ListTile(
+                  leading: const Icon(Icons.dns_outlined),
+                  title: Text(l10n.providersTitle),
+                  subtitle: Text(provider?.name ?? l10n.errNoProvider),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (BuildContext routeContext) =>
+                          const ProvidersScreen(),
                     ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 4,
-                      runSpacing: 8,
-                      children: <Widget>[
-                        ChoiceChip(
-                          showCheckmark: false,
-                          avatar: Icon(
-                            settings.accentColor == 'system'
-                                ? Icons.check_rounded
-                                : Icons.wallpaper_outlined,
-                            size: 16,
-                          ),
-                          label: Text(l10n.themeSystem),
-                          selected: settings.accentColor == 'system',
-                          onSelected: (bool selected) =>
-                              _controller.setAccentColor('system'),
+                  ),
+                ),
+                const Divider(height: 1, indent: 12, endIndent: 12),
+                ListTile(
+                  leading: const Icon(Icons.auto_awesome_outlined),
+                  title: Text(l10n.modelsTitle),
+                  subtitle: Text(
+                    settings.selectedModelId ?? l10n.errNoModel,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (BuildContext routeContext) =>
+                          const ModelsScreen(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            _section(
+              context,
+              l10n.generateSection,
+              Icons.auto_awesome_outlined,
+              <Widget>[
+                TextField(
+                  controller: _maxTokensController,
+                  keyboardType: TextInputType.number,
+                  onChanged: _onMaxTokensChanged,
+                  decoration: InputDecoration(
+                    labelText: 'max_tokens',
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                  ),
+                ),
+                TextField(
+                  controller: _timeoutController,
+                  keyboardType: TextInputType.number,
+                  onChanged: _onTimeoutChanged,
+                  decoration: InputDecoration(
+                    labelText: l10n.timeoutLabel,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                  ),
+                ),
+                TextField(
+                  controller: _systemPromptController,
+                  minLines: 2,
+                  maxLines: 6,
+                  onChanged: (String value) =>
+                      _controller.setSystemPrompt(value),
+                  decoration: InputDecoration(
+                    labelText: l10n.systemPromptLabel,
+                    helperText: l10n.systemPromptHint,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
+            _section(
+              context,
+              l10n.advancedSettings,
+              Icons.tune_rounded,
+              <Widget>[
+                TextField(
+                  controller: _contextLimitController,
+                  keyboardType: TextInputType.number,
+                  onChanged: _onContextLimitChanged,
+                  decoration: InputDecoration(
+                    labelText: l10n.contextLimitLabel,
+                    helperText: l10n.contextLimitHint,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                  ),
+                ),
+                TextField(
+                  controller: _historyDepthController,
+                  keyboardType: TextInputType.number,
+                  onChanged: _onHistoryDepthChanged,
+                  decoration: InputDecoration(
+                    labelText: l10n.historyDepthLabel,
+                    helperText: l10n.historyDepthHint,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            _section(
+              context,
+              l10n.appearanceSection,
+              Icons.palette_outlined,
+              <Widget>[
+                _choice(
+                  l10n.language,
+                  settings.localeCode ?? 'auto',
+                  {
+                    'auto': l10n.langAuto,
+                    'en': 'English',
+                    'ru': 'Русский',
+                    'uk': 'Українська',
+                  },
+                  (value) =>
+                      _controller.setLocale(value == 'auto' ? null : value),
+                ),
+                _choice(l10n.themeMode, settings.themeMode, {
+                  'system': l10n.themeSystem,
+                  'light': l10n.themeLight,
+                  'dark': l10n.themeDark,
+                }, _controller.setThemeMode),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        l10n.accentColor,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: theme.colorScheme.primary,
                         ),
-                        for (final MapEntry<String, Color> entry
-                            in kAccentColors.entries)
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 4,
+                        runSpacing: 8,
+                        children: <Widget>[
                           ChoiceChip(
                             showCheckmark: false,
-                            avatar: Container(
-                              width: 16,
-                              height: 16,
-                              decoration: BoxDecoration(
-                                color: entry.value,
-                                shape: BoxShape.circle,
-                              ),
-                              child: settings.accentColor == entry.key
-                                  ? Icon(
-                                      Icons.check_rounded,
-                                      size: 12,
-                                      color:
-                                          entry.value.computeLuminance() > .45
-                                          ? Colors.black
-                                          : Colors.white,
-                                    )
-                                  : null,
+                            avatar: Icon(
+                              settings.accentColor == 'system'
+                                  ? Icons.check_rounded
+                                  : Icons.wallpaper_outlined,
+                              size: 16,
                             ),
-                            label: Text(_accentLabel(l10n, entry.key)),
-                            selected: settings.accentColor == entry.key,
+                            label: Text(l10n.themeSystem),
+                            selected: settings.accentColor == 'system',
                             onSelected: (bool selected) =>
-                                _controller.setAccentColor(entry.key),
+                                _controller.setAccentColor('system'),
                           ),
-                      ],
-                    ),
-                  ],
+                          for (final MapEntry<String, Color> entry
+                              in kAccentColors.entries)
+                            ChoiceChip(
+                              showCheckmark: false,
+                              avatar: Container(
+                                width: 16,
+                                height: 16,
+                                decoration: BoxDecoration(
+                                  color: entry.value,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: settings.accentColor == entry.key
+                                    ? Icon(
+                                        Icons.check_rounded,
+                                        size: 12,
+                                        color:
+                                            entry.value.computeLuminance() > .45
+                                            ? Colors.black
+                                            : Colors.white,
+                                      )
+                                    : null,
+                              ),
+                              label: Text(_accentLabel(l10n, entry.key)),
+                              selected: settings.accentColor == entry.key,
+                              onSelected: (bool selected) =>
+                                  _controller.setAccentColor(entry.key),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ]),
+              ],
+            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               child: ListTile(
@@ -431,27 +467,48 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  Widget _section(BuildContext context, String title, List<Widget> children) {
+  Widget _section(
+    BuildContext context,
+    String title,
+    IconData icon,
+    List<Widget> children,
+  ) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Padding(
-            padding: const EdgeInsetsDirectional.only(start: 12),
-            child: Text(
-              title,
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: theme.colorScheme.primary,
-                fontWeight: FontWeight.w700,
-              ),
+            padding: const EdgeInsetsDirectional.only(start: 8, end: 8),
+            child: Row(
+              children: [
+                Container(
+                  alignment: Alignment.center,
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 18,
+                    color: theme.colorScheme.onSecondaryContainer,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(title, style: theme.textTheme.titleMedium),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Material(
             color: theme.colorScheme.surfaceContainerLow,
             borderRadius: BorderRadius.circular(24),
+            clipBehavior: Clip.antiAlias,
             child: Padding(
               padding: const EdgeInsets.all(8),
               child: Column(

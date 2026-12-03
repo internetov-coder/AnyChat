@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/errors/api_error.dart';
 import '../../../core/storage/token_estimator.dart';
 import '../../../core/theme/segmented_surface.dart';
+import '../../../core/widgets/screen_notice.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../providers/domain/model_info.dart';
 import '../../providers/domain/custom_provider.dart';
@@ -67,23 +68,18 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
         body: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  l10n.errUnknown('$loadError'),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: () {
-                    ref.invalidate(settingsControllerProvider);
-                    ref.invalidate(customProvidersProvider);
-                  },
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: Text(l10n.retry),
-                ),
-              ],
+            child: ScreenNotice(
+              icon: Icons.cloud_off_outlined,
+              message: l10n.errUnknown('$loadError'),
+              isError: true,
+              action: OutlinedButton.icon(
+                onPressed: () {
+                  ref.invalidate(settingsControllerProvider);
+                  ref.invalidate(customProvidersProvider);
+                },
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(l10n.retry),
+              ),
             ),
           ),
         ),
@@ -109,22 +105,18 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
         body: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(l10n.errNoProvider, textAlign: TextAlign.center),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (BuildContext routeContext) =>
-                          const ProvidersScreen(),
-                    ),
+            child: ScreenNotice(
+              icon: Icons.dns_outlined,
+              message: l10n.errNoProvider,
+              action: FilledButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ProvidersScreen(),
                   ),
-                  icon: const Icon(Icons.add),
-                  label: Text(l10n.addProvider),
                 ),
-              ],
+                icon: const Icon(Icons.add_rounded),
+                label: Text(l10n.addProvider),
+              ),
             ),
           ),
         ),
@@ -135,13 +127,18 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
     final hasKey = ref.watch(hasApiKeyProvider(providerId)).asData?.value;
     final modelsAsync = ref.watch(providerModelsProvider(providerId));
 
+    void reloadCatalog() {
+      ref.invalidate(hasApiKeyProvider(providerId));
+      ref.invalidate(providerModelsProvider(providerId));
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.modelsTitle),
         actions: <Widget>[
           IconButton.filledTonal(
             tooltip: l10n.retry,
-            onPressed: () => ref.invalidate(providerModelsProvider(providerId)),
+            onPressed: reloadCatalog,
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -176,38 +173,6 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
                       ),
                     ),
                   ),
-                  if (hasKey == false)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Text(
-                        l10n.keyMissing,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: (String value) =>
-                          setState(() => _query = value.trim().toLowerCase()),
-                      decoration: InputDecoration(
-                        hintText: l10n.searchModels,
-                        prefixIcon: const Icon(Icons.search),
-                        fillColor: colors.surfaceContainerHigh,
-                        suffixIcon: _query.isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: MaterialLocalizations.of(context)
-                                    .deleteButtonTooltip,
-                                onPressed: () {
-                                  _searchController.clear();
-                                  setState(() => _query = '');
-                                },
-                                icon: const Icon(Icons.close_rounded),
-                              ),
-                      ),
-                    ),
-                  ),
                   ExpansionTile(
                     tilePadding: const EdgeInsets.symmetric(horizontal: 8),
                     childrenPadding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
@@ -236,79 +201,106 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
                 ],
               ),
             ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 16),
-              sliver: modelsAsync.when(
-                loading: () => const SliverToBoxAdapter(
+            if (hasKey != false)
+              PinnedHeaderSliver(
+                child: ColoredBox(
+                  color: colors.surface,
                   child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                ),
-                error: (error, _) => SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      children: [
-                        Text(switch (error) {
-                          ApiError(type: ApiErrorType.authError) =>
-                            l10n.errAuth,
-                          ApiError(type: ApiErrorType.timeout) =>
-                            l10n.errTimeout,
-                          _ => l10n.modelListFailed,
-                        }, textAlign: TextAlign.center),
-                        const SizedBox(height: 8),
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            ref.invalidate(hasApiKeyProvider(providerId));
-                            ref.invalidate(providerModelsProvider(providerId));
-                          },
-                          icon: const Icon(Icons.refresh),
-                          label: Text(l10n.retry),
-                        ),
+                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+                    child: SearchBar(
+                      controller: _searchController,
+                      hintText: l10n.searchModels,
+                      leading: const Icon(Icons.search_rounded),
+                      trailing: [
+                        if (_searchController.text.isNotEmpty)
+                          IconButton(
+                            tooltip: MaterialLocalizations.of(context)
+                                .deleteButtonTooltip,
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _query = '');
+                            },
+                            icon: const Icon(Icons.close_rounded),
+                          ),
                       ],
+                      onChanged: (value) =>
+                          setState(() => _query = value.trim().toLowerCase()),
                     ),
                   ),
                 ),
-                data: (models) {
-                  if (hasKey == false) {
-                    return const SliverToBoxAdapter(child: SizedBox.shrink());
-                  }
-                  final filtered = models
-                      .where(
-                        (model) =>
-                            model.id.toLowerCase().contains(_query) ||
-                            model.name.toLowerCase().contains(_query),
-                      )
-                      .toList();
-                  if (filtered.isEmpty) {
-                    return SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Center(child: Text(l10n.modelsEmpty)),
-                      ),
-                    );
-                  }
-                  return SliverList.builder(
-                    itemCount: filtered.length,
-                    itemBuilder: (context, index) {
-                      final model = filtered[index];
-                      final selected = model.id == selectedModelId;
-                      return SegmentedSurface(
-                        key: ValueKey<String>('$providerId/${model.id}'),
-                        first: index == 0,
-                        last: index == filtered.length - 1,
-                        selected: selected,
-                        child: _ModelTile(
-                          model: model,
-                          providerId: providerId,
-                          selected: selected,
-                        ),
-                      );
-                    },
-                  );
-                },
               ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 16),
+              sliver: hasKey == false
+                  ? SliverToBoxAdapter(
+                      child: ScreenNotice(
+                        icon: Icons.key_outlined,
+                        message: l10n.keyMissing,
+                      ),
+                    )
+                  : modelsAsync.when(
+                      loading: () => const SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Center(child: CircularProgressIndicator()),
+                        ),
+                      ),
+                      error: (error, _) => SliverToBoxAdapter(
+                        child: ScreenNotice(
+                          icon: Icons.cloud_off_outlined,
+                          isError: true,
+                          message: switch (error) {
+                            ApiError(type: ApiErrorType.authError) =>
+                              l10n.errAuth,
+                            ApiError(type: ApiErrorType.timeout) =>
+                              l10n.errTimeout,
+                            _ => l10n.modelListFailed,
+                          },
+                          action: OutlinedButton.icon(
+                            onPressed: reloadCatalog,
+                            icon: const Icon(Icons.refresh_rounded),
+                            label: Text(l10n.retry),
+                          ),
+                        ),
+                      ),
+                      data: (models) {
+                        final filtered = models
+                            .where(
+                              (model) =>
+                                  model.id.toLowerCase().contains(_query) ||
+                                  model.name.toLowerCase().contains(_query),
+                            )
+                            .toList();
+                        if (filtered.isEmpty) {
+                          return SliverToBoxAdapter(
+                            child: ScreenNotice(
+                              icon: _query.isEmpty
+                                  ? Icons.auto_awesome_outlined
+                                  : Icons.search_off_rounded,
+                              message: l10n.modelsEmpty,
+                            ),
+                          );
+                        }
+                        return SliverList.builder(
+                          itemCount: filtered.length,
+                          itemBuilder: (context, index) {
+                            final model = filtered[index];
+                            final selected = model.id == selectedModelId;
+                            return SegmentedSurface(
+                              key: ValueKey<String>('$providerId/${model.id}'),
+                              first: index == 0,
+                              last: index == filtered.length - 1,
+                              selected: selected,
+                              child: _ModelTile(
+                                model: model,
+                                providerId: providerId,
+                                selected: selected,
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    ),
             ),
           ],
         ),
@@ -376,50 +368,49 @@ class _ModelTile extends ConsumerWidget {
           ? Icon(Icons.check_circle_rounded, color: scheme.primary, size: 22)
           : null,
       title: Text(model.name, maxLines: 3, overflow: TextOverflow.ellipsis),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          if (model.id != model.name)
-            Text(
-              model.id,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          if (meta.isNotEmpty || hasIcons)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  if (meta.isNotEmpty)
-                    Flexible(
-                      child: Text(
-                        meta,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
+      subtitle: model.id == model.name && meta.isEmpty && !hasIcons
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (model.id != model.name)
+                  Text(
+                    model.id,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                if (meta.isNotEmpty || hasIcons)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        if (meta.isNotEmpty)
+                          Text(
+                            meta,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                        if (hasReasoning)
+                          Tooltip(
+                            message: l10n.reasoningMode,
+                            child: const Icon(
+                              Icons.psychology_outlined,
+                              size: 16,
+                            ),
+                          ),
+                        for (final modality in ModelModality.values)
+                          if (model.modalities.contains(modality))
+                            Icon(_modalityIcon(modality), size: 16),
+                      ],
                     ),
-                  if (hasReasoning)
-                    const Padding(
-                      padding: EdgeInsets.only(left: 6),
-                      child: Icon(Icons.psychology_outlined, size: 14),
-                    ),
-                  for (final modality in ModelModality.values)
-                    if (model.modalities.contains(modality))
-                      Padding(
-                        padding: const EdgeInsets.only(left: 6),
-                        child: Icon(_modalityIcon(modality), size: 14),
-                      ),
-                ],
-              ),
+                  ),
+              ],
             ),
-        ],
-      ),
       onTap: () async {
         await ref
             .read(settingsControllerProvider.notifier)

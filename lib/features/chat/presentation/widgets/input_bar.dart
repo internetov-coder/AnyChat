@@ -125,6 +125,9 @@ class _InputBarState extends State<InputBar> {
         (_hasText || widget.attachments.isNotEmpty) && !widget.isBusy;
     final compact =
         widget.keyboardVisible || MediaQuery.sizeOf(context).height < 480;
+    final thinkingSelected = widget.reasoningEfforts.contains(
+      widget.reasoningEffort,
+    );
     final used = widget.contextUsed;
     final limit = widget.contextLimit;
 
@@ -133,16 +136,16 @@ class _InputBarState extends State<InputBar> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 840),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(8, 4, 8, compact ? 4 : 8),
+          padding: EdgeInsets.fromLTRB(10, 4, 10, compact ? 4 : 10),
           child: Material(
             animationDuration: const Duration(milliseconds: 120),
-            color: scheme.surfaceContainer,
+            color: scheme.surfaceContainerHigh,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(26),
               side: BorderSide(
                 color: widget.focusNode.hasFocus
                     ? scheme.primary
-                    : scheme.outlineVariant,
+                    : Colors.transparent,
               ),
             ),
             clipBehavior: Clip.antiAlias,
@@ -203,13 +206,17 @@ class _InputBarState extends State<InputBar> {
                       IconButton.filledTonal(
                         tooltip: l10n.reasoningMode,
                         onPressed: widget.isBusy ? null : _chooseReasoning,
-                        isSelected: widget.reasoningEfforts.contains(
-                          widget.reasoningEffort,
-                        ),
+                        isSelected: thinkingSelected,
                         style: IconButton.styleFrom(
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16),
                           ),
+                          backgroundColor: thinkingSelected
+                              ? scheme.tertiaryContainer
+                              : scheme.surfaceContainerHighest,
+                          foregroundColor: thinkingSelected
+                              ? scheme.onTertiaryContainer
+                              : scheme.onSurfaceVariant,
                         ),
                         icon: const Icon(Icons.psychology_outlined, size: 21),
                         selectedIcon: const Icon(

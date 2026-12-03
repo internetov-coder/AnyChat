@@ -147,14 +147,14 @@ class MessageBubble extends StatelessWidget {
                 ),
                 padding: isUser
                     ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
-                    : EdgeInsets.zero,
+                    : const EdgeInsetsDirectional.only(start: 2, end: 2),
                 decoration: isUser
                     ? BoxDecoration(
                         color: scheme.primaryContainer,
                         borderRadius: const BorderRadius.only(
-                          topLeft: Radius.circular(18),
-                          topRight: Radius.circular(18),
-                          bottomLeft: Radius.circular(18),
+                          topLeft: Radius.circular(22),
+                          topRight: Radius.circular(22),
+                          bottomLeft: Radius.circular(22),
                           bottomRight: Radius.circular(6),
                         ),
                       )
@@ -326,8 +326,8 @@ class _MessageBody extends StatelessWidget {
             backgroundColor: theme.colorScheme.surfaceContainerHighest,
           ),
           codeblockDecoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12),
+            color: theme.colorScheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(16),
           ),
           blockquoteDecoration: BoxDecoration(
             color: theme.colorScheme.surfaceContainerHigh,

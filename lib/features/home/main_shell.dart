@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app_providers.dart';
 import '../../core/errors/error_localizer.dart';
+import '../../core/widgets/screen_notice.dart';
 import '../../l10n/app_localizations.dart';
 import '../chat/presentation/chat_screen.dart';
 import '../chat/presentation/widgets/chat_header.dart';
@@ -22,8 +23,24 @@ class MainShell extends ConsumerWidget {
     return current.when<Widget>(
       loading: () =>
           const Scaffold(body: Center(child: CircularProgressIndicator())),
-      error: (Object error, StackTrace stack) =>
-          Scaffold(body: Center(child: Text(l10n.errUnknown('$error')))),
+      error: (error, _) => Scaffold(
+        appBar: const ChatHeader(),
+        drawer: const ChatDrawer(),
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: ScreenNotice(
+              icon: Icons.error_outline_rounded,
+              message: l10n.errUnknown('$error'),
+              isError: true,
+              action: OutlinedButton(
+                onPressed: () => ref.invalidate(currentChatProvider),
+                child: Text(l10n.retry),
+              ),
+            ),
+          ),
+        ),
+      ),
       data: (int? chatId) {
         if (chatId == null) {
           return const _EmptyHome();

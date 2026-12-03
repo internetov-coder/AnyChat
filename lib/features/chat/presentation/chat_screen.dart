@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/text_entry_dialog.dart';
 import '../../../core/errors/error_localizer.dart';
+import '../../../core/widgets/screen_notice.dart';
 import '../../../core/storage/token_estimator.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../home/chat_drawer.dart';
@@ -116,8 +117,25 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     return chatAsync.when<Widget>(
       loading: () =>
           const Scaffold(body: Center(child: CircularProgressIndicator())),
-      error: (Object error, StackTrace stack) =>
-          Scaffold(body: Center(child: Text(l10n.errUnknown('$error')))),
+      error: (error, _) => Scaffold(
+        appBar: const ChatHeader(),
+        drawer: const ChatDrawer(),
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: ScreenNotice(
+              icon: Icons.error_outline_rounded,
+              message: l10n.errUnknown('$error'),
+              isError: true,
+              action: OutlinedButton(
+                onPressed: () =>
+                    ref.invalidate(chatByIdProvider(widget.chatId)),
+                child: Text(l10n.retry),
+              ),
+            ),
+          ),
+        ),
+      ),
       data: (Chat? chat) {
         if (chat == null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -167,8 +185,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       child: messagesAsync.when(
                         loading: () =>
                             const Center(child: CircularProgressIndicator()),
-                        error: (Object error, StackTrace stack) =>
-                            Center(child: Text(l10n.errUnknown('$error'))),
+                        error: (error, _) => Center(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(16),
+                            child: ScreenNotice(
+                              icon: Icons.error_outline_rounded,
+                              message: l10n.errUnknown('$error'),
+                              isError: true,
+                              action: OutlinedButton(
+                                onPressed: () => ref.invalidate(
+                                  chatMessagesProvider(widget.chatId),
+                                ),
+                                child: Text(l10n.retry),
+                              ),
+                            ),
+                          ),
+                        ),
                         data: (List<Message> allMessages) => _buildChatBody(
                           l10n,
                           chat,

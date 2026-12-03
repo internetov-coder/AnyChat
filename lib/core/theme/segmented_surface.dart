@@ -18,7 +18,7 @@ class SegmentedSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Padding(
-      padding: EdgeInsets.only(bottom: last ? 0 : 3),
+      padding: EdgeInsets.only(bottom: last ? 0 : 4),
       child: Material(
         clipBehavior: Clip.antiAlias,
         color: selected
@@ -26,8 +26,8 @@ class SegmentedSurface extends StatelessWidget {
             : colors.surfaceContainerLow,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
-            top: Radius.circular(first ? 24 : 6),
-            bottom: Radius.circular(last ? 24 : 6),
+            top: Radius.circular(first ? 24 : 8),
+            bottom: Radius.circular(last ? 24 : 8),
           ),
         ),
         child: child,

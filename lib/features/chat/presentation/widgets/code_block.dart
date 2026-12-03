@@ -28,6 +28,11 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
     final scheme = theme.colorScheme;
     final code = _stripStrayFences(_textOf(element));
     if (code.trim().isEmpty) return null;
+    final codeElement = element.children?.whereType<md.Element>().firstOrNull;
+    final className = codeElement?.attributes['class'];
+    final language = className != null && className.startsWith('language-')
+        ? className.substring('language-'.length)
+        : '';
     final baseStyle = (preferredStyle ?? theme.textTheme.bodySmall)?.copyWith(
       color: scheme.onSurface,
       backgroundColor: Colors.transparent,
@@ -40,26 +45,47 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLow,
         border: Border.all(color: scheme.outlineVariant),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(18),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: IconButton(
-              tooltip: l10n.copy,
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: code));
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(SnackBar(content: Text(l10n.copied)));
-              },
-              icon: const Icon(Icons.content_copy_rounded, size: 16),
+          ColoredBox(
+            color: scheme.surfaceContainerHigh,
+            child: Row(
+              children: [
+                const SizedBox(width: 12),
+                Icon(
+                  Icons.code_rounded,
+                  size: 18,
+                  color: scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    language,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: l10n.copy,
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: code));
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(SnackBar(content: Text(l10n.copied)));
+                  },
+                  icon: const Icon(Icons.content_copy_rounded, size: 16),
+                ),
+              ],
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+            padding: const EdgeInsets.all(12),
             child: Text(code, style: baseStyle, softWrap: true),
           ),
         ],

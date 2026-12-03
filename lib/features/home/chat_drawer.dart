@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/widgets/text_entry_dialog.dart';
 import '../../app_providers.dart';
 import '../../core/theme/anychat_mark.dart';
 import '../../core/theme/segmented_surface.dart';
+import '../../core/widgets/screen_notice.dart';
+import '../../core/widgets/text_entry_dialog.dart';
 import '../../l10n/app_localizations.dart';
 import '../settings/presentation/settings_screen.dart';
 import '../chat/domain/models.dart';
@@ -36,7 +37,7 @@ class ChatDrawer extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 8, 0),
+              padding: const EdgeInsets.fromLTRB(14, 4, 8, 6),
               child: Row(
                 children: [
                   const AnyChatMark(size: 26),
@@ -44,12 +45,12 @@ class ChatDrawer extends ConsumerWidget {
                   Expanded(
                     child: Text(
                       l10n.recentChats,
-                      style: theme.textTheme.titleSmall,
+                      style: theme.textTheme.titleMedium,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  IconButton.filledTonal(
+                  IconButton.filled(
                     onPressed: () => _startNewChat(context, ref, l10n),
                     icon: const Icon(Icons.add_rounded, size: 20),
                     tooltip: l10n.newChat,
@@ -60,19 +61,28 @@ class ChatDrawer extends ConsumerWidget {
             Expanded(
               child: chatsAsync.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
-                error: (Object error, StackTrace stack) =>
-                    Center(child: Text(l10n.errUnknown('$error'))),
+                error: (error, _) => Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(8),
+                    child: ScreenNotice(
+                      icon: Icons.history_rounded,
+                      message: l10n.errUnknown('$error'),
+                      isError: true,
+                      action: OutlinedButton(
+                        onPressed: () => ref.invalidate(chatListProvider),
+                        child: Text(l10n.retry),
+                      ),
+                    ),
+                  ),
+                ),
                 data: (List<Chat> chats) {
                   if (chats.isEmpty) {
                     return Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(
-                          l10n.chatsEmpty,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(8),
+                        child: ScreenNotice(
+                          icon: Icons.forum_outlined,
+                          message: l10n.chatsEmpty,
                         ),
                       ),
                     );
@@ -96,7 +106,11 @@ class ChatDrawer extends ConsumerWidget {
                             end: 2,
                           ),
                           minTileHeight: 46,
-                          titleTextStyle: theme.textTheme.bodyMedium,
+                          titleTextStyle: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: chat.id == currentId
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
                           selected: chat.id == currentId,
                           title: Text(
                             chat.title,
@@ -154,10 +168,13 @@ class ChatDrawer extends ConsumerWidget {
                 },
               ),
             ),
-            const Divider(height: 1),
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
               child: ListTile(
+                tileColor: theme.colorScheme.surfaceContainerHigh,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
                 minTileHeight: 46,
                 leading: const Icon(Icons.settings_outlined, size: 19),
                 title: Text(l10n.settingsTitle),

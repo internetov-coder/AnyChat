@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/widgets/choice_sheet.dart';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app_providers.dart';
@@ -11,6 +9,8 @@ import '../../../core/errors/error_localizer.dart';
 import '../../../core/network/api_format.dart';
 import '../../../core/storage/secure_storage.dart';
 import '../../../core/theme/segmented_surface.dart';
+import '../../../core/widgets/choice_sheet.dart';
+import '../../../core/widgets/screen_notice.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../settings/state/settings_controller.dart';
 import '../data/provider_adapter.dart';
@@ -23,6 +23,7 @@ class ProvidersScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
     final selectedId = ref
         .watch(settingsControllerProvider)
         .when(
@@ -46,30 +47,34 @@ class ProvidersScreen extends ConsumerWidget {
       ),
       body: providersAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (Object error, StackTrace stack) =>
-            Center(child: Text(l10n.errUnknown('$error'))),
+        error: (error, _) => Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ScreenNotice(
+              icon: Icons.cloud_off_outlined,
+              message: l10n.errUnknown('$error'),
+              isError: true,
+              action: OutlinedButton.icon(
+                onPressed: () => ref.invalidate(customProvidersProvider),
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(l10n.retry),
+              ),
+            ),
+          ),
+        ),
         data: (List<CustomProvider> providers) {
           if (providers.isEmpty) {
             return Center(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(
-                      Icons.dns_outlined,
-                      size: 28,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(l10n.noProvidersYet, textAlign: TextAlign.center),
-                    const SizedBox(height: 12),
-                    FilledButton.icon(
-                      onPressed: () => _showEditor(ref, context),
-                      icon: const Icon(Icons.add),
-                      label: Text(l10n.addProvider),
-                    ),
-                  ],
+                child: ScreenNotice(
+                  icon: Icons.dns_outlined,
+                  message: l10n.noProvidersYet,
+                  action: FilledButton.icon(
+                    onPressed: () => _showEditor(ref, context),
+                    icon: const Icon(Icons.add_rounded),
+                    label: Text(l10n.addProvider),
+                  ),
                 ),
               ),
             );
@@ -81,32 +86,36 @@ class ProvidersScreen extends ConsumerWidget {
               itemCount: providers.length,
               itemBuilder: (BuildContext ctx, int index) {
                 final provider = providers[index];
+                final selected = provider.id == selectedId;
+                final format = provider.usesResponsesApi
+                    ? '${provider.format.name} / Responses'
+                    : provider.format.name;
                 return SegmentedSurface(
                   first: index == 0,
                   last: index == providers.length - 1,
-                  selected: provider.id == selectedId,
+                  selected: selected,
                   child: ListTile(
                     shape: const RoundedRectangleBorder(),
                     selectedTileColor: Colors.transparent,
-                    selectedColor: Theme.of(context)
-                        .colorScheme
-                        .onSecondaryContainer,
+                    selectedColor: colors.onSecondaryContainer,
                     leading: Icon(
-                      selectedId == provider.id
-                          ? Icons.check_circle_outline_rounded
-                          : Icons.dns_outlined,
+                      selected ? Icons.check_rounded : Icons.dns_outlined,
+                      color: selected
+                          ? colors.onSecondaryContainer
+                          : colors.primary,
                     ),
                     title: Text(provider.name),
                     subtitle: Text(
-                      '${provider.format.name} · ${provider.baseUrl}',
-                      maxLines: 2,
+                      '$format\n${provider.baseUrl}',
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    selected: selectedId == provider.id,
+                    selected: selected,
                     onTap: () => ref
                         .read(settingsControllerProvider.notifier)
                         .selectProvider(provider.id),
                     trailing: PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_horiz_rounded),
                       onSelected: (String value) {
                         switch (value) {
                           case 'edit':
@@ -428,8 +437,25 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
                 validator: _validateUrl,
               ),
               const SizedBox(height: 12),
+              TextFormField(
+                controller: _keyController,
+                obscureText: true,
+                enableSuggestions: false,
+                autocorrect: false,
+                decoration: InputDecoration(
+                  labelText: l10n.apiKeyLabel,
+                  prefixIcon: const Icon(Icons.key_outlined),
+                  hintText: 'sk-...',
+                  isDense: true,
+                  helperText: (isEdit && _hasKey && mask != null)
+                      ? l10n.keySavedMasked(mask)
+                      : null,
+                ),
+              ),
+              const SizedBox(height: 12),
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                leading: const Icon(Icons.api_rounded),
                 title: Text(l10n.formatLabel),
                 subtitle: Text(_format.name),
                 trailing: const Icon(Icons.keyboard_arrow_down_rounded),
@@ -450,20 +476,22 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
               const SizedBox(height: 12),
               if (_format == ApiFormat.openai)
                 SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                   title: Text(l10n.useApiKeyHeader),
                   value: _usesApiKeyHeader,
                   onChanged: (value) =>
                       setState(() => _usesApiKeyHeader = value),
                 ),
               if (_format == ApiFormat.openai)
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
+                SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                   title: Text(l10n.useResponsesApi),
                   subtitle: const Text('/v1/responses'),
                   value: _usesResponsesApi,
                   onChanged: (value) =>
-                      setState(() => _usesResponsesApi = value ?? false),
+                      setState(() => _usesResponsesApi = value),
                 ),
+              const SizedBox(height: 8),
               TextFormField(
                 controller: _userAgentController,
                 autocorrect: false,
@@ -477,21 +505,6 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
                     )
                     ? l10n.userAgentInvalid
                     : null,
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _keyController,
-                obscureText: true,
-                enableSuggestions: false,
-                autocorrect: false,
-                decoration: InputDecoration(
-                  labelText: l10n.apiKeyLabel,
-                  hintText: 'sk-...',
-                  isDense: true,
-                  helperText: (isEdit && _hasKey && mask != null)
-                      ? l10n.keySavedMasked(mask)
-                      : null,
-                ),
               ),
             ],
           ),
