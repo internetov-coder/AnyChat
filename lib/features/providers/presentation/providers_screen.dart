@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../../core/widgets/choice_sheet.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app_providers.dart';
@@ -425,37 +428,24 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
                 validator: _validateUrl,
               ),
               const SizedBox(height: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    l10n.formatLabel,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  DropdownButton<ApiFormat>(
-                    value: _format,
-                    isExpanded: true,
-                    underline: const SizedBox.shrink(),
-                    items: const <DropdownMenuItem<ApiFormat>>[
-                      DropdownMenuItem<ApiFormat>(
-                        value: ApiFormat.openai,
-                        child: Text('openai'),
-                      ),
-                      DropdownMenuItem<ApiFormat>(
-                        value: ApiFormat.anthropic,
-                        child: Text('anthropic'),
-                      ),
-                      DropdownMenuItem<ApiFormat>(
-                        value: ApiFormat.gemini,
-                        child: Text('gemini'),
-                      ),
-                    ],
-                    onChanged: (ApiFormat? value) {
-                      if (value == null) return;
-                      setState(() => _format = value);
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                title: Text(l10n.formatLabel),
+                subtitle: Text(_format.name),
+                trailing: const Icon(Icons.keyboard_arrow_down_rounded),
+                onTap: () async {
+                  final format = await showChoiceSheet<ApiFormat>(
+                    context,
+                    title: l10n.formatLabel,
+                    selected: _format,
+                    options: {
+                      for (final value in ApiFormat.values) value: value.name,
                     },
-                  ),
-                ],
+                  );
+                  if (mounted && format != null) {
+                    setState(() => _format = format);
+                  }
+                },
               ),
               const SizedBox(height: 12),
               if (_format == ApiFormat.openai)

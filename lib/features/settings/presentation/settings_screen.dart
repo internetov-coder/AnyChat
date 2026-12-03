@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../../core/widgets/choice_sheet.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -410,22 +413,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     Map<String, String> options,
     ValueChanged<String> onSelected,
   ) {
-    return PopupMenuButton<String>(
-      tooltip: label,
-      onSelected: onSelected,
-      itemBuilder: (context) => [
-        for (final entry in options.entries)
-          CheckedPopupMenuItem<String>(
-            value: entry.key,
-            checked: entry.key == value,
-            child: Text(entry.value),
-          ),
-      ],
-      child: ListTile(
-        title: Text(label),
-        subtitle: Text(options[value] ?? value),
-        trailing: const Icon(Icons.unfold_more_rounded, size: 18),
-      ),
+    return ListTile(
+      title: Text(label),
+      subtitle: Text(options[value] ?? value),
+      trailing: const Icon(Icons.keyboard_arrow_down_rounded),
+      onTap: () async {
+        final selected = await showChoiceSheet<String>(
+          context,
+          title: label,
+          selected: value,
+          options: options,
+        );
+        if (mounted && selected != null && selected != value) {
+          onSelected(selected);
+        }
+      },
     );
   }
 

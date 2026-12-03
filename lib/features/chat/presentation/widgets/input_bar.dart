@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/choice_sheet.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../domain/models.dart';
 import 'attachment_view.dart';
@@ -89,6 +90,31 @@ class _InputBarState extends State<InputBar> {
     }
   }
 
+  Future<void> _chooseReasoning() async {
+    final l10n = AppLocalizations.of(context);
+    final selected = await showChoiceSheet<String>(
+      context,
+      title: l10n.reasoningMode,
+      selected: widget.reasoningEfforts.contains(widget.reasoningEffort)
+          ? widget.reasoningEffort
+          : '',
+      options: {
+        '': l10n.reasoningOff,
+        for (final effort in widget.reasoningEfforts)
+          effort: switch (effort) {
+            'low' => l10n.reasoningLow,
+            'medium' => l10n.reasoningMedium,
+            'high' => l10n.reasoningHigh,
+            _ => effort,
+          },
+      },
+    );
+    if (!mounted || widget.isBusy || selected == null) return;
+    if (selected.isEmpty || widget.reasoningEfforts.contains(selected)) {
+      widget.onReasoningSelected?.call(selected);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -174,42 +200,22 @@ class _InputBarState extends State<InputBar> {
                       ),
                     ),
                     if (widget.reasoningEfforts.isNotEmpty)
-                      PopupMenuButton<String>(
+                      IconButton.filledTonal(
                         tooltip: l10n.reasoningMode,
-                        enabled: !widget.isBusy,
-                        initialValue:
-                            widget.reasoningEfforts.contains(
-                              widget.reasoningEffort,
-                            )
-                            ? widget.reasoningEffort
-                            : '',
-                        onSelected: widget.onReasoningSelected,
-                        icon: Icon(
+                        onPressed: widget.isBusy ? null : _chooseReasoning,
+                        isSelected: widget.reasoningEfforts.contains(
+                          widget.reasoningEffort,
+                        ),
+                        style: IconButton.styleFrom(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
+                        icon: const Icon(Icons.psychology_outlined, size: 21),
+                        selectedIcon: const Icon(
                           Icons.psychology_rounded,
                           size: 21,
-                          color:
-                              widget.reasoningEfforts.contains(
-                                widget.reasoningEffort,
-                              )
-                              ? scheme.primary
-                              : scheme.onSurfaceVariant,
                         ),
-                        itemBuilder: (_) => [
-                          PopupMenuItem(
-                            value: '',
-                            child: Text(l10n.reasoningOff),
-                          ),
-                          for (final effort in widget.reasoningEfforts)
-                            PopupMenuItem(
-                              value: effort,
-                              child: Text(switch (effort) {
-                                'low' => l10n.reasoningLow,
-                                'medium' => l10n.reasoningMedium,
-                                'high' => l10n.reasoningHigh,
-                                _ => effort,
-                              }),
-                            ),
-                        ],
                       ),
                     if (used != null &&
                         limit != null &&

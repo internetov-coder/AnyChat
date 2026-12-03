@@ -1,3 +1,4 @@
+import 'package:anychat/core/widgets/choice_sheet.dart';
 import 'package:anychat/core/widgets/text_entry_dialog.dart';
 import 'package:anychat/features/chat/domain/models.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_header.dart';
@@ -8,6 +9,54 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'choice sheet shows selection and returns a new value at large text size',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 480);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      String? selection;
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  selection = await showChoiceSheet<String>(
+                    context,
+                    title: 'Thinking',
+                    selected: 'default',
+                    options: const {
+                      'default': 'Provider default',
+                      'high': 'High',
+                    },
+                  );
+                },
+                child: const Text('Choose'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Choose'));
+      await tester.pumpAndSettle();
+      final current = find.widgetWithText(ListTile, 'Provider default');
+      expect(tester.widget<ListTile>(current).selected, isTrue);
+      final high = find.text('High');
+      await tester.ensureVisible(high);
+      await tester.tap(high);
+      await tester.pumpAndSettle();
+      expect(selection, 'high');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('text entry remains valid during dialog exit', (tester) async {
     String? result;
     await tester.pumpWidget(
