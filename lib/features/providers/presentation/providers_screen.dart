@@ -88,8 +88,8 @@ class ProvidersScreen extends ConsumerWidget {
                 final provider = providers[index];
                 final selected = provider.id == selectedId;
                 final format = provider.usesResponsesApi
-                    ? '${provider.format.name} / Responses'
-                    : provider.format.name;
+                    ? '${provider.format.displayName} · Responses API'
+                    : provider.format.displayName;
                 return SegmentedSurface(
                   first: index == 0,
                   last: index == providers.length - 1,
@@ -457,7 +457,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
                 contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                 leading: const Icon(Icons.api_rounded),
                 title: Text(l10n.formatLabel),
-                subtitle: Text(_format.name),
+                subtitle: Text(_format.displayName),
                 trailing: const Icon(Icons.keyboard_arrow_down_rounded),
                 onTap: () async {
                   final format = await showChoiceSheet<ApiFormat>(
@@ -465,7 +465,8 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
                     title: l10n.formatLabel,
                     selected: _format,
                     options: {
-                      for (final value in ApiFormat.values) value: value.name,
+                      for (final value in ApiFormat.values)
+                        value: value.displayName,
                     },
                   );
                   if (mounted && format != null) {
@@ -515,10 +516,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
           onPressed: () => Navigator.of(context).pop(),
           child: Text(l10n.cancel),
         ),
-        FilledButton(
-          onPressed: _save,
-          child: Text(isEdit ? l10n.save : l10n.saveKey),
-        ),
+        FilledButton(onPressed: _save, child: Text(l10n.save)),
       ],
     );
   }

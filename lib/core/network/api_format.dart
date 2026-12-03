@@ -7,5 +7,11 @@ enum ApiFormat {
   anthropic,
 
   /// Google Gemini `POST {base}/models/{model}:streamGenerateContent?alt=sse`.
-  gemini,
+  gemini;
+
+  String get displayName => switch (this) {
+    openai => 'OpenAI',
+    anthropic => 'Anthropic',
+    gemini => 'Gemini',
+  };
 }

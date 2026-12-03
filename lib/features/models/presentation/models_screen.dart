@@ -162,7 +162,7 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
                       leading: const Icon(Icons.dns_rounded),
                       title: Text(provider.name),
                       subtitle: Text(
-                        '${l10n.formatLabel}: ${provider.format.name}',
+                        '${l10n.formatLabel}: ${provider.format.displayName}',
                       ),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => Navigator.of(context).push(
