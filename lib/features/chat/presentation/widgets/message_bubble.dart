@@ -9,6 +9,8 @@ import '../../domain/models.dart';
 import '../../../../core/theme/anychat_mark.dart';
 import '../../../../l10n/app_localizations.dart';
 import 'attachment_view.dart';
+import 'chat_error.dart';
+import 'chat_timeline.dart';
 import 'code_block.dart';
 
 /// Compact `‹ 2/2 ›` switcher between regenerations of the same message.
@@ -23,6 +25,7 @@ class MessageBubble extends StatelessWidget {
   const MessageBubble({
     super.key,
     required this.message,
+    this.requestError,
     required this.streamingText,
     required this.isStreaming,
     required this.isLast,
@@ -34,6 +37,7 @@ class MessageBubble extends StatelessWidget {
   });
 
   final Message message;
+  final ApiError? requestError;
   final String streamingText;
   final bool isStreaming;
   final bool isLast;
@@ -49,13 +53,17 @@ class MessageBubble extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final isUser = message.role == 'user';
-    final text = isStreaming ? streamingText : message.content;
     final storedError = message.errorType;
-    final error = storedError == null
-        ? null
-        : ApiError.fromStored(storedError, details: message.errorDetails);
-
-    final showCopy = !isStreaming && message.content.trim().isNotEmpty;
+    final error =
+        requestError ??
+        (storedError == null
+            ? null
+            : ApiError.fromStored(storedError, details: message.errorDetails));
+    final generating = isStreaming && error == null;
+    final text = generating || requestError != null
+        ? streamingText
+        : message.content;
+    final showCopy = !generating && text.trim().isNotEmpty;
     final showBranch = onBranch != null && (isLast || branchPager != null);
     final hasActions =
         showCopy ||
@@ -82,40 +90,28 @@ class MessageBubble extends StatelessWidget {
             ],
           ),
         ),
-      if (isStreaming)
-        text.isEmpty
-            ? Text(l10n.generating, style: generatingStyle)
-            : _MessageBody(content: text, isUser: isUser, streaming: true)
-      else if (message.content.isNotEmpty)
-        _MessageBody(content: message.content, isUser: isUser)
+      if (generating && text.isEmpty)
+        Text(l10n.generating, style: generatingStyle)
+      else if (text.isNotEmpty)
+        _MessageBody(content: text, isUser: isUser, streaming: generating)
       else if (error == null && !isUser)
         Text(l10n.emptyReply, style: generatingStyle),
-      if (error != null) ...<Widget>[
-        const SizedBox(height: 6),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.only(top: 1),
-              child: Icon(Icons.error_outline, size: 15, color: scheme.error),
-            ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                localizeApiError(l10n, error),
-                style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
-              ),
-            ),
-          ],
-        ),
-        if (showRegenerate)
-          TextButton.icon(
-            onPressed: onRegenerate,
-            icon: const Icon(Icons.refresh, size: 16),
-            label: Text(l10n.retry),
+      if (!isUser)
+        AnimatedSize(
+          duration: chatMotionDuration(context),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topLeft,
+          child: AnimatedSwitcher(
+            duration: chatMotionDuration(context),
+            child: error == null
+                ? const SizedBox.shrink()
+                : ChatErrorCard(
+                    message: localizeApiError(l10n, error),
+                    showRetry: showRegenerate,
+                    onRetry: onRegenerate,
+                  ),
           ),
-      ],
+        ),
     ];
 
     return Padding(
@@ -175,8 +171,7 @@ class MessageBubble extends StatelessWidget {
                         _BranchPager(pager: branchPager!),
                       if (showCopy)
                         _MessageAction(
-                          onPressed: () =>
-                              _copyContent(context, message.content),
+                          onPressed: () => _copyContent(context, text),
                           tooltip: l10n.copy,
                           icon: Icons.content_copy_rounded,
                         ),

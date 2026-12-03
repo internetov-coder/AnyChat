@@ -25,6 +25,7 @@ class ChatSessionState {
     this.busy = false,
     this.cancellable = false,
     this.lastError,
+    this.failedMessageId,
     this.lastIssue,
   });
 
@@ -35,6 +36,7 @@ class ChatSessionState {
   final bool busy;
   final bool cancellable;
   final ApiError? lastError;
+  final int? failedMessageId;
   final ChatIssue? lastIssue;
 
   bool get hasFailure => lastError != null || lastIssue != null;
@@ -555,14 +557,18 @@ class ChatSession extends _$ChatSession {
     String content,
     ApiError error,
   ) async {
-    await repo.setContent(messageId, content);
     await repo.setError(
       messageId,
+      content: content,
       errorType: error.type.name,
       errorDetails: error.details,
     );
     ref.read(debugLogProvider.notifier).add(error);
-    state = ChatSessionState(lastError: error);
+    state = ChatSessionState(
+      lastError: error,
+      failedMessageId: messageId,
+      streamText: content,
+    );
   }
 
   void _setUnknownFailure(Object cause) {

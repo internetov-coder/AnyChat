@@ -4,6 +4,7 @@ import '../../../../core/widgets/choice_sheet.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../domain/models.dart';
 import 'attachment_view.dart';
+import 'chat_timeline.dart';
 import 'context_circle.dart';
 
 class InputBar extends StatefulWidget {
@@ -130,6 +131,18 @@ class _InputBarState extends State<InputBar> {
     );
     final used = widget.contextUsed;
     final limit = widget.contextLimit;
+    final motion = chatMotionDuration(context);
+    final Widget sendIcon = widget.isBusy && !widget.canStop
+        ? const SizedBox.square(
+            key: ValueKey('send-pending'),
+            dimension: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Icon(
+            widget.canStop ? Icons.stop_rounded : Icons.arrow_upward_rounded,
+            key: ValueKey(widget.canStop),
+            size: 20,
+          );
 
     return Center(
       heightFactor: 1,
@@ -137,139 +150,142 @@ class _InputBarState extends State<InputBar> {
         constraints: const BoxConstraints(maxWidth: 840),
         child: Padding(
           padding: EdgeInsets.fromLTRB(10, 4, 10, compact ? 4 : 10),
-          child: Material(
-            animationDuration: const Duration(milliseconds: 120),
-            color: scheme.surfaceContainerHigh,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(26),
-              side: BorderSide(
-                color: widget.focusNode.hasFocus
-                    ? scheme.primary
-                    : Colors.transparent,
+          child: AnimatedSize(
+            duration: motion,
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.bottomCenter,
+            child: Material(
+              animationDuration: motion,
+              color: scheme.surfaceContainerHigh,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(26),
+                side: BorderSide(
+                  color: widget.focusNode.hasFocus
+                      ? scheme.primary
+                      : Colors.transparent,
+                ),
               ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if (widget.attachments.isNotEmpty)
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-                    child: Row(
-                      children: <Widget>[
-                        for (var i = 0; i < widget.attachments.length; i++)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: AttachmentChip(
-                              attachment: widget.attachments[i],
-                              onRemove: remove == null ? null : () => remove(i),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (widget.attachments.isNotEmpty)
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                      child: Row(
+                        children: <Widget>[
+                          for (var i = 0; i < widget.attachments.length; i++)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: AttachmentChip(
+                                attachment: widget.attachments[i],
+                                onRemove: remove == null
+                                    ? null
+                                    : () => remove(i),
+                              ),
                             ),
-                          ),
-                      ],
-                    ),
-                  ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    if (widget.onAttach != null)
-                      IconButton(
-                        icon: const Icon(Icons.attach_file_rounded, size: 20),
-                        tooltip: l10n.attach,
-                        onPressed: canAttach ? widget.onAttach : null,
-                      )
-                    else
-                      const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: widget.controller,
-                        focusNode: widget.focusNode,
-                        minLines: 1,
-                        maxLines: compact ? 2 : 4,
-                        textInputAction: TextInputAction.newline,
-                        decoration: InputDecoration(
-                          hintText: l10n.messageInputHint,
-                          hintMaxLines: 1,
-                          filled: false,
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: compact ? 12 : 14,
-                          ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                        ),
+                        ],
                       ),
                     ),
-                    if (widget.reasoningEfforts.isNotEmpty)
-                      IconButton.filledTonal(
-                        tooltip: l10n.reasoningMode,
-                        onPressed: widget.isBusy ? null : _chooseReasoning,
-                        isSelected: thinkingSelected,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (widget.onAttach != null)
+                        IconButton(
+                          icon: const Icon(Icons.attach_file_rounded, size: 20),
+                          tooltip: l10n.attach,
+                          onPressed: canAttach ? widget.onAttach : null,
+                        )
+                      else
+                        const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: widget.controller,
+                          focusNode: widget.focusNode,
+                          minLines: 1,
+                          maxLines: compact ? 2 : 4,
+                          textInputAction: TextInputAction.newline,
+                          decoration: InputDecoration(
+                            hintText: l10n.messageInputHint,
+                            hintMaxLines: 1,
+                            filled: false,
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: compact ? 12 : 14,
+                            ),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                          ),
+                        ),
+                      ),
+                      if (widget.reasoningEfforts.isNotEmpty)
+                        IconButton.filledTonal(
+                          tooltip: l10n.reasoningMode,
+                          onPressed: widget.isBusy ? null : _chooseReasoning,
+                          isSelected: thinkingSelected,
+                          style: IconButton.styleFrom(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            backgroundColor: thinkingSelected
+                                ? scheme.tertiaryContainer
+                                : scheme.surfaceContainerHighest,
+                            foregroundColor: thinkingSelected
+                                ? scheme.onTertiaryContainer
+                                : scheme.onSurfaceVariant,
+                          ),
+                          icon: const Icon(Icons.psychology_outlined, size: 21),
+                          selectedIcon: const Icon(
+                            Icons.psychology_rounded,
+                            size: 21,
+                          ),
+                        ),
+                      if (used != null &&
+                          limit != null &&
+                          widget.onContextTap != null)
+                        ContextCircle(
+                          used: used,
+                          limit: limit,
+                          onTap: widget.onContextTap,
+                          size: 30,
+                        ),
+                      IconButton.filled(
+                        onPressed: widget.canStop
+                            ? widget.onStop
+                            : sendReady
+                            ? widget.onSend
+                            : null,
+                        tooltip: widget.canStop
+                            ? l10n.stop
+                            : widget.isBusy
+                            ? l10n.loading
+                            : l10n.send,
+                        icon: SizedBox.square(
+                          dimension: 20,
+                          child: AnimatedSwitcher(
+                            duration: motion,
+                            child: sendIcon,
+                          ),
+                        ),
                         style: IconButton.styleFrom(
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16),
                           ),
-                          backgroundColor: thinkingSelected
-                              ? scheme.tertiaryContainer
-                              : scheme.surfaceContainerHighest,
-                          foregroundColor: thinkingSelected
-                              ? scheme.onTertiaryContainer
-                              : scheme.onSurfaceVariant,
-                        ),
-                        icon: const Icon(Icons.psychology_outlined, size: 21),
-                        selectedIcon: const Icon(
-                          Icons.psychology_rounded,
-                          size: 21,
+                          backgroundColor: widget.canStop
+                              ? scheme.error
+                              : scheme.primary,
+                          foregroundColor: widget.canStop
+                              ? scheme.onError
+                              : scheme.onPrimary,
                         ),
                       ),
-                    if (used != null &&
-                        limit != null &&
-                        widget.onContextTap != null)
-                      ContextCircle(
-                        used: used,
-                        limit: limit,
-                        onTap: widget.onContextTap,
-                        size: 30,
-                      ),
-                    IconButton.filled(
-                      onPressed: widget.canStop
-                          ? widget.onStop
-                          : sendReady
-                          ? widget.onSend
-                          : null,
-                      tooltip: widget.canStop
-                          ? l10n.stop
-                          : widget.isBusy
-                          ? l10n.loading
-                          : l10n.send,
-                      icon: widget.isBusy && !widget.canStop
-                          ? const SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Icon(
-                              widget.canStop
-                                  ? Icons.stop_rounded
-                                  : Icons.arrow_upward_rounded,
-                              size: 20,
-                            ),
-                      style: IconButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        backgroundColor: widget.canStop
-                            ? scheme.error
-                            : scheme.primary,
-                        foregroundColor: widget.canStop
-                            ? scheme.onError
-                            : scheme.onPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),

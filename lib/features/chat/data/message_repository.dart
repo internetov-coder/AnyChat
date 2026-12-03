@@ -31,7 +31,9 @@ class MessageRepository {
     int? parentId,
     String? attachments,
   }) {
-    return _db.into(_db.messages).insert(
+    return _db
+        .into(_db.messages)
+        .insert(
           MessagesCompanion.insert(
             chatId: chatId,
             branchId: branchId,
@@ -51,12 +53,15 @@ class MessageRepository {
 
   Future<void> setError(
     int messageId, {
+    String? content,
     required String? errorType,
     required String? errorDetails,
   }) {
-    return (_db.update(_db.messages)..where((t) => t.id.equals(messageId)))
-        .write(
+    return (_db.update(
+      _db.messages,
+    )..where((t) => t.id.equals(messageId))).write(
       MessagesCompanion(
+        content: content == null ? const Value.absent() : Value(content),
         errorType: Value(errorType),
         errorDetails: Value(errorDetails),
       ),
@@ -64,7 +69,8 @@ class MessageRepository {
   }
 
   Future<void> deleteMessage(int messageId) {
-    return (_db.delete(_db.messages)..where((t) => t.id.equals(messageId)))
-        .go();
+    return (_db.delete(
+      _db.messages,
+    )..where((t) => t.id.equals(messageId))).go();
   }
 }
