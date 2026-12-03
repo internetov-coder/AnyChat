@@ -98,7 +98,7 @@ void main() {
       await tester.pumpAndSettle();
       final current = find.widgetWithText(ListTile, 'Provider default');
       expect(tester.widget<ListTile>(current).selected, isTrue);
-      final high = find.text('High');
+      final high = find.widgetWithText(ListTile, 'High').hitTestable();
       await tester.scrollUntilVisible(
         high,
         64,
@@ -107,6 +107,8 @@ void main() {
           matching: find.byType(Scrollable),
         ),
       );
+      await tester.pumpAndSettle();
+      expect(high, findsOneWidget);
       await tester.tap(high);
       await tester.pumpAndSettle();
       expect(selection, 'high');
