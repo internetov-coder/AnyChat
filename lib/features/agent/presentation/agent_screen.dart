@@ -12,6 +12,8 @@ import '../data/agent_platform.dart';
 import '../domain/agent_models.dart';
 import '../domain/agent_protocol.dart';
 import '../state/agent_state.dart';
+import '../mcp/mcp_screen.dart';
+import '../skills/agent_skills_screen.dart';
 import 'agent_approval.dart';
 
 class AgentScreen extends ConsumerStatefulWidget {
@@ -46,8 +48,6 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
       if (!mounted) return;
       _failed = true;
       _status = switch (error.code) {
-        'termux_missing' => _l10n.agentTermuxMissing,
-        'termux_permission' => _l10n.agentTermuxPermission,
         'probe_required' => _l10n.agentProbeRequired,
         _ => _l10n.agentOperationFailed,
       };
@@ -188,9 +188,28 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
     );
   });
 
-  Future<void> _configureSearch() async {
+  Future<void> _chooseSearch(SearchProvider current) async {
+    final next = await showChoiceSheet(
+      context,
+      title: _l10n.agentSearchProvider,
+      selected: current,
+      options: {
+        for (final provider in SearchProvider.values) provider: provider.label,
+      },
+    );
+    if (!mounted || next == null || next == current) return;
+    await _working(_l10n.loading, () async {
+      await saveSearchProvider(next);
+      if (mounted) {
+        ref.invalidate(agentSearchProvider);
+        _status = null;
+      }
+    });
+  }
+
+  Future<void> _configureSearch(SearchProvider provider) async {
     final key = await _textPrompt(
-      _l10n.agentSearchKey,
+      provider.label,
       _l10n.apiKeyLabel,
       secret: true,
     );
@@ -198,9 +217,9 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
     final keys = ref.read(keyStoreProvider);
     await _working(_l10n.loading, () async {
       if (key.isEmpty) {
-        await keys.deleteKey(agentSearchKey);
+        await keys.deleteKey(searchKeyFor(provider));
       } else {
-        await keys.writeKey(agentSearchKey, key);
+        await keys.writeKey(searchKeyFor(provider), key);
       }
       if (mounted) {
         ref.invalidate(agentSearchConfiguredProvider);
@@ -214,6 +233,7 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
     final l10n = _l10n;
     final distro = ref.watch(agentDistroProvider).value;
     final workspace = ref.watch(agentWorkspaceProvider);
+    final searchProvider = ref.watch(agentSearchProvider).value;
     final search = ref.watch(agentSearchConfiguredProvider).value ?? false;
     final theme = Theme.of(context);
 
@@ -245,15 +265,51 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
             ),
             SegmentedSurface(
               first: false,
-              last: true,
+              last: false,
               child: ListTile(
                 leading: const Icon(Icons.travel_explore_rounded),
-                title: Text(l10n.agentSearchKey),
+                title: Text(l10n.agentSearchProvider),
+                subtitle: Text(searchProvider?.label ?? l10n.loading),
+                trailing: const Icon(Icons.expand_more_rounded),
+                onTap: _busy || searchProvider == null
+                    ? null
+                    : () => _chooseSearch(searchProvider),
+              ),
+            ),
+            SegmentedSurface(
+              first: false,
+              last: true,
+              child: ListTile(
+                leading: const Icon(Icons.key_rounded),
+                title: Text(l10n.apiKeyLabel),
                 subtitle: Text(
                   search ? l10n.agentSearchConfigured : l10n.agentSearchKeyHint,
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: _busy ? null : _configureSearch,
+                onTap: _busy || searchProvider == null
+                    ? null
+                    : () => _configureSearch(searchProvider),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.auto_awesome_outlined),
+                title: Text(l10n.agentSkills),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const AgentSkillsScreen()),
+                ),
+              ),
+            ),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.cable_rounded),
+                title: Text(l10n.agentMcp),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const McpScreen()),
+                ),
               ),
             ),
             const SizedBox(height: 16),
@@ -267,33 +323,6 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                       leading: const Icon(Icons.terminal_rounded),
                       title: Text(l10n.agentEnvironment),
                       subtitle: Text(distro?.label ?? l10n.loading),
-                      trailing: const Icon(Icons.expand_more_rounded),
-                      onTap: _busy || distro == null
-                          ? null
-                          : () async {
-                              final value = await showChoiceSheet(
-                                context,
-                                title: l10n.agentEnvironment,
-                                selected: distro,
-                                options: {
-                                  for (final item in AgentDistro.values)
-                                    item: item.label,
-                                },
-                              );
-                              if (!mounted ||
-                                  value == null ||
-                                  value == distro) {
-                                return;
-                              }
-                              await saveAgentDistro(value);
-                              if (!mounted) return;
-                              ref.invalidate(agentDistroProvider);
-                              setState(() {
-                                _verified = false;
-                                _installed = false;
-                                _status = null;
-                              });
-                            },
                     ),
                     Wrap(
                       spacing: 8,
@@ -320,12 +349,13 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                                   : () => _installPackage(distro),
                               child: Text(l10n.agentInstallPackage),
                             ),
-                          OutlinedButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _environmentAction(distro, 'remove'),
-                            child: Text(l10n.agentRemoveEnvironment),
-                          ),
+                          if (_installed)
+                            OutlinedButton(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _environmentAction(distro, 'remove'),
+                              child: Text(l10n.agentRemoveEnvironment),
+                            ),
                         ],
                       ],
                     ),
@@ -333,7 +363,7 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: Text(
-                        l10n.agentTermuxSetup,
+                        l10n.agentLinuxSetup,
                         style: theme.textTheme.bodySmall,
                       ),
                     ),

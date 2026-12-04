@@ -199,6 +199,9 @@ class ApiError implements Exception {
 
   /// Rebuilds a displayable error from a persisted type name and details
   /// (see [Message.errorType] in the chat schema).
+  String? get storedDetails =>
+      type == ApiErrorType.rateLimit ? retryAfter?.toString() : details;
+
   factory ApiError.fromStored(String? typeName, {String? details}) {
     ApiErrorType type = ApiErrorType.unknown;
     for (final candidate in ApiErrorType.values) {
@@ -207,7 +210,13 @@ class ApiError implements Exception {
         break;
       }
     }
-    return ApiError(type: type, details: details, retryAfter: 30);
+    return ApiError(
+      type: type,
+      details: type == ApiErrorType.rateLimit ? null : details,
+      retryAfter: type == ApiErrorType.rateLimit
+          ? int.tryParse(details ?? '') ?? 30
+          : null,
+    );
   }
 
   /// Converts a transport-level [DioException] into a normalized error.
@@ -266,10 +275,21 @@ class ApiError implements Exception {
     Map<String, List<String>>? headers,
     _BodyInfo info,
   ) {
-    final headerValues = headers?['retry-after'] ?? headers?['Retry-After'];
-    if (headerValues != null && headerValues.isNotEmpty) {
-      final parsed = int.tryParse(headerValues.first.trim());
+    for (final entry
+        in headers?.entries ?? const <MapEntry<String, List<String>>>[]) {
+      if (entry.key.toLowerCase() != 'retry-after' || entry.value.isEmpty)
+        continue;
+      final value = entry.value.first.trim();
+      final parsed = int.tryParse(value);
       if (parsed != null && parsed >= 0) return parsed;
+      try {
+        final milliseconds = HttpDate.parse(value)
+            .difference(DateTime.now().toUtc())
+            .inMilliseconds;
+        return milliseconds <= 0 ? 0 : (milliseconds / 1000).ceil();
+      } on FormatException {
+        break;
+      }
     }
     return info.retryAfter ?? 30;
   }

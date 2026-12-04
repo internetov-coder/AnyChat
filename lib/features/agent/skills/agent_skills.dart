@@ -1,0 +1,159 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:yaml/yaml.dart';
+
+const _maxBytes = 48 * 1024;
+const _disabledKey = 'agent_disabled_skills';
+final _skillName = RegExp(r'^[a-z0-9][a-z0-9_-]{0,62}$');
+
+class AgentSkill {
+  const AgentSkill({
+    required this.name,
+    required this.description,
+    required this.triggers,
+    required this.markdown,
+    this.enabled = true,
+  });
+
+  static const template = '''
+---
+name: example
+description: Describe when the agent should use this skill.
+triggers: [example]
+---
+
+Write the Markdown instructions here.
+''';
+
+  final String name;
+  final String description;
+  final List<String> triggers;
+  final String markdown;
+  final bool enabled;
+
+  factory AgentSkill.parse(String markdown, {bool enabled = true}) {
+    final source = markdown.replaceAll('\r\n', '\n').trim();
+    if (utf8.encode(source).length > _maxBytes || !source.startsWith('---\n')) {
+      throw const FormatException('Missing or oversized Markdown frontmatter.');
+    }
+    final end = source.indexOf('\n---\n', 4);
+    if (end < 0) throw const FormatException('Missing closing frontmatter.');
+    final Object? metadata;
+    try {
+      metadata = loadYaml(source.substring(4, end));
+    } on YamlException {
+      throw const FormatException('Invalid YAML frontmatter.');
+    }
+    if (metadata
+        case {
+          'name': final String name,
+          'description': final String description,
+        }
+        when _skillName.hasMatch(name) &&
+            description.trim().isNotEmpty &&
+            description.length <= 256) {
+      final triggers = switch (metadata['triggers']) {
+        final List values => values.whereType<String>(),
+        final String value => [value],
+        _ => const <String>[],
+      };
+      return AgentSkill(
+        name: name,
+        description: description.trim(),
+        triggers: triggers
+            .map((value) => value.trim())
+            .where((value) => value.isNotEmpty && value.length <= 80)
+            .take(12)
+            .toList(),
+        markdown: source,
+        enabled: enabled,
+      );
+    }
+    throw const FormatException('A skill needs a name and description.');
+  }
+}
+
+class AgentSkillStore {
+  const AgentSkillStore();
+
+  Future<Directory> _directory() async {
+    const channel = MethodChannel('anychat/skills');
+    final path = await channel.invokeMethod<String>('directory');
+    if (path == null)
+      throw const FileSystemException('Skills directory unavailable');
+    return Directory(path).create(recursive: true);
+  }
+
+  Future<List<AgentSkill>> list() async {
+    final directory = await _directory();
+    final disabled =
+        (await SharedPreferences.getInstance()).getStringList(_disabledKey) ??
+        const [];
+    final skills = <AgentSkill>[];
+    await for (final file in directory.list(followLinks: false)) {
+      if (file is! File ||
+          !file.path.endsWith('.md') ||
+          await file.length() > _maxBytes) {
+        continue;
+      }
+      try {
+        final parsed = AgentSkill.parse(await file.readAsString());
+        if (file.uri.pathSegments.last != '${parsed.name}.md') continue;
+        skills.add(
+          AgentSkill(
+            name: parsed.name,
+            description: parsed.description,
+            triggers: parsed.triggers,
+            markdown: parsed.markdown,
+            enabled: !disabled.contains(parsed.name),
+          ),
+        );
+      } on FormatException {
+        continue;
+      }
+    }
+    skills.sort((first, second) => first.name.compareTo(second.name));
+    return skills;
+  }
+
+  Future<void> save(AgentSkill skill, {String? previousName}) async {
+    final directory = await _directory();
+    final target = File('${directory.path}/${skill.name}.md');
+    if (previousName != skill.name && await target.exists()) {
+      throw const FormatException('A skill with this name already exists.');
+    }
+    final stage = await directory.createTemp('.draft-');
+    try {
+      final draft = File('${stage.path}/skill.md');
+      await draft.writeAsString('${skill.markdown}\n', flush: true);
+      await draft.rename(target.path);
+      if (previousName != null && previousName != skill.name) {
+        await File('${directory.path}/$previousName.md').delete();
+        await enable(previousName, true);
+        await enable(skill.name, skill.enabled);
+      }
+    } finally {
+      await stage.delete(recursive: true);
+    }
+  }
+
+  Future<void> enable(String name, bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    final disabled = {...?prefs.getStringList(_disabledKey)};
+    if (enabled) {
+      disabled.remove(name);
+    } else {
+      disabled.add(name);
+    }
+    await prefs.setStringList(_disabledKey, disabled.toList());
+  }
+}
+
+final agentSkillStoreProvider = Provider((ref) => const AgentSkillStore());
+final agentSkillsProvider = FutureProvider<List<AgentSkill>>(
+  (ref) => ref.watch(agentSkillStoreProvider).list(),
+);

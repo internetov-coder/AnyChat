@@ -25,7 +25,7 @@ class AgentResult {
     'outcome': outcome.name,
     if (call.tool == AgentTool.webSearch)
       'sources': hits.map((hit) => hit.toJson()).toList(),
-    if (includeData) 'data': ?data,
+    if (includeData || call.tool == AgentTool.runShell) 'data': ?data,
   };
 
   String get stored => jsonEncode(_encode());
@@ -45,6 +45,7 @@ class AgentResult {
         return AgentResult(
           AgentCall(tool, argument),
           outcome,
+          data: tool == AgentTool.runShell ? data['data'] : null,
           hits: [
             if (data case {'sources': final List sources})
               for (final source in sources) ?SearchHit.parse(source),

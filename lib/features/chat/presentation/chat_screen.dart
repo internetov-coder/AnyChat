@@ -13,6 +13,9 @@ import '../../agent/presentation/agent_approval.dart';
 import '../../agent/presentation/agent_result_card.dart';
 import '../../agent/presentation/agent_screen.dart';
 import '../../agent/state/agent_state.dart';
+import '../../agent/skills/agent_skills.dart';
+import '../../agent/mcp/mcp_client.dart';
+import '../../agent/mcp/mcp_state.dart';
 import '../../home/chat_drawer.dart';
 import '../../settings/app_settings.dart';
 import '../../settings/state/settings_controller.dart';
@@ -79,11 +82,34 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final keys = ref.read(keyStoreProvider);
     final search = ref.read(webSearchProvider);
     final distro = await ref.read(agentDistroProvider.future);
+    final searchProvider = await ref.read(agentSearchProvider.future);
     final folder = workspace ? await platform.workspace() : null;
+    final skills = workspace
+        ? await ref
+              .read(agentSkillsProvider.future)
+              .then(
+                (values) =>
+                    values.where((skill) => skill.enabled).take(32).toList(),
+                onError: (Object _, StackTrace _) => <AgentSkill>[],
+              )
+        : const <AgentSkill>[];
+    final mcp = workspace ? ref.read(mcpClientProvider) : null;
+    final mcpServers = workspace
+        ? await ref
+              .read(mcpServersProvider.future)
+              .then(
+                (values) => values.where((server) => server.enabled).toList(),
+                onError: (Object _, StackTrace _) => <McpServer>[],
+              )
+        : const <McpServer>[];
     final composer = _composerKey;
     return AgentTools(
       platform: platform,
       search: search,
+      searchProvider: searchProvider,
+      skills: skills,
+      mcp: mcp,
+      mcpServers: mcpServers,
       keys: keys,
       workspace: folder,
       distro: distro,
@@ -562,7 +588,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ? branches.map((branch) => branch.id).toList()
                 : null);
         final actionsEnabled = !session.isStreaming && !session.busy;
-        final canRegenerate = isAssistant && (isLast || variants != null);
+        final canRegenerate = isAssistant;
         BranchPager? branchPager;
         if (variants != null) {
           final selected = variants.indexOf(branchId ?? -1);

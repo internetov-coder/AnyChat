@@ -30,6 +30,13 @@ android {
         }
     }
 
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += setOf("**/libproot.so", "**/libproot-loader.so")
+        }
+    }
+
     lint {
         abortOnError = false
         checkReleaseBuilds = false
@@ -44,4 +51,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    implementation("org.apache.commons:commons-compress:1.28.0")
 }

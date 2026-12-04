@@ -59,11 +59,15 @@ class MessageBubble extends StatelessWidget {
     final scheme = theme.colorScheme;
     final isUser = message.role == 'user';
     final storedError = message.errorType;
-    final error =
-        requestError ??
-        (storedError == null
-            ? null
-            : ApiError.fromStored(storedError, details: message.errorDetails));
+    final error = isStreaming
+        ? null
+        : requestError ??
+              (storedError == null
+                  ? null
+                  : ApiError.fromStored(
+                      storedError,
+                      details: message.errorDetails,
+                    ));
     final generating = isStreaming && error == null;
     final text = generating || requestError != null
         ? streamingText

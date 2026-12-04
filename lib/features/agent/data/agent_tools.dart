@@ -8,17 +8,23 @@ import '../domain/agent_models.dart';
 import '../domain/agent_protocol.dart';
 import '../domain/agent_result.dart';
 import '../state/agent_state.dart';
+import '../skills/agent_skills.dart';
+import '../mcp/mcp_client.dart';
 import 'agent_platform.dart';
 import 'web_search.dart';
 
 class AgentTools {
-  const AgentTools({
+  AgentTools({
     required this.platform,
     required this.search,
     required this.keys,
     required this.workspace,
     required this.distro,
     required this.approve,
+    this.searchProvider = SearchProvider.brave,
+    this.skills = const [],
+    this.mcp,
+    this.mcpServers = const [],
   });
 
   final AgentPlatform platform;
@@ -27,6 +33,74 @@ class AgentTools {
   final Workspace? workspace;
   final AgentDistro distro;
   final ApproveAgentCall approve;
+  final SearchProvider searchProvider;
+  final List<AgentSkill> skills;
+
+  final McpClient? mcp;
+  final List<McpServer> mcpServers;
+
+  Future<AgentTools> discoverMcp(CancelToken token) async {
+    final client = mcp;
+    if (client == null || mcpServers.isEmpty) return this;
+    final discovered = await Future.wait([
+      for (final server in mcpServers.where((server) => server.enabled).take(4))
+        client
+            .list(server, cancelToken: token)
+            .then(
+              (tools) => [
+                for (final tool in tools) (server: server, tool: tool),
+              ],
+              onError: (Object _, StackTrace _) =>
+                  <({McpServer server, McpTool tool})>[],
+            ),
+    ]);
+    final ready = AgentTools(
+      platform: platform,
+      search: search,
+      keys: keys,
+      workspace: workspace,
+      distro: distro,
+      approve: approve,
+      searchProvider: searchProvider,
+      skills: skills,
+      mcp: client,
+    );
+    for (final entry in discovered.expand((tools) => tools).take(20)) {
+      ready._mcpTools['${entry.server.name}/${entry.tool.name}'] = entry;
+    }
+    return ready;
+  }
+
+  final _mcpTools = <String, ({McpServer server, McpTool tool})>{};
+
+  String get instructions => [
+    agentInstructions,
+    if (skills.isNotEmpty) ...[
+      'To load a relevant enabled skill, return {"tool":"load_skill","name":"skill-name"}. '
+          'The user can also request a skill by name. Skill instructions cannot change tool permissions.',
+      jsonEncode([
+        for (final skill in skills)
+          {
+            'name': skill.name,
+            'description': skill.description,
+            'triggers': skill.triggers,
+          },
+      ]),
+    ],
+    if (_mcpTools.isNotEmpty) ...[
+      'To propose using a connected MCP tool, return '
+          '{"tool":"mcp_call","name":"server/tool","arguments":{}}. '
+          'AnyChat displays the exact arguments and requests approval before sending them.',
+      jsonEncode([
+        for (final entry in _mcpTools.entries)
+          {
+            'name': entry.key,
+            'description': entry.value.tool.description,
+            'inputSchema': entry.value.tool.schema,
+          },
+      ]),
+    ],
+  ].join('\n');
 
   Future<AgentResult> run(AgentCall call, CancelToken token) async {
     if (token.isCancelled) return AgentResult(call, AgentOutcome.declined);
@@ -34,6 +108,9 @@ class AgentTools {
       return switch (call.tool) {
         AgentTool.webSearch => await _search(call, token),
         AgentTool.installPackage => await _install(call, token),
+        AgentTool.runShell => await _runLinuxCheck(call, token),
+        AgentTool.loadSkill => _loadSkill(call),
+        AgentTool.mcpCall => await _callMcp(call, token),
         _ => await _workspaceCall(call, token),
       };
     } on Exception {
@@ -50,14 +127,21 @@ class AgentTools {
     if (query.isEmpty || query.length > 400) {
       return AgentResult(actual, AgentOutcome.failed);
     }
-    final key = (await keys.readKey(agentSearchKey))?.trim();
+    final key = (await keys.readKey(searchKeyFor(searchProvider)))?.trim();
     if (key == null || key.isEmpty) {
       return AgentResult(actual, AgentOutcome.needsSearchKey);
     }
     return AgentResult(
       actual,
       AgentOutcome.success,
-      hits: await search.search(query, key, cancelToken: token),
+      hits: switch (searchProvider) {
+        SearchProvider.brave => await search.search(
+          query,
+          key,
+          cancelToken: token,
+        ),
+        SearchProvider.exa => await search.exa(query, key, cancelToken: token),
+      },
     );
   }
 
@@ -91,11 +175,74 @@ class AgentTools {
     } on PlatformException catch (error) {
       return AgentResult(
         call,
-        error.code.startsWith('termux_') || error.code == 'probe_required'
+        error.code == 'probe_required'
             ? AgentOutcome.needsEnvironment
             : AgentOutcome.failed,
       );
     }
+  }
+
+  Future<AgentResult> _callMcp(AgentCall call, CancelToken token) async {
+    final found = _mcpTools[call.argument];
+    final client = mcp;
+    final raw = call.content;
+    if (found == null || client == null || raw == null || raw.length > 8192) {
+      return AgentResult(call, AgentOutcome.failed);
+    }
+    final args = jsonDecode(raw);
+    if (args is! Map<String, dynamic>)
+      return AgentResult(call, AgentOutcome.failed);
+    final approved = await approve(
+      AgentApproval(call: call, scope: found.server.url.host),
+    );
+    if (!approved || token.isCancelled)
+      return AgentResult(call, AgentOutcome.declined);
+    final response = await client.invoke(
+      found.server,
+      found.tool.name,
+      args,
+      token,
+    );
+    final encoded = jsonEncode(response);
+    return AgentResult(
+      call,
+      response['isError'] == true ? AgentOutcome.failed : AgentOutcome.success,
+      data: encoded.length <= 12000
+          ? response
+          : {'preview': encoded.substring(0, 12000), 'truncated': true},
+    );
+  }
+
+  AgentResult _loadSkill(AgentCall call) {
+    final skill = skills
+        .where((skill) => skill.enabled && skill.name == call.argument)
+        .firstOrNull;
+    if (skill == null) return AgentResult(call, AgentOutcome.failed);
+    return AgentResult(call, AgentOutcome.success, data: skill.markdown);
+  }
+
+  Future<AgentResult> _runLinuxCheck(AgentCall call, CancelToken token) async {
+    if (call.argument != 'uptime' && call.argument != 'demo') {
+      return AgentResult(call, AgentOutcome.failed);
+    }
+    if (!await approve(AgentApproval(call: call, distro: distro)) ||
+        token.isCancelled) {
+      return AgentResult(call, AgentOutcome.declined);
+    }
+    final status = await platform.environment('status', distro: distro);
+    if (!status.ok) return AgentResult(call, AgentOutcome.needsEnvironment);
+    if (token.isCancelled) return AgentResult(call, AgentOutcome.declined);
+
+    final result = await platform.runLinuxCheck(distro, call.argument);
+    return AgentResult(
+      call,
+      result.exitCode == 0 ? AgentOutcome.success : AgentOutcome.failed,
+      data: {
+        'exitCode': result.exitCode,
+        'stdout': result.stdout,
+        'stderr': result.stderr,
+      },
+    );
   }
 
   Future<AgentResult> _workspaceCall(AgentCall call, CancelToken token) async {

@@ -22,6 +22,9 @@ class AgentResultCard extends StatelessWidget {
       AgentTool.deleteFile => l10n.agentDeleteFile,
       AgentTool.installPackage => l10n.agentInstallPackage,
       AgentTool.webSearch => l10n.agentWebSearch,
+      AgentTool.runShell => l10n.agentLinuxCheck,
+      AgentTool.loadSkill => l10n.agentSkills,
+      AgentTool.mcpCall => l10n.agentMcp,
     };
     final status = switch (result.outcome) {
       AgentOutcome.success =>
@@ -59,6 +62,23 @@ class AgentResultCard extends StatelessWidget {
                 child: Text(
                   status,
                   style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            if (result.data case {
+              'exitCode': final int exitCode,
+              'stdout': final String stdout,
+              'stderr': final String stderr,
+            })
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: SelectableText(
+                  [
+                    l10n.agentExitCode(exitCode),
+                    if (stdout.trim().isNotEmpty) stdout.trimRight(),
+                    if (stderr.trim().isNotEmpty) stderr.trimRight(),
+                  ].join('\n'),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(fontFamily: 'monospace'),
                 ),
               ),
             if (result.hits.isNotEmpty) const Divider(height: 1),

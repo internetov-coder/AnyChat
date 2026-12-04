@@ -12,6 +12,8 @@ Future<bool> showAgentApproval(
   final title = switch (call.tool) {
     AgentTool.deleteFile => l10n.agentDeleteFile,
     AgentTool.installPackage => l10n.agentInstallPackage,
+    AgentTool.runShell => l10n.agentLinuxCheck,
+    AgentTool.mcpCall => l10n.agentMcpApproval,
     _ => l10n.agentWriteFile,
   };
   return await showDialog<bool>(
@@ -20,6 +22,8 @@ Future<bool> showAgentApproval(
           icon: Icon(switch (call.tool) {
             AgentTool.deleteFile => Icons.delete_outline_rounded,
             AgentTool.installPackage => Icons.inventory_2_outlined,
+            AgentTool.runShell => Icons.terminal_rounded,
+            AgentTool.mcpCall => Icons.cable_rounded,
             _ => Icons.difference_outlined,
           }),
           title: Text(title),
@@ -33,7 +37,16 @@ Future<bool> showAgentApproval(
                 Text(scope, style: Theme.of(dialog).textTheme.bodySmall),
               if (call.content case final next?) ...[
                 const SizedBox(height: 12),
-                _FileDiff(previous: request.previousContent ?? '', next: next),
+                if (call.tool == AgentTool.mcpCall)
+                  SelectableText(
+                    next,
+                    style: const TextStyle(fontFamily: 'monospace'),
+                  )
+                else
+                  _FileDiff(
+                    previous: request.previousContent ?? '',
+                    next: next,
+                  ),
               ],
             ],
           ),

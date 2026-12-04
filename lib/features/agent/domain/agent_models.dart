@@ -8,6 +8,15 @@ enum AgentDistro {
   final String manager;
 }
 
+enum SearchProvider {
+  brave('Brave Search API'),
+  exa('Exa Search API');
+
+  const SearchProvider(this.label);
+
+  final String label;
+}
+
 enum AgentTool {
   listFiles,
   readFile,
@@ -15,6 +24,9 @@ enum AgentTool {
   deleteFile,
   installPackage,
   webSearch,
+  runShell,
+  loadSkill,
+  mcpCall,
 }
 
 class AgentCall {

@@ -1,0 +1,234 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/segmented_surface.dart';
+import '../../../core/widgets/screen_notice.dart';
+import '../../../core/widgets/text_entry_dialog.dart';
+import '../../../l10n/app_localizations.dart';
+import 'mcp_client.dart';
+import 'mcp_state.dart';
+
+class McpScreen extends ConsumerStatefulWidget {
+  const McpScreen({super.key});
+
+  @override
+  ConsumerState<McpScreen> createState() => _McpScreenState();
+}
+
+class _McpScreenState extends ConsumerState<McpScreen> {
+  final _status = <String, String>{};
+  bool _busy = false;
+  AppLocalizations get _l10n => AppLocalizations.of(context);
+
+  Future<void> _update(Future<void> Function() operation) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await operation();
+      if (mounted) ref.invalidate(mcpServersProvider);
+    } on Exception {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(_l10n.agentOperationFailed)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _edit([McpServer? server]) async {
+    final l10n = _l10n;
+    final draft = server == null
+        ? McpServer.template
+        : const JsonEncoder.withIndent('  ').convert(server.toJson());
+    final raw = await showTextEntryDialog(
+      context,
+      draft,
+      (dialog, controller) => AlertDialog(
+        scrollable: true,
+        title: Text(l10n.agentMcpConfig),
+        content: TextField(
+          controller: controller,
+          maxLines: 12,
+          minLines: 5,
+          autocorrect: false,
+          style: const TextStyle(fontFamily: 'monospace'),
+          decoration: const InputDecoration(labelText: 'JSON / Markdown'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, controller.text),
+            child: Text(l10n.save),
+          ),
+        ],
+      ),
+    );
+    if (raw == null || !mounted) return;
+    await _update(
+      () => saveMcpServer(McpServer.parse(raw), previousName: server?.name),
+    );
+  }
+
+  Future<void> _showTools(McpServer server) => _update(() async {
+    final l10n = _l10n;
+    setState(() => _status[server.name] = l10n.loading);
+    final List<McpTool> tools;
+    try {
+      tools = await ref.read(mcpClientProvider).list(server);
+    } on Exception {
+      if (mounted)
+        setState(() => _status[server.name] = l10n.agentOperationFailed);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _status[server.name] = l10n.agentMcpConnected);
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            l10n.agentMcpTools,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          if (tools.isEmpty) ListTile(title: Text(l10n.agentMcpNoTools)),
+          for (final tool in tools)
+            ListTile(title: Text(tool.name), subtitle: Text(tool.description)),
+        ],
+      ),
+    );
+  });
+
+  Future<void> _remove(McpServer server) async {
+    final l10n = _l10n;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(l10n.delete),
+        content: Text(server.name),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(l10n.delete),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted)
+      await _update(() => removeMcpServer(server.name));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = _l10n;
+    final servers = ref.watch(mcpServersProvider);
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.agentMcp)),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FilledButton.icon(
+                onPressed: _busy || servers.isLoading ? null : () => _edit(),
+                icon: const Icon(Icons.add_rounded),
+                label: Text(l10n.agentMcpAdd),
+              ),
+            ),
+            const SizedBox(height: 12),
+            ...servers.when(
+              loading: () => [const LinearProgressIndicator()],
+              error: (_, _) => [
+                ScreenNotice(
+                  icon: Icons.error_outline_rounded,
+                  message: l10n.agentOperationFailed,
+                ),
+              ],
+              data: (entries) => [
+                if (entries.isEmpty)
+                  ScreenNotice(
+                    icon: Icons.cable_rounded,
+                    message: l10n.agentMcpEmpty,
+                  ),
+                for (final (index, server) in entries.indexed)
+                  SegmentedSurface(
+                    first: index == 0,
+                    last: index == entries.length - 1,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SwitchListTile(
+                          value: server.enabled,
+                          onChanged: _busy
+                              ? null
+                              : (enabled) => _update(() async {
+                                  final updated = McpServer.parse(
+                                    jsonEncode({
+                                      ...server.toJson(),
+                                      'enabled': enabled,
+                                    }),
+                                  );
+                                  await saveMcpServer(
+                                    updated,
+                                    previousName: server.name,
+                                  );
+                                }),
+                          title: Text(server.name),
+                          subtitle: Text(
+                            [
+                              server.url.host,
+                              if (server.description.isNotEmpty)
+                                server.description,
+                              if (_status[server.name] case final status?)
+                                status,
+                            ].join('\n'),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Wrap(
+                            spacing: 4,
+                            children: [
+                              TextButton(
+                                onPressed: _busy
+                                    ? null
+                                    : () => _showTools(server),
+                                child: Text(l10n.agentMcpTools),
+                              ),
+                              TextButton(
+                                onPressed: _busy ? null : () => _edit(server),
+                                child: Text(l10n.editMessage),
+                              ),
+                              IconButton(
+                                onPressed: _busy ? null : () => _remove(server),
+                                tooltip: l10n.delete,
+                                icon: const Icon(Icons.delete_outline_rounded),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

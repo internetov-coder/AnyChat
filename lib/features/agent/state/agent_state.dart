@@ -7,29 +7,40 @@ import '../data/web_search.dart';
 import '../domain/agent_models.dart';
 
 const agentSearchKey = 'anychat_brave_search';
-const _distroKey = 'agent_distribution';
-
+const _exaKey = 'anychat_exa_search';
+const _searchProviderKey = 'agent_search_provider';
 final agentPlatformProvider = Provider((ref) => const AgentPlatform());
 final webSearchProvider = Provider((ref) => const WebSearch());
 
 final agentWorkspaceProvider = FutureProvider<Workspace?>(
   (ref) => ref.watch(agentPlatformProvider).workspace(),
 );
-final agentDistroProvider = FutureProvider<AgentDistro>((ref) async {
-  final raw = (await SharedPreferences.getInstance()).getString(_distroKey);
-  return raw == AgentDistro.debian.name
-      ? AgentDistro.debian
-      : AgentDistro.alpine;
+final agentDistroProvider = FutureProvider<AgentDistro>(
+  (ref) async => AgentDistro.alpine,
+);
+
+String searchKeyFor(SearchProvider provider) => switch (provider) {
+  SearchProvider.brave => agentSearchKey,
+  SearchProvider.exa => _exaKey,
+};
+
+final agentSearchProvider = FutureProvider<SearchProvider>((ref) async {
+  final raw = (await SharedPreferences.getInstance()).getString(
+    _searchProviderKey,
+  );
+  return SearchProvider.values.asNameMap()[raw] ?? SearchProvider.brave;
 });
 
-Future<void> saveAgentDistro(AgentDistro distro) async {
+Future<void> saveSearchProvider(SearchProvider provider) async {
   await (await SharedPreferences.getInstance()).setString(
-    _distroKey,
-    distro.name,
+    _searchProviderKey,
+    provider.name,
   );
 }
 
 final agentSearchConfiguredProvider = FutureProvider<bool>((ref) async {
-  final key = await ref.watch(keyStoreProvider).readKey(agentSearchKey);
+  final keys = ref.watch(keyStoreProvider);
+  final provider = await ref.watch(agentSearchProvider.future);
+  final key = await keys.readKey(searchKeyFor(provider));
   return key?.trim().isNotEmpty ?? false;
 });

@@ -51,14 +51,18 @@ class MessageRepository {
     String content, {
     String? reasoningText,
     int? reasoningTokens,
+    String? model,
   }) {
     return (_db.update(
       _db.messages,
     )..where((t) => t.id.equals(messageId))).write(
       MessagesCompanion(
         content: Value(content),
-        reasoningText: Value.absentIfNull(reasoningText),
-        reasoningTokens: Value.absentIfNull(reasoningTokens),
+        errorType: const Value(null),
+        errorDetails: const Value(null),
+        model: Value.absentIfNull(model),
+        reasoningText: Value(reasoningText),
+        reasoningTokens: Value(reasoningTokens),
       ),
     );
   }
@@ -68,6 +72,7 @@ class MessageRepository {
     String? content,
     String? reasoningText,
     int? reasoningTokens,
+    String? model,
     required String? errorType,
     required String? errorDetails,
   }) {
@@ -76,8 +81,9 @@ class MessageRepository {
     )..where((t) => t.id.equals(messageId))).write(
       MessagesCompanion(
         content: content == null ? const Value.absent() : Value(content),
-        reasoningText: Value.absentIfNull(reasoningText),
-        reasoningTokens: Value.absentIfNull(reasoningTokens),
+        model: Value.absentIfNull(model),
+        reasoningText: Value(reasoningText),
+        reasoningTokens: Value(reasoningTokens),
         errorType: Value(errorType),
         errorDetails: Value(errorDetails),
       ),

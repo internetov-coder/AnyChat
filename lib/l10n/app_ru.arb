@@ -235,9 +235,6 @@
   "agentWorkspace": "Рабочая папка",
   "agentNoWorkspace": "Выберите рабочую папку в настройках агента.",
   "agentEnvironment": "Окружение Linux",
-  "agentTermuxSetup": "В Termux установите proot-distro и добавьте allow-external-apps=true в ~/.termux/termux.properties. Затем проверьте PRoot здесь.",
-  "agentTermuxMissing": "Для окружений Linux установите Termux.",
-  "agentTermuxPermission": "Разрешите AnyChat запускать команды Termux в настройках Android.",
   "agentCheckProot": "Проверить PRoot",
   "agentChecking": "Проверяем PRoot…",
   "agentProbeRequired": "Проверьте PRoot и установите окружение в настройках агента.",
@@ -263,8 +260,31 @@
   "agentWebSearch": "Веб-поиск",
   "agentSearchQuery": "Поисковый запрос",
   "agentSearchAction": "Найти",
-  "agentSearchKey": "Ключ Brave Search API",
-  "agentSearchKeyHint": "Добавьте ключ Brave Search API в настройках агента.",
+  "agentSearchKeyHint": "Добавьте API-ключ выбранного поискового провайдера в настройках агента.",
   "agentSearchConfigured": "Ключ сохранён. Оставьте поле пустым, чтобы удалить его.",
-  "agentNoResults": "Источники не найдены"
+  "agentNoResults": "Источники не найдены",
+  "agentSearchProvider": "Провайдер веб-поиска",
+  "agentLinuxSetup": "Проверьте встроенный PRoot перед установкой Alpine. Linux использует отдельную папку приложения.",
+  "agentLinuxCheck": "Проверка Linux",
+  "agentExitCode": "Код завершения {code}",
+  "agentSkills": "Скиллы",
+  "agentNewSkill": "Новый скилл",
+  "agentImportSkill": "Импорт Markdown",
+  "agentNoSkills": "Создайте или импортируйте Markdown-скилл для режима агента.",
+  "agentInvalidSkill": "Укажите уникальное имя и описание в корректном заголовке YAML.",
+  "agentMcp": "Серверы MCP",
+  "agentMcpAdd": "Добавить сервер",
+  "agentMcpConfig": "Конфигурация MCP",
+  "agentMcpTools": "Инструменты",
+  "agentMcpConnected": "Подключён",
+  "agentMcpNoTools": "Сервер не вернул инструменты.",
+  "agentMcpEmpty": "Добавьте MCP-сервер по HTTPS, чтобы увидеть его инструменты.",
+  "agentMcpApproval": "Отправить запрос инструменту MCP",
+  "@agentExitCode": {
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  }
 }

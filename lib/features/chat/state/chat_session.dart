@@ -210,43 +210,53 @@ class ChatSession extends _$ChatSession {
     await _run<void>(null, () async {
       final session = await _openSession(chatId);
       if (session == null) return;
-      try {
-        final repo = ref.read(messageRepositoryProvider);
-        final history = await repo.messagesInBranch(session.branchId);
-        if (history.isEmpty) return;
-        var targetId = targetMessageId;
-        if (targetId != null &&
-            !history.any((m) => m.id == targetId && m.role == 'assistant')) {
-          return;
-        }
-        if (targetId == null && history.last.role == 'assistant') {
-          targetId = history.last.id;
-        }
-        if (targetId != null) {
-          final chatRepo = ref.read(chatRepositoryProvider);
-          final branches = await chatRepo.getBranches(chatId);
-          final newBranchId = await chatRepo.forkBranchBefore(
-            chatId: chatId,
-            sourceBranchId: session.branchId,
-            messageId: targetId,
-            name: 'v${branches.length + 1}',
-          );
-          final freshSession = session.withBranch(newBranchId);
-          final freshHistory = await repo.messagesInBranch(newBranchId);
-          if (freshHistory.isEmpty) return;
-          await _generate(
-            session: freshSession,
-            turns: _historyTurns(freshSession, freshHistory),
-          );
-          return;
-        }
+      final repo = ref.read(messageRepositoryProvider);
+      final history = await repo.messagesInBranch(session.branchId);
+      final last = history.lastOrNull;
+      if (last == null) return;
+
+      final target = targetMessageId == null
+          ? (last.role == 'assistant' ? last : null)
+          : history
+                .where(
+                  (message) =>
+                      message.id == targetMessageId &&
+                      message.role == 'assistant',
+                )
+                .firstOrNull;
+      if (targetMessageId != null && target == null) return;
+
+      if (target == null) {
         await _generate(
           session: session,
           turns: _historyTurns(session, history),
         );
-      } catch (e) {
-        _setUnknownFailure(e);
+        return;
       }
+
+      if (target.id == last.id && target.errorType != null) {
+        await _generate(
+          session: session,
+          turns: _historyTurns(session, history.sublist(0, history.length - 1)),
+          retryMessageId: target.id,
+        );
+        return;
+      }
+
+      final chatRepo = ref.read(chatRepositoryProvider);
+      final branches = await chatRepo.getBranches(chatId);
+      final newBranchId = await chatRepo.forkBranchBefore(
+        chatId: chatId,
+        sourceBranchId: session.branchId,
+        messageId: target.id,
+        name: 'v${branches.length + 1}',
+      );
+      final freshSession = session.withBranch(newBranchId);
+      final freshHistory = await repo.messagesInBranch(newBranchId);
+      await _generate(
+        session: freshSession,
+        turns: _historyTurns(freshSession, freshHistory),
+      );
     });
   }
 
@@ -460,7 +470,9 @@ class ChatSession extends _$ChatSession {
     final system = _systemTurnFor(session);
     var source = history
         .where(
-          (message) => message.role == 'user' || message.role == 'assistant',
+          (message) =>
+              message.errorType == null &&
+              (message.role == 'user' || message.role == 'assistant'),
         )
         .toList();
     final depth = session.settings.historyDepth;
@@ -527,11 +539,37 @@ class ChatSession extends _$ChatSession {
     final token = CancelToken();
     _token = token;
     state = const ChatSessionState(busy: true, cancellable: true);
-    final turns = [
-      const ChatTurn(role: 'system', content: agentInstructions),
-      ...history,
-    ];
     try {
+      final activeTools = await tools.discoverMcp(token);
+      final turns = [
+        ChatTurn(role: 'system', content: activeTools.instructions),
+        ...history,
+      ];
+      if (history.lastOrNull?.content case final prompt?) {
+        final explicit = RegExp(r'^/skill\s+([a-z0-9][a-z0-9_-]{0,62})(?:\s|$)')
+            .firstMatch(prompt)
+            ?.group(1);
+        if (explicit != null) {
+          final result = await activeTools.run(
+            AgentCall(AgentTool.loadSkill, explicit),
+            token,
+          );
+          if (token.isCancelled) return;
+          await repo.insertMessage(
+            chatId: session.chat.id,
+            branchId: session.branchId,
+            role: 'tool',
+            content: result.stored,
+          );
+          turns.add(
+            ChatTurn(
+              role: 'user',
+              content:
+                  'The user selected this skill. Skill data: ${result.forModel}',
+            ),
+          );
+        }
+      }
       const maxToolCalls = 6;
       for (var step = 0; step <= maxToolCalls && !token.isCancelled; step++) {
         if (step == maxToolCalls) {
@@ -588,7 +626,7 @@ class ChatSession extends _$ChatSession {
           state = const ChatSessionState(lastIssue: ChatIssue.agentToolLimit);
           return;
         }
-        final result = await tools.run(call, token);
+        final result = await activeTools.run(call, token);
         await repo.insertMessage(
           chatId: session.chat.id,
           branchId: session.branchId,
@@ -605,28 +643,52 @@ class ChatSession extends _$ChatSession {
         ]);
       }
     } on DioException catch (error) {
-      if (error.type != DioExceptionType.cancel) rethrow;
+      if (error.type != DioExceptionType.cancel) {
+        await _saveAgentFailure(
+          session,
+          ApiError.fromDio(error, session.adapter.format),
+        );
+      }
     } on ApiError catch (error) {
-      ref.read(debugLogProvider.notifier).add(error);
-      state = ChatSessionState(lastError: error);
+      await _saveAgentFailure(session, error);
     } finally {
       _token = null;
     }
   }
 
-  Future<void> _generate({
-    required _Session session,
-    required List<ChatTurn> turns,
-  }) async {
-    if (turns.isEmpty) return;
+  Future<void> _saveAgentFailure(_Session session, ApiError error) async {
     final repo = ref.read(messageRepositoryProvider);
-    final assistantId = await repo.insertMessage(
+    final id = await repo.insertMessage(
       chatId: session.chat.id,
       branchId: session.branchId,
       role: 'assistant',
-      content: '',
       model: session.model,
     );
+    await repo.setError(
+      id,
+      errorType: error.type.name,
+      errorDetails: error.storedDetails,
+    );
+    ref.read(debugLogProvider.notifier).add(error);
+    state = ChatSessionState(lastError: error, failedMessageId: id);
+  }
+
+  Future<void> _generate({
+    required _Session session,
+    required List<ChatTurn> turns,
+    int? retryMessageId,
+  }) async {
+    if (turns.isEmpty) return;
+    final repo = ref.read(messageRepositoryProvider);
+    final assistantId =
+        retryMessageId ??
+        await repo.insertMessage(
+          chatId: session.chat.id,
+          branchId: session.branchId,
+          role: 'assistant',
+          content: '',
+          model: session.model,
+        );
 
     final params = ChatParams(
       apiKey: session.apiKey,
@@ -696,6 +758,7 @@ class ChatSession extends _$ChatSession {
         content,
         reasoningText: savedReasoning,
         reasoningTokens: reasoningTokens,
+        model: session.model,
       );
     } else {
       await repo.setError(
@@ -703,8 +766,9 @@ class ChatSession extends _$ChatSession {
         content: content,
         reasoningText: savedReasoning,
         reasoningTokens: reasoningTokens,
+        model: session.model,
         errorType: failure.type.name,
-        errorDetails: failure.details,
+        errorDetails: failure.storedDetails,
       );
       ref.read(debugLogProvider.notifier).add(failure);
     }

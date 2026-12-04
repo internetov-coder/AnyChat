@@ -69,7 +69,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Agent'));
     await tester.pumpAndSettle();
-    expect(find.text('Debian'), findsOneWidget);
+    expect(find.text('Alpine'), findsOneWidget);
     expect(find.text('Project'), findsOneWidget);
     expect(find.text('Install environment'), findsNothing);
     final check = find
@@ -84,7 +84,7 @@ void main() {
     expect(check, findsOneWidget);
     await tester.tap(check);
     await tester.pumpAndSettle();
-    expect(environment.commands, ['probe', 'status:debian']);
+    expect(environment.commands, ['probe', 'status:alpine']);
     expect(find.text('Install environment'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

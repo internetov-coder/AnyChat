@@ -66,10 +66,6 @@ class AgentPlatform {
     AgentDistro? distro,
     String? package,
   }) async {
-    if (action == 'probe' &&
-        await _environment.invokeMethod<bool>('permission') != true) {
-      throw PlatformException(code: 'termux_permission');
-    }
     final value = await _environment.invokeMapMethod<String, Object?>(action, {
       'distro': distro?.name,
       'package': package,
@@ -77,6 +73,21 @@ class AgentPlatform {
     return (
       ok: value?['ok'] == true,
       output: value?['output'] as String? ?? '',
+    );
+  }
+
+  Future<({int exitCode, String stdout, String stderr})> runLinuxCheck(
+    AgentDistro distro,
+    String command,
+  ) async {
+    final data = await _environment.invokeMapMethod<String, Object?>(
+      'runShell',
+      {'distro': distro.name, 'package': command},
+    );
+    return (
+      exitCode: data?['exitCode'] as int? ?? -1,
+      stdout: data?['stdout'] as String? ?? '',
+      stderr: data?['stderr'] as String? ?? '',
     );
   }
 }

@@ -82,12 +82,22 @@ void main() {
       '{"tool":"install_package","package":"jq"}',
       'Documentation saved and jq installed.',
       'Ordinary reply.',
+      '429 fixture',
+      'Retried successfully.',
     ];
     final requests = <String>[];
     model.listen((request) async {
       final payload = await utf8.decoder.bind(request).join();
       final answer = replies[requests.length];
       requests.add(payload);
+      if (answer == '429 fixture') {
+        request.response
+          ..statusCode = 429
+          ..headers.set('retry-after', '17')
+          ..write('{"error":{"message":"rate limit"}}');
+        await request.response.close();
+        return;
+      }
       final delta = jsonEncode({
         'choices': [
           {
@@ -172,6 +182,24 @@ void main() {
     expect(
       (await messages.messagesInBranch(chat.branchId)).last.content,
       'Ordinary reply.',
+      '429 fixture',
+      'Retried successfully.',
+    );
+
+    expect(await session.send(chat.chatId, 'Try this once.'), isTrue);
+    final failed = (await messages.messagesInBranch(chat.branchId)).last;
+    expect(failed.errorType, 'rateLimit');
+    expect(failed.errorDetails, '17');
+    await session.regenerate(chat.chatId, targetMessageId: failed.id);
+    final retried = await messages.messagesInBranch(chat.branchId);
+    expect(retried.last.id, failed.id);
+    expect(retried.last.errorType, isNull);
+    expect(retried.last.content, 'Retried successfully.');
+    expect(
+      retried.where(
+        (item) => item.role == 'user' && item.content == 'Try this once.',
+      ),
+      hasLength(1),
     );
   });
 }
