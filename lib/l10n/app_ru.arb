@@ -203,7 +203,7 @@
   "statThinking": "Токены размышлений по данным провайдера",
   "reasoningDetails": "Размышления модели",
   "reasoningInProgress": "Модель размышляет…",
-  "reasoningTextUnavailable": "Провайдер вернул только число токенов.",
+  "reasoningTextUnavailable": "Провайдер не передал текст размышлений.",
   "reasoningTokenCount": "Токены размышлений: {count}",
   "@reasoningTokenCount": {
     "placeholders": {
@@ -290,8 +290,7 @@
   "agentUsedTool": "Использовано: {tool}",
   "agentUsingTool": "Выполняется: {tool}",
   "agentSkillUsed": "Скилл",
-  "agentSkipLinuxCheckApproval": "Запускать диагностику без подтверждения",
-  "agentSkipLinuxCheckApprovalHint": "Для uptime, demo и fastfetch. Установка пакетов требует подтверждения.",
+  "agentSkipLinuxCommandApproval": "Команды Linux без подтверждения",
   "@agentUsedTool": {
     "placeholders": {
       "tool": {

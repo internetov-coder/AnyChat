@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:anychat/core/widgets/choice_sheet.dart';
 import 'package:anychat/features/agent/domain/agent_models.dart';
 import 'package:anychat/features/agent/domain/agent_result.dart';
-import 'package:anychat/features/agent/presentation/agent_result_card.dart';
 import 'package:anychat/core/widgets/text_entry_dialog.dart';
 import 'package:anychat/features/chat/domain/models.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_header.dart';
@@ -262,13 +261,14 @@ void main() {
                 isStreaming: false,
                 isLast: true,
                 showRegenerate: true,
-                agentSteps: const [
-                  MessageReasoning(text: 'First reasoning'),
-                  AgentResultCard(
-                    key: PageStorageKey(('tool', 2)),
-                    call: call,
-                    inline: true,
-                    result: AgentResult(
+                agentSteps: [
+                  Message(
+                    id: 2,
+                    chatId: 1,
+                    branchId: 1,
+                    role: 'tool',
+                    createdAt: DateTime.utc(2026),
+                    content: const AgentResult(
                       call,
                       AgentOutcome.success,
                       data: {
@@ -276,7 +276,7 @@ void main() {
                         'stdout': 'OS: Alpine Linux',
                         'stderr': '',
                       },
-                    ),
+                    ).stored,
                   ),
                 ],
               ),
@@ -291,6 +291,10 @@ void main() {
     final panels = find.byType(MessageReasoning);
     expect(header, findsOneWidget);
     expect(panels, findsNWidgets(2));
+    expect(
+      find.text('The provider did not return reasoning text.'),
+      findsOneWidget,
+    );
     expect(
       tester.getTopLeft(header).dy,
       lessThan(tester.getTopLeft(panels.first).dy),
@@ -319,6 +323,8 @@ void main() {
     tester,
   ) async {
     final reasoning = ValueNotifier<String>('first delta');
+    const call = AgentCall(AgentTool.runShell, 'fastfetch');
+    AgentCall? pendingCall;
     addTearDown(reasoning.dispose);
     await tester.pumpWidget(
       MaterialApp(
@@ -337,6 +343,7 @@ void main() {
                 createdAt: DateTime.utc(2026),
               ),
               isAgentReply: true,
+              pendingAgentCall: pendingCall,
               isStreaming: true,
               streamingReasoning: delta,
               streamingText: '',
@@ -356,6 +363,13 @@ void main() {
     await tester.pump();
     expect(tester.getTopLeft(status), position);
     expect(find.text(reasoning.value), findsNothing);
+    pendingCall = call;
+    reasoning.value = '';
+    await tester.pump();
+    expect(status, findsNothing);
+    final phase = find.text('Model reasoning');
+    final tool = find.text('Using: Linux check');
+    expect(tester.getTopLeft(phase).dy, lessThan(tester.getTopLeft(tool).dy));
     expect(tester.takeException(), isNull);
   });
 

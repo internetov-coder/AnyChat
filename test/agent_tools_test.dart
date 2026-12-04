@@ -181,51 +181,63 @@ void main() {
     ]);
   });
 
-  test(
-    'Linux setting skips fixed checks and keeps package and file approval',
-    () async {
-      final platform = _Platform();
-      final calls = <AgentTool>[];
-      final tools = AgentTools(
-        platform: platform,
-        search: _Search(),
-        keys: _Keys(),
-        workspace: _folder,
-        distro: AgentDistro.alpine,
-        skipLinuxCheckApproval: true,
-        approve: (request) async {
-          calls.add(request.call.tool);
-          return false;
-        },
-      );
-      final token = CancelToken();
-      final fetch = await tools.run(
-        const AgentCall(AgentTool.runShell, 'fastfetch'),
+  test('Linux setting skips approval for every supported command', () async {
+    final platform = _Platform();
+    final calls = <AgentTool>[];
+    final tools = AgentTools(
+      platform: platform,
+      search: _Search(),
+      keys: _Keys(),
+      workspace: _folder,
+      distro: AgentDistro.alpine,
+      skipLinuxCommandApproval: true,
+      approve: (request) async {
+        calls.add(request.call.tool);
+        return false;
+      },
+    );
+    final token = CancelToken();
+    final fetch = await tools.run(
+      const AgentCall(AgentTool.runShell, 'fastfetch'),
+      token,
+    );
+    expect(fetch.outcome, AgentOutcome.success);
+    expect(AgentResult.decode(fetch.stored)?.data, {
+      'exitCode': 0,
+      'stdout': 'OS: Alpine Linux',
+      'stderr': '',
+    });
+    for (final command in linuxChecks.where(
+      (command) => command != 'fastfetch',
+    )) {
+      final result = await tools.run(
+        AgentCall(AgentTool.runShell, command),
         token,
       );
-      expect(fetch.outcome, AgentOutcome.success);
-      expect(AgentResult.decode(fetch.stored)?.data, {
-        'exitCode': 0,
-        'stdout': 'OS: Alpine Linux',
-        'stderr': '',
-      });
-      await tools.run(
-        const AgentCall(AgentTool.installPackage, 'fastfetch'),
-        token,
-      );
-      await tools.run(
-        const AgentCall(AgentTool.writeFile, 'note.txt', content: 'Test'),
-        token,
-      );
-      final invalid = await tools.run(
-        const AgentCall(AgentTool.runShell, 'fastfetch --help'),
-        token,
-      );
-      expect(invalid.outcome, AgentOutcome.failed);
-      expect(calls, [AgentTool.installPackage, AgentTool.writeFile]);
-      expect(platform.actions, ['status:alpine', 'fastfetch']);
-    },
-  );
+      expect(result.outcome, AgentOutcome.success);
+    }
+    await tools.run(
+      const AgentCall(AgentTool.installPackage, 'fastfetch'),
+      token,
+    );
+    await tools.run(
+      const AgentCall(AgentTool.writeFile, 'note.txt', content: 'Test'),
+      token,
+    );
+    final invalid = await tools.run(
+      const AgentCall(AgentTool.runShell, 'fastfetch --help'),
+      token,
+    );
+    expect(invalid.outcome, AgentOutcome.failed);
+    expect(calls, [AgentTool.installPackage, AgentTool.writeFile]);
+    expect(platform.actions, [
+      'status:alpine',
+      'fastfetch',
+      for (final command in linuxChecks.where(
+        (command) => command != 'fastfetch',
+      )) ...['status:alpine', command],
+    ]);
+  });
 
   test('cancellation after confirmation leaves the file intact', () async {
     final platform = _Platform()..files['notes.txt'] = 'Original';

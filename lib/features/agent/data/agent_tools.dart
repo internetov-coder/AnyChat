@@ -23,7 +23,7 @@ class AgentTools {
     required this.approve,
     this.searchProvider = SearchProvider.brave,
     this.skills = const [],
-    this.skipLinuxCheckApproval = false,
+    this.skipLinuxCommandApproval = false,
     this.mcp,
     this.mcpServers = const [],
   });
@@ -36,7 +36,7 @@ class AgentTools {
   final ApproveAgentCall approve;
   final SearchProvider searchProvider;
   final List<AgentSkill> skills;
-  final bool skipLinuxCheckApproval;
+  final bool skipLinuxCommandApproval;
 
   final McpClient? mcp;
   final List<McpServer> mcpServers;
@@ -65,7 +65,7 @@ class AgentTools {
       approve: approve,
       searchProvider: searchProvider,
       skills: skills,
-      skipLinuxCheckApproval: skipLinuxCheckApproval,
+      skipLinuxCommandApproval: skipLinuxCommandApproval,
       mcp: client,
     );
     for (final entry in discovered.expand((tools) => tools).take(20)) {
@@ -234,7 +234,7 @@ class AgentTools {
       return AgentResult(call, AgentOutcome.failed);
     }
     final approved =
-        skipLinuxCheckApproval ||
+        skipLinuxCommandApproval ||
         await approve(AgentApproval(call: call, distro: distro));
     if (!approved || token.isCancelled) {
       return AgentResult(call, AgentOutcome.declined);

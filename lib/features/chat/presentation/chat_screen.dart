@@ -111,8 +111,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       skills: skills,
       mcp: mcp,
       mcpServers: mcpServers,
-      skipLinuxCheckApproval:
-          workspace && await ref.read(skipLinuxCheckApprovalProvider.future),
+      skipLinuxCommandApproval:
+          workspace && await ref.read(skipLinuxCommandApprovalProvider.future),
       keys: keys,
       workspace: folder,
       distro: distro,
@@ -641,27 +641,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               : null,
           branchPager: branchPager,
           isAgentReply: session.agentReply,
-          agentSteps: [
-            for (final step in agentSteps[message.id] ?? const <Message>[]) ...[
-              if ((step.reasoningText?.isNotEmpty ?? false) ||
-                  (step.reasoningTokens ?? 0) > 0)
-                MessageReasoning(
-                  key: PageStorageKey(('step', step.id)),
-                  text: step.reasoningText ?? '',
-                  tokens: step.reasoningTokens,
-                ),
-              if (AgentResult.decode(step.content) case final result?)
-                AgentResultCard(
-                  key: PageStorageKey(('tool', step.id)),
-                  call: result.call,
-                  result: result,
-                  inline: true,
-                ),
-            ],
-          ],
-          pendingAgentTool: isStreaming && session.pendingAgentCall != null
-              ? AgentResultCard(call: session.pendingAgentCall!, inline: true)
-              : null,
+          agentSteps: agentSteps[message.id] ?? const [],
+          pendingAgentCall: isStreaming ? session.pendingAgentCall : null,
         );
       },
     );

@@ -203,7 +203,7 @@
   "statThinking": "Токени міркувань за даними провайдера",
   "reasoningDetails": "Міркування моделі",
   "reasoningInProgress": "Модель міркує…",
-  "reasoningTextUnavailable": "Провайдер повернув лише кількість токенів.",
+  "reasoningTextUnavailable": "Провайдер не надав текст міркувань.",
   "reasoningTokenCount": "Токени міркувань: {count}",
   "@reasoningTokenCount": {
     "placeholders": {
@@ -290,8 +290,7 @@
   "agentUsedTool": "Використано: {tool}",
   "agentUsingTool": "Виконується: {tool}",
   "agentSkillUsed": "Скіл",
-  "agentSkipLinuxCheckApproval": "Запускати діагностику без підтвердження",
-  "agentSkipLinuxCheckApprovalHint": "Для uptime, demo та fastfetch. Встановлення пакунків потребує підтвердження.",
+  "agentSkipLinuxCommandApproval": "Команди Linux без підтвердження",
   "@agentUsedTool": {
     "placeholders": {
       "tool": {

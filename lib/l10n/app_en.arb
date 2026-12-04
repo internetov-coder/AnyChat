@@ -203,7 +203,7 @@
   "statThinking": "Thinking tokens reported by provider",
   "reasoningDetails": "Model reasoning",
   "reasoningInProgress": "Thinking…",
-  "reasoningTextUnavailable": "The provider returned token counts only.",
+  "reasoningTextUnavailable": "The provider did not return reasoning text.",
   "reasoningTokenCount": "Reasoning tokens: {count}",
   "@reasoningTokenCount": {
     "placeholders": {
@@ -290,8 +290,7 @@
   "agentUsedTool": "Used: {tool}",
   "agentUsingTool": "Using: {tool}",
   "agentSkillUsed": "Skill",
-  "agentSkipLinuxCheckApproval": "Run Linux diagnostics directly",
-  "agentSkipLinuxCheckApprovalHint": "Applies to uptime, demo and fastfetch. Package installs still ask for approval.",
+  "agentSkipLinuxCommandApproval": "Shell commands without confirmation",
   "@agentUsedTool": {
     "placeholders": {
       "tool": {

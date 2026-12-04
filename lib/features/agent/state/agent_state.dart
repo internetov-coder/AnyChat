@@ -21,12 +21,12 @@ final agentDistroProvider = FutureProvider<AgentDistro>(
 
 const _linuxApprovalKey = 'agent_skip_linux_check_approval';
 
-final skipLinuxCheckApprovalProvider = FutureProvider<bool>((ref) async {
+final skipLinuxCommandApprovalProvider = FutureProvider<bool>((ref) async {
   final prefs = await SharedPreferences.getInstance();
   return prefs.getBool(_linuxApprovalKey) ?? false;
 });
 
-Future<void> saveSkipLinuxCheckApproval(bool value) async {
+Future<void> saveSkipLinuxCommandApproval(bool value) async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.setBool(_linuxApprovalKey, value);
 }

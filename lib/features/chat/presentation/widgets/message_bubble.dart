@@ -5,9 +5,12 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/errors/api_error.dart';
 import '../../../../core/errors/error_localizer.dart';
-import '../../domain/models.dart';
 import '../../../../core/theme/anychat_mark.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../../agent/domain/agent_models.dart';
+import '../../../agent/domain/agent_result.dart';
+import '../../../agent/presentation/agent_result_card.dart';
+import '../../domain/models.dart';
 import 'attachment_view.dart';
 import 'chat_error.dart';
 import 'chat_timeline.dart';
@@ -38,7 +41,7 @@ class MessageBubble extends StatelessWidget {
     this.onRegenerate,
     this.branchPager,
     this.agentSteps = const [],
-    this.pendingAgentTool,
+    this.pendingAgentCall,
     this.isAgentReply = false,
   });
 
@@ -54,8 +57,8 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onBranch;
   final VoidCallback? onRegenerate;
   final BranchPager? branchPager;
-  final List<Widget> agentSteps;
-  final Widget? pendingAgentTool;
+  final List<Message> agentSteps;
+  final AgentCall? pendingAgentCall;
   final bool isAgentReply;
 
   @override
@@ -87,7 +90,7 @@ class MessageBubble extends StatelessWidget {
         isAgentReply &&
         generating &&
         text.trim().isEmpty &&
-        pendingAgentTool == null;
+        pendingAgentCall == null;
     final showCopy = !generating && text.trim().isNotEmpty;
     final showBranch = onBranch != null && (isLast || branchPager != null);
     final hasActions =
@@ -115,23 +118,37 @@ class MessageBubble extends StatelessWidget {
             ],
           ),
         ),
-      ...agentSteps,
+      for (final step in agentSteps)
+        if (AgentResult.decode(step.content) case final result?) ...[
+          MessageReasoning(
+            key: PageStorageKey(('step', step.id)),
+            text: step.reasoningText?.trim() ?? '',
+            tokens: step.reasoningTokens,
+          ),
+          AgentResultCard(
+            key: PageStorageKey(('tool', step.id)),
+            call: result.call,
+            result: result,
+            inline: true,
+          ),
+        ],
       if (agentThinking)
         const AgentThinkingStatus()
-      else if (showReasoning)
+      else if (showReasoning || pendingAgentCall != null)
         MessageReasoning(
           key: PageStorageKey(('reasoning', message.id)),
           isThinking:
-              generating && text.trim().isEmpty && pendingAgentTool == null,
+              generating && text.trim().isEmpty && pendingAgentCall == null,
           tokens: tokens,
           text: reasoning,
         ),
-      ?pendingAgentTool,
+      if (pendingAgentCall case final call?)
+        AgentResultCard(call: call, inline: true),
       if (generating &&
           text.isEmpty &&
           !showReasoning &&
           !agentThinking &&
-          pendingAgentTool == null)
+          pendingAgentCall == null)
         Text(l10n.generating, style: generatingStyle)
       else if (text.isNotEmpty)
         _MessageBody(content: text, isUser: isUser, streaming: generating)
