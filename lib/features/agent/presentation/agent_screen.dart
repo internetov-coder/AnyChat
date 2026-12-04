@@ -295,14 +295,6 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                               });
                             },
                     ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text(
-                        l10n.agentTermuxSetup,
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
                       runSpacing: 6,
@@ -336,6 +328,14 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                           ),
                         ],
                       ],
+                    ),
+                    const SizedBox(height: 8),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Text(
+                        l10n.agentTermuxSetup,
+                        style: theme.textTheme.bodySmall,
+                      ),
                     ),
                   ],
                 ),

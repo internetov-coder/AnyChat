@@ -72,8 +72,16 @@ void main() {
     expect(find.text('Debian'), findsOneWidget);
     expect(find.text('Project'), findsOneWidget);
     expect(find.text('Install environment'), findsNothing);
-    final check = find.text('Check PRoot');
-    await tester.ensureVisible(check);
+    final check = find
+        .widgetWithText(OutlinedButton, 'Check PRoot')
+        .hitTestable();
+    await tester.scrollUntilVisible(
+      check,
+      160,
+      scrollable: find.byType(Scrollable),
+    );
+    await tester.pumpAndSettle();
+    expect(check, findsOneWidget);
     await tester.tap(check);
     await tester.pumpAndSettle();
     expect(environment.commands, ['probe', 'status:debian']);
