@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -11,6 +12,8 @@ import 'package:anychat/features/agent/data/agent_tools.dart';
 import 'package:anychat/features/agent/data/web_search.dart';
 import 'package:anychat/features/agent/domain/agent_models.dart';
 import 'package:anychat/features/agent/domain/agent_result.dart';
+import 'package:anychat/features/agent/skills/agent_skills.dart';
+import 'package:anychat/features/chat/domain/agent_timeline.dart';
 import 'package:anychat/features/chat/state/chat_session.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -86,6 +89,16 @@ void main() {
       'Retried successfully.',
     ];
     final requests = <String>[];
+    final finalDelta = Completer<void>();
+    addTearDown(() {
+      if (!finalDelta.isCompleted) finalDelta.complete();
+    });
+    String event(Map<String, String> delta) =>
+        'data: ${jsonEncode({
+          'choices': [
+            {'delta': delta},
+          ],
+        })}\n\n';
     model.listen((request) async {
       final payload = await utf8.decoder.bind(request).join();
       final answer = replies[requests.length];
@@ -98,16 +111,27 @@ void main() {
         await request.response.close();
         return;
       }
-      final delta = jsonEncode({
-        'choices': [
-          {
-            'delta': {'content': answer},
-          },
-        ],
-      });
       request.response
-        ..headers.contentType = ContentType('text', 'event-stream')
-        ..write('data: $delta\n\ndata: [DONE]\n\n');
+        ..bufferOutput = false
+        ..headers.contentType = ContentType('text', 'event-stream');
+      if (requests.length <= 4) {
+        request.response.write(
+          event({'reasoning_content': 'Phase ${requests.length}'}),
+        );
+      }
+      if (requests.length == 1) {
+        request.response.write(event({'content': answer.substring(0, 5)}));
+        await request.response.flush();
+        request.response.write(event({'content': answer.substring(5)}));
+      } else if (requests.length == 4) {
+        request.response.write(event({'content': 'Documentation saved'}));
+        await request.response.flush();
+        await finalDelta.future;
+        request.response.write(event({'content': ' and jq installed.'}));
+      } else {
+        request.response.write(event({'content': answer}));
+      }
+      request.response.write('data: [DONE]\n\n');
       await request.response.close();
     });
 
@@ -142,6 +166,16 @@ void main() {
       keys: keys,
       workspace: (id: 'fixture', name: 'Project'),
       distro: AgentDistro.alpine,
+      skills: [
+        AgentSkill.parse(
+          AgentSkill.template
+              .replaceFirst('triggers: [example]', 'triggers: [Find docs]')
+              .replaceFirst(
+                'Write the Markdown instructions here.',
+                'INJECTED_SKILL_CONTENT',
+              ),
+        ),
+      ],
       approve: (request) async {
         approvals.add(request.call.tool);
         return true;
@@ -149,15 +183,27 @@ void main() {
     );
 
     final session = container.read(chatSessionProvider.notifier);
-    expect(
-      await session.sendWithAgent(
-        chat.chatId,
-        'Find docs, save them and install jq.',
-        [],
-        tools: tools,
-      ),
-      isTrue,
+    final states = <ChatSessionState>[];
+    final partial = Completer<ChatSessionState>();
+    final subscription = container.listen(chatSessionProvider, (_, next) {
+      states.add(next);
+      if (next.streamText == 'Documentation saved' && !partial.isCompleted) {
+        partial.complete(next);
+      }
+    });
+    addTearDown(subscription.close);
+    final generation = session.sendWithAgent(
+      chat.chatId,
+      'Find docs, save them and install jq.',
+      [],
+      tools: tools,
     );
+    final live = await partial.future.timeout(const Duration(seconds: 5));
+    expect(live.isStreaming, isTrue);
+    expect(live.streamReasoning, 'Phase 4');
+    expect(states.any((state) => state.streamText.startsWith('{')), isFalse);
+    finalDelta.complete();
+    expect(await generation, isTrue);
     expect(platform.file, 'https://docs.flutter.dev');
     expect(platform.package, 'jq');
     expect(approvals, [AgentTool.writeFile, AgentTool.installPackage]);
@@ -165,16 +211,33 @@ void main() {
     final result = await messages.messagesInBranch(chat.branchId);
     expect(result.map((item) => item.role), [
       'user',
-      'tool',
-      'tool',
-      'tool',
       'assistant',
+      'tool',
+      'tool',
+      'tool',
+      'tool',
+    ]);
+    final reply = result[1];
+    final steps = agentStepsByReply(result)[reply.id]!;
+    expect(steps, result.skip(2));
+    expect(steps.map((message) => message.parentId), everyElement(reply.id));
+    expect(steps.map((message) => message.reasoningText), [
+      null,
+      'Phase 1',
+      'Phase 2',
+      'Phase 3',
     ]);
     expect(
-      AgentResult.decode(result[1].content)?.hits.single.url.host,
+      AgentResult.decode(steps.first.content)?.call.tool,
+      AgentTool.loadSkill,
+    );
+    expect(
+      AgentResult.decode(steps[1].content)?.hits.single.url.host,
       'docs.flutter.dev',
     );
-    expect(result.last.content, 'Documentation saved and jq installed.');
+    expect(reply.reasoningText, 'Phase 4');
+    expect(reply.content, 'Documentation saved and jq installed.');
+    expect(requests.first, contains('INJECTED_SKILL_CONTENT'));
     expect(requests[1], contains('docs.flutter.dev'));
 
     expect(await session.send(chat.chatId, 'Say hello normally.'), isTrue);

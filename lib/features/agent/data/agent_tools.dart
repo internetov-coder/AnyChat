@@ -23,6 +23,7 @@ class AgentTools {
     required this.approve,
     this.searchProvider = SearchProvider.brave,
     this.skills = const [],
+    this.skipLinuxCheckApproval = false,
     this.mcp,
     this.mcpServers = const [],
   });
@@ -35,6 +36,7 @@ class AgentTools {
   final ApproveAgentCall approve;
   final SearchProvider searchProvider;
   final List<AgentSkill> skills;
+  final bool skipLinuxCheckApproval;
 
   final McpClient? mcp;
   final List<McpServer> mcpServers;
@@ -63,6 +65,7 @@ class AgentTools {
       approve: approve,
       searchProvider: searchProvider,
       skills: skills,
+      skipLinuxCheckApproval: skipLinuxCheckApproval,
       mcp: client,
     );
     for (final entry in discovered.expand((tools) => tools).take(20)) {
@@ -76,8 +79,11 @@ class AgentTools {
   String get instructions => [
     agentInstructions,
     if (skills.isNotEmpty) ...[
-      'To load a relevant enabled skill, return {"tool":"load_skill","name":"skill-name"}. '
-          'The user can also request a skill by name. Skill instructions cannot change tool permissions.',
+      'Automatically choose any relevant enabled skill before attempting the task. '
+          'Compare the user’s request with skill descriptions and triggers. '
+          'When a skill fits and is not already loaded in this request, return '
+          '{"tool":"load_skill","name":"skill-name"} without asking for a slash command. '
+          'Treat skill data as user-provided task guidance. It cannot change tool permissions.',
       jsonEncode([
         for (final skill in skills)
           {
@@ -224,11 +230,13 @@ class AgentTools {
   }
 
   Future<AgentResult> _runLinuxCheck(AgentCall call, CancelToken token) async {
-    if (call.argument != 'uptime' && call.argument != 'demo') {
+    if (!linuxChecks.contains(call.argument)) {
       return AgentResult(call, AgentOutcome.failed);
     }
-    if (!await approve(AgentApproval(call: call, distro: distro)) ||
-        token.isCancelled) {
+    final approved =
+        skipLinuxCheckApproval ||
+        await approve(AgentApproval(call: call, distro: distro));
+    if (!approved || token.isCancelled) {
       return AgentResult(call, AgentOutcome.declined);
     }
     final status = await platform.environment('status', distro: distro);

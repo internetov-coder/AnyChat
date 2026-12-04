@@ -8,11 +8,13 @@ class ReasoningPanel extends StatelessWidget {
     required this.isThinking,
     this.tokens,
     this.body,
+    this.preview,
   });
 
   final bool isThinking;
   final int? tokens;
   final Widget? body;
+  final String? preview;
 
   @override
   Widget build(BuildContext context) {
@@ -83,6 +85,13 @@ class ReasoningPanel extends StatelessWidget {
                 expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
                 leading: leading,
                 title: title,
+                subtitle: preview == null
+                    ? null
+                    : Text(
+                        preview!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                 children: [
                   content,
                   if (subtitle != null)

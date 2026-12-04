@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:anychat/core/widgets/choice_sheet.dart';
+import 'package:anychat/features/agent/domain/agent_models.dart';
+import 'package:anychat/features/agent/domain/agent_result.dart';
+import 'package:anychat/features/agent/presentation/agent_result_card.dart';
 import 'package:anychat/core/widgets/text_entry_dialog.dart';
 import 'package:anychat/features/chat/domain/models.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_header.dart';
@@ -222,6 +225,88 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('agent keeps its tool and reasoning under one reply header', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 680);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    const call = AgentCall(AgentTool.runShell, 'fastfetch');
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        theme: ThemeData(brightness: Brightness.dark),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.6)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: ListView(
+            children: [
+              MessageBubble(
+                message: Message(
+                  id: 1,
+                  chatId: 1,
+                  branchId: 1,
+                  role: 'assistant',
+                  content: 'Final answer',
+                  reasoningText: 'Final reasoning',
+                  createdAt: DateTime.utc(2026),
+                ),
+                streamingText: '',
+                isStreaming: false,
+                isLast: true,
+                showRegenerate: true,
+                agentSteps: const [
+                  MessageReasoning(text: 'First reasoning'),
+                  AgentResultCard(
+                    call: call,
+                    inline: true,
+                    result: AgentResult(
+                      call,
+                      AgentOutcome.success,
+                      data: {
+                        'exitCode': 0,
+                        'stdout': 'OS: Alpine Linux',
+                        'stderr': '',
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final header = find.text('AnyChat');
+    final tool = find.text('Used: Linux check');
+    final panels = find.byType(MessageReasoning);
+    expect(header, findsOneWidget);
+    expect(panels, findsNWidgets(2));
+    expect(
+      tester.getTopLeft(header).dy,
+      lessThan(tester.getTopLeft(panels.first).dy),
+    );
+    expect(
+      tester.getTopLeft(panels.first).dy,
+      lessThan(tester.getTopLeft(tool).dy),
+    );
+    expect(
+      tester.getTopLeft(tool).dy,
+      lessThan(tester.getTopLeft(panels.last).dy),
+    );
+    await tester.tap(tool);
+    await tester.pumpAndSettle();
+    expect(find.text('Exit code 0\nOS: Alpine Linux'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('token-only reasoning fits with large text in dark theme', (
     tester,

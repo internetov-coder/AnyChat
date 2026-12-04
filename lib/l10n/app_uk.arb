@@ -286,5 +286,24 @@
         "type": "int"
       }
     }
+  },
+  "agentUsedTool": "Використано: {tool}",
+  "agentUsingTool": "Виконується: {tool}",
+  "agentSkillUsed": "Скіл",
+  "agentSkipLinuxCheckApproval": "Запускати діагностику без підтвердження",
+  "agentSkipLinuxCheckApprovalHint": "Для uptime, demo та fastfetch. Встановлення пакунків потребує підтвердження.",
+  "@agentUsedTool": {
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
+  "@agentUsingTool": {
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
   }
 }

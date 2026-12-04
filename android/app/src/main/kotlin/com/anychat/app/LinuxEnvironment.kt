@@ -66,6 +66,19 @@ internal class LinuxEnvironment(private val context: Context) {
                                 listOf("/bin/sh", "-c", "printf '%s\\n' 'AnyChat Alpine' && uname -m"),
                                 12,
                             )
+                            "fastfetch" -> {
+                                if (!File(root, "usr/bin/fastfetch").isFile) {
+                                    CommandResult(127, stderr = "Install the Alpine package fastfetch first")
+                                } else {
+                                    guest(
+                                        listOf(
+                                            "/usr/bin/fastfetch", "--config", "none", "--pipe",
+                                            "--logo", "none", "--structure", "OS:Kernel:Uptime:Packages:Memory",
+                                        ),
+                                        12,
+                                    )
+                                }
+                            }
                             else -> CommandResult(2, stderr = "Unsupported command")
                         }
                         else -> error("Unknown action")

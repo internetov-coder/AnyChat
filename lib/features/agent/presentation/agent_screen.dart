@@ -236,6 +236,7 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
     final searchProvider = ref.watch(agentSearchProvider).value;
     final search = ref.watch(agentSearchConfiguredProvider).value ?? false;
     final theme = Theme.of(context);
+    final skipApproval = ref.watch(skipLinuxCheckApprovalProvider).value;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.agentSettings)),
@@ -317,6 +318,21 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                         l10n.agentLinuxSetup,
                         style: theme.textTheme.bodySmall,
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      value: skipApproval ?? false,
+                      onChanged: _busy || skipApproval == null
+                          ? null
+                          : (value) => _working(l10n.loading, () async {
+                              await saveSkipLinuxCheckApproval(value);
+                              if (mounted) {
+                                ref.invalidate(skipLinuxCheckApprovalProvider);
+                                _status = null;
+                              }
+                            }),
+                      title: Text(l10n.agentSkipLinuxCheckApproval),
+                      subtitle: Text(l10n.agentSkipLinuxCheckApprovalHint),
                     ),
                   ],
                 ),

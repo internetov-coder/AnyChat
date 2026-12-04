@@ -19,6 +19,18 @@ final agentDistroProvider = FutureProvider<AgentDistro>(
   (ref) async => AgentDistro.alpine,
 );
 
+const _linuxApprovalKey = 'agent_skip_linux_check_approval';
+
+final skipLinuxCheckApprovalProvider = FutureProvider<bool>((ref) async {
+  final prefs = await SharedPreferences.getInstance();
+  return prefs.getBool(_linuxApprovalKey) ?? false;
+});
+
+Future<void> saveSkipLinuxCheckApproval(bool value) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setBool(_linuxApprovalKey, value);
+}
+
 String searchKeyFor(SearchProvider provider) => switch (provider) {
   SearchProvider.brave => agentSearchKey,
   SearchProvider.exa => _exaKey,

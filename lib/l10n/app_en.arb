@@ -286,5 +286,24 @@
         "type": "int"
       }
     }
+  },
+  "agentUsedTool": "Used: {tool}",
+  "agentUsingTool": "Using: {tool}",
+  "agentSkillUsed": "Skill",
+  "agentSkipLinuxCheckApproval": "Run Linux diagnostics directly",
+  "agentSkipLinuxCheckApprovalHint": "Applies to uptime, demo and fastfetch. Package installs still ask for approval.",
+  "@agentUsedTool": {
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
+  "@agentUsingTool": {
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
   }
 }

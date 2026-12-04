@@ -77,6 +77,27 @@ Write the Markdown instructions here.
   }
 }
 
+final _skillWords = RegExp(r'[\p{L}\p{N}_]+', unicode: true);
+
+List<AgentSkill> matchingSkills(String prompt, Iterable<AgentSkill> skills) {
+  String normalize(String text) => _skillWords
+      .allMatches(text.toLowerCase())
+      .map((match) => match.group(0)!)
+      .join(' ');
+
+  final words = ' ${normalize(prompt)} ';
+  return skills
+      .where((skill) {
+        if (!skill.enabled) return false;
+        return [skill.name, ...skill.triggers].any((phrase) {
+          final normalized = normalize(phrase);
+          return normalized.isNotEmpty && words.contains(' $normalized ');
+        });
+      })
+      .take(2)
+      .toList();
+}
+
 class AgentSkillStore {
   const AgentSkillStore();
 

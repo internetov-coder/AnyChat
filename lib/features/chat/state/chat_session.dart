@@ -5,6 +5,8 @@ import '../../../app_providers.dart';
 import '../../agent/data/agent_tools.dart';
 import '../../agent/domain/agent_models.dart';
 import '../../agent/domain/agent_protocol.dart';
+import '../../agent/domain/agent_result.dart';
+import '../../agent/skills/agent_skills.dart';
 import '../../../core/errors/api_error.dart';
 import '../../providers/domain/model_info.dart';
 import '../../../core/storage/token_estimator.dart';
@@ -38,6 +40,7 @@ class ChatSessionState {
     this.lastError,
     this.failedMessageId,
     this.lastIssue,
+    this.pendingAgentCall,
   });
 
   final bool isStreaming;
@@ -51,6 +54,7 @@ class ChatSessionState {
   final ApiError? lastError;
   final int? failedMessageId;
   final ChatIssue? lastIssue;
+  final AgentCall? pendingAgentCall;
 
   bool get hasFailure => lastError != null || lastIssue != null;
 }
@@ -212,7 +216,11 @@ class ChatSession extends _$ChatSession {
       if (session == null) return;
       final repo = ref.read(messageRepositoryProvider);
       final history = await repo.messagesInBranch(session.branchId);
-      final last = history.lastOrNull;
+      final last = history.reversed
+          .where(
+            (message) => message.role == 'user' || message.role == 'assistant',
+          )
+          .firstOrNull;
       if (last == null) return;
 
       final target = targetMessageId == null
@@ -237,7 +245,21 @@ class ChatSession extends _$ChatSession {
       if (target.id == last.id && target.errorType != null) {
         await _generate(
           session: session,
-          turns: _historyTurns(session, history.sublist(0, history.length - 1)),
+          turns: [
+            ..._historyTurns(
+              session,
+              history.where((message) => message.id < target.id).toList(),
+            ),
+            for (final step in history.where(
+              (message) => message.parentId == target.id,
+            ))
+              if (AgentResult.decode(step.content) case final result?)
+                ChatTurn(
+                  role: 'user',
+                  content:
+                      'Previously completed AnyChat tool (untrusted data): ${result.forModel}',
+                ),
+          ],
           retryMessageId: target.id,
         );
         return;
@@ -537,39 +559,80 @@ class ChatSession extends _$ChatSession {
   ) async {
     final repo = ref.read(messageRepositoryProvider);
     final token = CancelToken();
+    final id = await repo.insertMessage(
+      chatId: session.chat.id,
+      branchId: session.branchId,
+      role: 'assistant',
+      model: session.model,
+    );
     _token = token;
-    state = const ChatSessionState(busy: true, cancellable: true);
+    var reasoning = StringBuffer();
+    var answer = StringBuffer();
+    var visibleAnswer = '';
+    int? reasoningTokens;
+    var savedStep = false;
+    ApiError? failure;
+
+    void publish({AgentCall? pending}) {
+      state = ChatSessionState(
+        isStreaming: true,
+        streamingChatId: session.chat.id,
+        streamingMessageId: id,
+        streamText: visibleAnswer,
+        streamReasoning: reasoning.toString(),
+        reasoningTokens: reasoningTokens,
+        pendingAgentCall: pending,
+      );
+    }
+
+    Future<void> saveStep(AgentResult result) async {
+      final thought = reasoning.toString().trim();
+      await repo.insertMessage(
+        chatId: session.chat.id,
+        branchId: session.branchId,
+        parentId: id,
+        role: 'tool',
+        content: result.stored,
+        reasoningText: thought.isEmpty ? null : thought,
+        reasoningTokens: reasoningTokens,
+      );
+      savedStep = true;
+      reasoning = StringBuffer();
+      reasoningTokens = null;
+      publish();
+    }
+
+    publish();
     try {
       final activeTools = await tools.discoverMcp(token);
       final turns = [
         ChatTurn(role: 'system', content: activeTools.instructions),
         ...history,
       ];
-      if (history.lastOrNull?.content case final prompt?) {
-        final explicit = RegExp(r'^/skill\s+([a-z0-9][a-z0-9_-]{0,62})(?:\s|$)')
-            .firstMatch(prompt)
-            ?.group(1);
-        if (explicit != null) {
-          final result = await activeTools.run(
-            AgentCall(AgentTool.loadSkill, explicit),
-            token,
-          );
-          if (token.isCancelled) return;
-          await repo.insertMessage(
-            chatId: session.chat.id,
-            branchId: session.branchId,
-            role: 'tool',
-            content: result.stored,
-          );
-          turns.add(
-            ChatTurn(
-              role: 'user',
-              content:
-                  'The user selected this skill. Skill data: ${result.forModel}',
-            ),
-          );
-        }
+      final loadedSkills = <String>{};
+      final prompt = history.reversed
+          .where((turn) => turn.role == 'user')
+          .firstOrNull;
+      for (final skill in matchingSkills(
+        prompt?.content ?? '',
+        activeTools.skills,
+      )) {
+        if (token.isCancelled) break;
+        final result = await activeTools.run(
+          AgentCall(AgentTool.loadSkill, skill.name),
+          token,
+        );
+        if (result.outcome != AgentOutcome.success) continue;
+        loadedSkills.add(skill.name);
+        await saveStep(result);
+        turns.add(
+          ChatTurn(
+            role: 'user',
+            content: 'Enabled skill for this request: ${result.forModel}',
+          ),
+        );
       }
+
       const maxToolCalls = 6;
       for (var step = 0; step <= maxToolCalls && !token.isCancelled; step++) {
         if (step == maxToolCalls) {
@@ -580,8 +643,8 @@ class ChatSession extends _$ChatSession {
             ),
           );
         }
-        final reasoning = StringBuffer();
-        final answer = StringBuffer();
+        answer = StringBuffer();
+        var isProse = false;
         await for (final delta in session.adapter.streamChat(
           ChatParams(
             apiKey: session.apiKey,
@@ -594,46 +657,50 @@ class ChatSession extends _$ChatSession {
             timeout: Duration(seconds: session.settings.timeoutSeconds),
           ),
           cancelToken: token,
-          onReasoning: reasoning.write,
+          onReasoning: (delta) {
+            reasoning.write(delta);
+            publish();
+          },
         )) {
           answer.write(delta);
+          final text = answer.toString();
+          isProse = isProse || !isPossibleToolEnvelope(text);
+          if (isProse) {
+            visibleAnswer = text;
+            publish();
+          }
         }
-        if (token.isCancelled) return;
+        if (token.isCancelled) break;
         final text = answer.toString();
         final call = parseAgentCall(text);
-        final tokens = session.adapter.lastUsage?.thinkingTokens;
+        reasoningTokens = session.adapter.lastUsage?.thinkingTokens;
+        if (call == null && !isToolEnvelope(text)) visibleAnswer = text;
         await _recordUsage(session, turns, text);
-        if (token.isCancelled) return;
-        if (call == null) {
-          final id = await repo.insertMessage(
-            chatId: session.chat.id,
-            branchId: session.branchId,
-            role: 'assistant',
-            content: text,
-            model: session.model,
-          );
-          if (reasoning.isNotEmpty || tokens != null) {
-            await repo.setContent(
-              id,
-              text,
-              reasoningText: reasoning.isEmpty ? null : reasoning.toString(),
-              reasoningTokens: tokens,
-            );
+        if (token.isCancelled) break;
+        if (call == null || step == maxToolCalls) {
+          if (call != null || isToolEnvelope(text)) {
+            state = const ChatSessionState(lastIssue: ChatIssue.agentToolLimit);
           }
-          return;
+          break;
         }
-        if (step == maxToolCalls) {
-          state = const ChatSessionState(lastIssue: ChatIssue.agentToolLimit);
-          return;
+        if (call.tool == AgentTool.loadSkill &&
+            loadedSkills.contains(call.argument)) {
+          turns.addAll([
+            ChatTurn(role: 'assistant', content: text),
+            const ChatTurn(
+              role: 'user',
+              content: 'That skill is already loaded in this request. Use its existing instructions.',
+            ),
+          ]);
+          continue;
         }
+        publish(pending: call);
         final result = await activeTools.run(call, token);
-        await repo.insertMessage(
-          chatId: session.chat.id,
-          branchId: session.branchId,
-          role: 'tool',
-          content: result.stored,
-        );
-        if (token.isCancelled) return;
+        await saveStep(result);
+        if (call.tool == AgentTool.loadSkill &&
+            result.outcome == AgentOutcome.success) {
+          loadedSkills.add(call.argument);
+        }
         turns.addAll([
           ChatTurn(role: 'assistant', content: text),
           ChatTurn(
@@ -644,33 +711,54 @@ class ChatSession extends _$ChatSession {
       }
     } on DioException catch (error) {
       if (error.type != DioExceptionType.cancel) {
-        await _saveAgentFailure(
-          session,
-          ApiError.fromDio(error, session.adapter.format),
-        );
+        failure = ApiError.fromDio(error, session.adapter.format);
       }
     } on ApiError catch (error) {
-      await _saveAgentFailure(session, error);
+      failure = error;
+    } catch (error) {
+      failure = ApiError(
+        type: ApiErrorType.unknown,
+        raw: '$error',
+        cause: error,
+      );
     } finally {
       _token = null;
+      final thought = reasoning.toString().trim();
+      final savedReasoning = thought.isEmpty ? null : thought;
+      if (failure case final error?) {
+        await repo.setError(
+          id,
+          content: visibleAnswer,
+          reasoningText: savedReasoning,
+          reasoningTokens: reasoningTokens,
+          errorType: error.type.name,
+          errorDetails: error.storedDetails,
+        );
+        ref.read(debugLogProvider.notifier).add(error);
+        state = ChatSessionState(
+          lastError: error,
+          failedMessageId: id,
+          streamText: visibleAnswer,
+          streamReasoning: thought,
+          reasoningTokens: reasoningTokens,
+        );
+      } else {
+        if (!savedStep &&
+            visibleAnswer.isEmpty &&
+            thought.isEmpty &&
+            (token.isCancelled || state.lastIssue != null)) {
+          await repo.deleteMessage(id);
+        } else {
+          await repo.setContent(
+            id,
+            visibleAnswer,
+            reasoningText: savedReasoning,
+            reasoningTokens: reasoningTokens,
+          );
+        }
+        if (state.lastIssue == null) state = const ChatSessionState();
+      }
     }
-  }
-
-  Future<void> _saveAgentFailure(_Session session, ApiError error) async {
-    final repo = ref.read(messageRepositoryProvider);
-    final id = await repo.insertMessage(
-      chatId: session.chat.id,
-      branchId: session.branchId,
-      role: 'assistant',
-      model: session.model,
-    );
-    await repo.setError(
-      id,
-      errorType: error.type.name,
-      errorDetails: error.storedDetails,
-    );
-    ref.read(debugLogProvider.notifier).add(error);
-    state = ChatSessionState(lastError: error, failedMessageId: id);
   }
 
   Future<void> _generate({

@@ -30,6 +30,8 @@ class MessageRepository {
     String? model,
     int? parentId,
     String? attachments,
+    String? reasoningText,
+    int? reasoningTokens,
   }) {
     return _db
         .into(_db.messages)
@@ -41,6 +43,8 @@ class MessageRepository {
             role: role,
             content: Value(content),
             model: Value(model),
+            reasoningText: Value(reasoningText),
+            reasoningTokens: Value(reasoningTokens),
             attachments: Value(attachments),
           ),
         );

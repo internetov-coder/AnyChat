@@ -232,7 +232,9 @@ class ChatRepository {
       sourceBranchId: sourceBranchId,
       name: name,
       forkedFromMessageId: messageId,
-      include: (t) => t.id.isSmallerOrEqualValue(messageId),
+      include: (t) =>
+          t.id.isSmallerOrEqualValue(messageId) |
+          (t.parentId.equals(messageId) & t.role.equals('tool')),
     );
   }
 

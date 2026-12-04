@@ -20,6 +20,7 @@ import '../../home/chat_drawer.dart';
 import '../../settings/app_settings.dart';
 import '../../settings/state/settings_controller.dart';
 import '../domain/answer_variants.dart';
+import '../domain/agent_timeline.dart';
 import '../domain/models.dart';
 import '../state/chat_providers.dart';
 import '../state/chat_session.dart';
@@ -110,6 +111,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       skills: skills,
       mcp: mcp,
       mcpServers: mcpServers,
+      skipLinuxCheckApproval:
+          workspace && await ref.read(skipLinuxCheckApprovalProvider.future),
       keys: keys,
       workspace: folder,
       distro: distro,
@@ -518,6 +521,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     ChatSessionState session,
   ) {
     final branchId = chat.activeBranchId;
+    final agentSteps = agentStepsByReply(messages);
+    final nestedTools = {
+      for (final steps in agentSteps.values)
+        for (final item in steps) item.id,
+    };
     final lastMessageId = messages.reversed
         .where((message) => message.role != 'tool')
         .firstOrNull
@@ -569,14 +577,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _firstSendChatId = null;
     return ChatTimeline(
       key: ValueKey((chat.id, branchId)),
-      messages: messages,
+      messages: [
+        for (final message in messages)
+          if (!nestedTools.contains(message.id)) message,
+      ],
       animateInitialMessages: animateInitialMessages,
       itemBuilder: (message, _) {
         if (message.role == 'tool') {
           final result = AgentResult.decode(message.content);
           return result == null
               ? const SizedBox.shrink()
-              : AgentResultCard(result: result);
+              : AgentResultCard(call: result.call, result: result);
         }
         final isLast = message.id == lastMessageId;
         final isAssistant = message.role == 'assistant';
@@ -629,6 +640,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     .regenerate(chat.id, targetMessageId: message.id)
               : null,
           branchPager: branchPager,
+          agentSteps: [
+            for (final step in agentSteps[message.id] ?? const <Message>[]) ...[
+              if ((step.reasoningText?.isNotEmpty ?? false) ||
+                  (step.reasoningTokens ?? 0) > 0)
+                MessageReasoning(
+                  key: PageStorageKey(('step', step.id)),
+                  text: step.reasoningText ?? '',
+                  tokens: step.reasoningTokens,
+                ),
+              if (AgentResult.decode(step.content) case final result?)
+                AgentResultCard(
+                  key: PageStorageKey(('tool', step.id)),
+                  call: result.call,
+                  result: result,
+                  inline: true,
+                ),
+            ],
+          ],
+          pendingAgentTool: isStreaming && session.pendingAgentCall != null
+              ? AgentResultCard(call: session.pendingAgentCall!, inline: true)
+              : null,
         );
       },
     );

@@ -286,5 +286,24 @@
         "type": "int"
       }
     }
+  },
+  "agentUsedTool": "Использовано: {tool}",
+  "agentUsingTool": "Выполняется: {tool}",
+  "agentSkillUsed": "Скилл",
+  "agentSkipLinuxCheckApproval": "Запускать диагностику без подтверждения",
+  "agentSkipLinuxCheckApprovalHint": "Для uptime, demo и fastfetch. Установка пакетов требует подтверждения.",
+  "@agentUsedTool": {
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
+  "@agentUsingTool": {
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
   }
 }

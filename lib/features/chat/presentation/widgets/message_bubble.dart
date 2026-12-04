@@ -37,6 +37,8 @@ class MessageBubble extends StatelessWidget {
     this.onBranch,
     this.onRegenerate,
     this.branchPager,
+    this.agentSteps = const [],
+    this.pendingAgentTool,
   });
 
   final Message message;
@@ -51,6 +53,8 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onBranch;
   final VoidCallback? onRegenerate;
   final BranchPager? branchPager;
+  final List<Widget> agentSteps;
+  final Widget? pendingAgentTool;
 
   @override
   Widget build(BuildContext context) {
@@ -104,20 +108,29 @@ class MessageBubble extends StatelessWidget {
             ],
           ),
         ),
+      ...agentSteps,
       if (showReasoning)
-        ReasoningPanel(
+        MessageReasoning(
           key: PageStorageKey(('reasoning', message.id)),
-          isThinking: generating && text.trim().isEmpty,
+          isThinking:
+              generating && text.trim().isEmpty && pendingAgentTool == null,
+          showPreview: generating,
           tokens: tokens,
-          body: reasoning.isEmpty
-              ? null
-              : _MessageBody(content: reasoning, isUser: false),
+          text: reasoning,
         ),
-      if (generating && text.isEmpty && !showReasoning)
+      ?pendingAgentTool,
+      if (generating &&
+          text.isEmpty &&
+          !showReasoning &&
+          pendingAgentTool == null)
         Text(l10n.generating, style: generatingStyle)
       else if (text.isNotEmpty)
         _MessageBody(content: text, isUser: isUser, streaming: generating)
-      else if (!generating && error == null && !isUser && !showReasoning)
+      else if (!generating &&
+          error == null &&
+          !isUser &&
+          !showReasoning &&
+          agentSteps.isEmpty)
         Text(l10n.emptyReply, style: generatingStyle),
       if (!isUser)
         AnimatedSize(
@@ -237,6 +250,36 @@ class MessageBubble extends StatelessWidget {
       ),
     );
   }
+}
+
+class MessageReasoning extends StatelessWidget {
+  const MessageReasoning({
+    super.key,
+    this.isThinking = false,
+    this.showPreview = false,
+    required this.text,
+    this.tokens,
+  });
+
+  final bool isThinking;
+  final bool showPreview;
+  final String text;
+  final int? tokens;
+
+  String _tail(String value) {
+    final runes = value.runes.toList();
+    return String.fromCharCodes(
+      runes.skip(runes.length > 160 ? runes.length - 160 : 0),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ReasoningPanel(
+    isThinking: isThinking,
+    tokens: tokens,
+    preview: showPreview && text.isNotEmpty ? _tail(text) : null,
+    body: text.isEmpty ? null : _MessageBody(content: text, isUser: false),
+  );
 }
 
 class _BranchPager extends StatelessWidget {
