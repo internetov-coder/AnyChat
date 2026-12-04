@@ -69,7 +69,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Agent'));
     await tester.pumpAndSettle();
-    expect(find.text('Alpine'), findsOneWidget);
     expect(find.text('Project'), findsOneWidget);
     expect(find.text('Install environment'), findsNothing);
     final check = find
@@ -81,6 +80,7 @@ void main() {
       scrollable: find.byType(Scrollable),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Alpine'), findsOneWidget);
     expect(check, findsOneWidget);
     await tester.tap(check);
     await tester.pumpAndSettle();

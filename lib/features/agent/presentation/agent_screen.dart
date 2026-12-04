@@ -246,7 +246,7 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
           children: [
             SegmentedSurface(
               first: true,
-              last: false,
+              last: true,
               child: ListTile(
                 leading: const Icon(Icons.folder_open_rounded),
                 title: Text(l10n.agentWorkspace),
@@ -261,55 +261,6 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                           _status = null;
                         }
                       }),
-              ),
-            ),
-            SegmentedSurface(
-              first: false,
-              last: false,
-              child: ListTile(
-                leading: const Icon(Icons.travel_explore_rounded),
-                title: Text(l10n.agentSearchProvider),
-                subtitle: Text(searchProvider?.label ?? l10n.loading),
-                trailing: const Icon(Icons.expand_more_rounded),
-                onTap: _busy || searchProvider == null
-                    ? null
-                    : () => _chooseSearch(searchProvider),
-              ),
-            ),
-            SegmentedSurface(
-              first: false,
-              last: true,
-              child: ListTile(
-                leading: const Icon(Icons.key_rounded),
-                title: Text(l10n.apiKeyLabel),
-                subtitle: Text(
-                  search ? l10n.agentSearchConfigured : l10n.agentSearchKeyHint,
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: _busy || searchProvider == null
-                    ? null
-                    : () => _configureSearch(searchProvider),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.auto_awesome_outlined),
-                title: Text(l10n.agentSkills),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(builder: (_) => const AgentSkillsScreen()),
-                ),
-              ),
-            ),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.cable_rounded),
-                title: Text(l10n.agentMcp),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(builder: (_) => const McpScreen()),
-                ),
               ),
             ),
             const SizedBox(height: 16),
@@ -390,6 +341,56 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                 padding: const EdgeInsets.all(12),
                 child: SelectableText(text, style: theme.textTheme.bodySmall),
               ),
+            const SizedBox(height: 12),
+            SegmentedSurface(
+              first: true,
+              last: false,
+              child: ListTile(
+                leading: const Icon(Icons.travel_explore_rounded),
+                title: Text(l10n.agentSearchProvider),
+                subtitle: Text(searchProvider?.label ?? l10n.loading),
+                trailing: const Icon(Icons.expand_more_rounded),
+                onTap: _busy || searchProvider == null
+                    ? null
+                    : () => _chooseSearch(searchProvider),
+              ),
+            ),
+            SegmentedSurface(
+              first: false,
+              last: true,
+              child: ListTile(
+                leading: const Icon(Icons.key_rounded),
+                title: Text(l10n.apiKeyLabel),
+                subtitle: Text(
+                  search ? l10n.agentSearchConfigured : l10n.agentSearchKeyHint,
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: _busy || searchProvider == null
+                    ? null
+                    : () => _configureSearch(searchProvider),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.auto_awesome_outlined),
+                title: Text(l10n.agentSkills),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const AgentSkillsScreen()),
+                ),
+              ),
+            ),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.cable_rounded),
+                title: Text(l10n.agentMcp),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const McpScreen()),
+                ),
+              ),
+            ),
           ],
         ),
       ),
