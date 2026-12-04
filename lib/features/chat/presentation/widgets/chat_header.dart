@@ -8,11 +8,18 @@ import '../../../models/presentation/models_screen.dart';
 import '../../../settings/state/settings_controller.dart';
 
 class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
-  const ChatHeader({super.key, this.title, this.onNewChat, this.branchMenu});
+  const ChatHeader({
+    super.key,
+    this.title,
+    this.onNewChat,
+    this.branchMenu,
+    this.toolMenu,
+  });
 
   final String? title;
   final VoidCallback? onNewChat;
   final Widget? branchMenu;
+  final Widget? toolMenu;
 
   static const double _height = 64;
 
@@ -89,6 +96,7 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
       ),
       actions: <Widget>[
         ?branchMenu,
+        ?toolMenu,
         if (onNewChat != null)
           IconButton.filledTonal(
             tooltip: l10n.newChat,

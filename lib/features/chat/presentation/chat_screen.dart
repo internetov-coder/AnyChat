@@ -7,6 +7,12 @@ import '../../../core/errors/error_localizer.dart';
 import '../../../core/widgets/screen_notice.dart';
 import '../../../core/storage/token_estimator.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../agent/data/agent_tools.dart';
+import '../../agent/domain/agent_result.dart';
+import '../../agent/presentation/agent_approval.dart';
+import '../../agent/presentation/agent_result_card.dart';
+import '../../agent/presentation/agent_screen.dart';
+import '../../agent/state/agent_state.dart';
 import '../../home/chat_drawer.dart';
 import '../../settings/app_settings.dart';
 import '../../settings/state/settings_controller.dart';
@@ -36,6 +42,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _focus = FocusNode();
   Key _composerKey = UniqueKey();
   int? _firstSendChatId;
+  bool _agentEnabled = false;
+  bool _menuOperation = false;
 
   @override
   void didUpdateWidget(covariant ChatScreen oldWidget) {
@@ -43,6 +51,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (oldWidget.chatId == widget.chatId) return;
     if (widget.chatId != null && widget.chatId == _firstSendChatId) return;
     _firstSendChatId = null;
+    _agentEnabled = false;
     _composerKey = UniqueKey();
     _draft.clear();
     _focus.unfocus();
@@ -65,46 +74,175 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _focus.requestFocus();
   }
 
+  Future<AgentTools> _tools({required bool workspace}) async {
+    final platform = ref.read(agentPlatformProvider);
+    final keys = ref.read(keyStoreProvider);
+    final search = ref.read(webSearchProvider);
+    final distro = await ref.read(agentDistroProvider.future);
+    final folder = workspace ? await platform.workspace() : null;
+    final composer = _composerKey;
+    return AgentTools(
+      platform: platform,
+      search: search,
+      keys: keys,
+      workspace: folder,
+      distro: distro,
+      approve: (request) async {
+        if (!mounted || _composerKey != composer) return false;
+        return showAgentApproval(context, request);
+      },
+    );
+  }
+
+  Future<bool> _withChat(
+    Future<bool> Function(int, VoidCallback) run, {
+    required String title,
+    required VoidCallback onAccepted,
+  }) async {
+    final chatId = widget.chatId;
+    if (chatId != null) return run(chatId, onAccepted);
+    final shell = ref.read(currentChatProvider.notifier);
+    final repo = ref.read(chatRepositoryProvider);
+    final composerKey = _composerKey;
+    final created = await repo.createChat(title: title);
+    var saved = false;
+    void accepted() {
+      saved = true;
+      if (!mounted ||
+          _composerKey != composerKey ||
+          ref.read(currentChatProvider).value != null) {
+        return;
+      }
+      onAccepted();
+      _firstSendChatId = created.chatId;
+      shell.open(created.chatId);
+    }
+
+    try {
+      final completed = await run(created.chatId, accepted);
+      if (completed && !saved) accepted();
+      return completed;
+    } finally {
+      if (!saved) await repo.deleteChat(created.chatId);
+    }
+  }
+
   Future<bool> _send(
     String text,
     List<ChatAttachment> attachments,
     VoidCallback onAccepted,
   ) async {
     final session = ref.read(chatSessionProvider.notifier);
-    final chatId = widget.chatId;
-    if (chatId != null) {
-      return session.send(
-        chatId,
-        text,
-        attachments: attachments,
-        onAccepted: onAccepted,
-      );
-    }
-    final shell = ref.read(currentChatProvider.notifier);
-    final repo = ref.read(chatRepositoryProvider);
-    final composerKey = _composerKey;
+    final title = AppLocalizations.of(context).newChat;
+    final tools = _agentEnabled ? await _tools(workspace: true) : null;
+    if (!mounted) return false;
+    return _withChat(
+      (id, accepted) => tools == null
+          ? session.send(
+              id,
+              text,
+              attachments: attachments,
+              onAccepted: accepted,
+            )
+          : session.sendWithAgent(
+              id,
+              text,
+              attachments,
+              tools: tools,
+              onAccepted: accepted,
+            ),
+      title: title,
+      onAccepted: onAccepted,
+    );
+  }
+
+  Future<void> _showChatTools() async {
     final l10n = AppLocalizations.of(context);
-    final created = await repo.createChat(title: l10n.newChat);
-    var saved = false;
-    try {
-      return await session.send(
-        created.chatId,
-        text,
-        attachments: attachments,
-        onAccepted: () {
-          saved = true;
-          if (!mounted ||
-              _composerKey != composerKey ||
-              ref.read(currentChatProvider).value != null) {
-            return;
-          }
-          onAccepted();
-          _firstSendChatId = created.chatId;
-          shell.open(created.chatId);
-        },
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        top: false,
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          children: [
+            SwitchListTile(
+              secondary: const Icon(Icons.smart_toy_outlined),
+              title: Text(l10n.agentMode),
+              subtitle: Text(l10n.agentModeHint),
+              value: _agentEnabled,
+              onChanged: (_) => Navigator.pop(sheet, 'toggle'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.travel_explore_rounded),
+              title: Text(l10n.agentWebSearch),
+              onTap: () => Navigator.pop(sheet, 'search'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.tune_rounded),
+              title: Text(l10n.agentSettings),
+              onTap: () => Navigator.pop(sheet, 'settings'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case 'toggle':
+        setState(() => _agentEnabled = !_agentEnabled);
+      case 'settings':
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute(builder: (_) => const AgentScreen()),
+        );
+      case 'search':
+        await _searchWeb();
+    }
+  }
+
+  Future<void> _searchWeb() async {
+    final l10n = AppLocalizations.of(context);
+    final query = await showTextEntryDialog(context, '', (dialog, controller) {
+      void submit() => Navigator.pop(dialog, controller.text.trim());
+      return AlertDialog(
+        scrollable: true,
+        title: Text(l10n.agentWebSearch),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 400,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (_) => submit(),
+          decoration: InputDecoration(labelText: l10n.agentSearchQuery),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(onPressed: submit, child: Text(l10n.agentSearchAction)),
+        ],
       );
+    });
+    if (!mounted || query == null || query.isEmpty || _menuOperation) return;
+    setState(() => _menuOperation = true);
+    try {
+      final session = ref.read(chatSessionProvider.notifier);
+      final tools = await _tools(workspace: false);
+      if (!mounted) return;
+      await _withChat(
+        (id, _) => session.searchWeb(id, query, tools),
+        title: deriveChatTitle(query),
+        onAccepted: () {},
+      );
+    } catch (_) {
+      if (mounted) showChatError(context, l10n.agentOperationFailed);
     } finally {
-      if (!saved) await repo.deleteChat(created.chatId);
+      if (mounted) setState(() => _menuOperation = false);
     }
   }
 
@@ -262,6 +400,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     return Scaffold(
       appBar: ChatHeader(
         title: chat?.title,
+        toolMenu: IconButton.filledTonal(
+          tooltip: l10n.agentTools,
+          isSelected: _agentEnabled,
+          onPressed: busy || _menuOperation ? null : _showChatTools,
+          icon: const Icon(Icons.extension_outlined, size: 20),
+          selectedIcon: const Icon(Icons.smart_toy_rounded, size: 20),
+        ),
         onNewChat: chatId == null ? null : _startNewChat,
         branchMenu: chatId == null || branches.length < 2
             ? null
@@ -307,12 +452,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     child: conversation,
                   ),
                 ),
+                if (session.busy && session.cancellable && !session.isStreaming)
+                  const LinearProgressIndicator(minHeight: 2),
                 ChatComposer(
                   key: _composerKey,
                   controller: _draft,
                   focusNode: _focus,
                   keyboardVisible: keyboardVisible,
-                  isBusy: busy || chatId != null && chat == null,
+                  isBusy:
+                      busy || _menuOperation || chatId != null && chat == null,
                   canStop: session.isStreaming || session.cancellable,
                   onStop: () => ref.read(chatSessionProvider.notifier).stop(),
                   onSend: _send,
@@ -344,6 +492,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     ChatSessionState session,
   ) {
     final branchId = chat.activeBranchId;
+    final lastMessageId = messages.reversed
+        .where((message) => message.role != 'tool')
+        .firstOrNull
+        ?.id;
     final replyVariants = answerVariants(
       branches: branches,
       messages: allMessages,
@@ -393,8 +545,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       key: ValueKey((chat.id, branchId)),
       messages: messages,
       animateInitialMessages: animateInitialMessages,
-      itemBuilder: (message, index) {
-        final isLast = index == 0;
+      itemBuilder: (message, _) {
+        if (message.role == 'tool') {
+          final result = AgentResult.decode(message.content);
+          return result == null
+              ? const SizedBox.shrink()
+              : AgentResultCard(result: result);
+        }
+        final isLast = message.id == lastMessageId;
         final isAssistant = message.role == 'assistant';
         final isStreaming =
             session.isStreaming && session.streamingMessageId == message.id;
@@ -528,6 +686,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ChatIssue.noChat => l10n.errNoChat,
       ChatIssue.noProvider => l10n.errNoProvider,
       ChatIssue.unsupportedAttachment => l10n.unsupportedForModel,
+      ChatIssue.agentToolLimit => l10n.agentToolLimit,
     };
   }
 }

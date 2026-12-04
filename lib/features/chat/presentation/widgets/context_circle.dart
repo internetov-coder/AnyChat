@@ -18,7 +18,7 @@ import '../../domain/models.dart';
   final approximate =
       override == null && (window == null || settings.modelContextApproximate);
   final conversation = messages
-      .where((message) => message.role != 'system')
+      .where((message) => message.role == 'user' || message.role == 'assistant')
       .toList();
   final depth = settings.historyDepth;
   final recent = depth != null && depth > 0 && conversation.length > depth

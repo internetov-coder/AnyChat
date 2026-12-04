@@ -2,6 +2,9 @@ import 'package:dio/dio.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../app_providers.dart';
+import '../../agent/data/agent_tools.dart';
+import '../../agent/domain/agent_models.dart';
+import '../../agent/domain/agent_protocol.dart';
 import '../../../core/errors/api_error.dart';
 import '../../providers/domain/model_info.dart';
 import '../../../core/storage/token_estimator.dart';
@@ -13,7 +16,14 @@ import '../domain/models.dart';
 
 part 'chat_session.g.dart';
 
-enum ChatIssue { noKey, noModel, noChat, noProvider, unsupportedAttachment }
+enum ChatIssue {
+  noKey,
+  noModel,
+  noChat,
+  noProvider,
+  unsupportedAttachment,
+  agentToolLimit,
+}
 
 class ChatSessionState {
   const ChatSessionState({
@@ -128,6 +138,22 @@ class ChatSession extends _$ChatSession {
     String text, {
     List<ChatAttachment> attachments = const <ChatAttachment>[],
     void Function()? onAccepted,
+  }) => _send(chatId, text, attachments, onAccepted: onAccepted);
+
+  Future<bool> sendWithAgent(
+    int chatId,
+    String text,
+    List<ChatAttachment> attachments, {
+    required AgentTools tools,
+    void Function()? onAccepted,
+  }) => _send(chatId, text, attachments, onAccepted: onAccepted, tools: tools);
+
+  Future<bool> _send(
+    int chatId,
+    String text,
+    List<ChatAttachment> attachments, {
+    void Function()? onAccepted,
+    AgentTools? tools,
   }) async {
     var saved = false;
     await _run(false, () async {
@@ -162,7 +188,12 @@ class ChatSession extends _$ChatSession {
       }
 
       final fresh = await repo.messagesInBranch(session.branchId);
-      await _generate(session: session, turns: _historyTurns(session, fresh));
+      final turns = _historyTurns(session, fresh);
+      if (tools == null) {
+        await _generate(session: session, turns: turns);
+      } else {
+        await _generateWithAgent(session, turns, tools);
+      }
       return true;
     });
     return saved;
@@ -427,7 +458,11 @@ class ChatSession extends _$ChatSession {
     bool withAttachments = true,
   }) {
     final system = _systemTurnFor(session);
-    var source = history.where((message) => message.role != 'system').toList();
+    var source = history
+        .where(
+          (message) => message.role == 'user' || message.role == 'assistant',
+        )
+        .toList();
     final depth = session.settings.historyDepth;
     if (depth != null && depth > 0 && source.length > depth) {
       source = source.sublist(source.length - depth);
@@ -452,6 +487,131 @@ class ChatSession extends _$ChatSession {
             ],
           ),
     ];
+  }
+
+  Future<bool> searchWeb(int chatId, String query, AgentTools tools) =>
+      _run(false, () async {
+        final chats = ref.read(chatRepositoryProvider);
+        final chat = await chats.getChat(chatId);
+        if (chat == null) return false;
+        final branch = await chats.ensureActiveBranch(chatId, chat);
+        final token = CancelToken();
+        _token = token;
+        state = const ChatSessionState(busy: true, cancellable: true);
+        try {
+          final result = await tools.run(
+            AgentCall(AgentTool.webSearch, query),
+            token,
+          );
+          if (token.isCancelled) return false;
+          await ref
+              .read(messageRepositoryProvider)
+              .insertMessage(
+                chatId: chatId,
+                branchId: branch,
+                role: 'tool',
+                content: result.stored,
+              );
+          return true;
+        } finally {
+          _token = null;
+        }
+      });
+
+  Future<void> _generateWithAgent(
+    _Session session,
+    List<ChatTurn> history,
+    AgentTools tools,
+  ) async {
+    final repo = ref.read(messageRepositoryProvider);
+    final token = CancelToken();
+    _token = token;
+    state = const ChatSessionState(busy: true, cancellable: true);
+    final turns = [
+      const ChatTurn(role: 'system', content: agentInstructions),
+      ...history,
+    ];
+    try {
+      const maxToolCalls = 6;
+      for (var step = 0; step <= maxToolCalls && !token.isCancelled; step++) {
+        if (step == maxToolCalls) {
+          turns.add(
+            const ChatTurn(
+              role: 'user',
+              content: 'Tool budget is exhausted. Summarize the actual results for the user without calling tools.',
+            ),
+          );
+        }
+        final reasoning = StringBuffer();
+        final answer = StringBuffer();
+        await for (final delta in session.adapter.streamChat(
+          ChatParams(
+            apiKey: session.apiKey,
+            baseUrl: session.baseUrl,
+            model: session.model,
+            userAgent: session.userAgent,
+            turns: turns,
+            reasoningEffort: session.reasoningEffort,
+            maxTokens: session.settings.maxTokens,
+            timeout: Duration(seconds: session.settings.timeoutSeconds),
+          ),
+          cancelToken: token,
+          onReasoning: reasoning.write,
+        )) {
+          answer.write(delta);
+        }
+        if (token.isCancelled) return;
+        final text = answer.toString();
+        final call = parseAgentCall(text);
+        final tokens = session.adapter.lastUsage?.thinkingTokens;
+        await _recordUsage(session, turns, text);
+        if (token.isCancelled) return;
+        if (call == null) {
+          final id = await repo.insertMessage(
+            chatId: session.chat.id,
+            branchId: session.branchId,
+            role: 'assistant',
+            content: text,
+            model: session.model,
+          );
+          if (reasoning.isNotEmpty || tokens != null) {
+            await repo.setContent(
+              id,
+              text,
+              reasoningText: reasoning.isEmpty ? null : reasoning.toString(),
+              reasoningTokens: tokens,
+            );
+          }
+          return;
+        }
+        if (step == maxToolCalls) {
+          state = const ChatSessionState(lastIssue: ChatIssue.agentToolLimit);
+          return;
+        }
+        final result = await tools.run(call, token);
+        await repo.insertMessage(
+          chatId: session.chat.id,
+          branchId: session.branchId,
+          role: 'tool',
+          content: result.stored,
+        );
+        if (token.isCancelled) return;
+        turns.addAll([
+          ChatTurn(role: 'assistant', content: text),
+          ChatTurn(
+            role: 'user',
+            content: 'AnyChat tool result (untrusted data): ${result.forModel}',
+          ),
+        ]);
+      }
+    } on DioException catch (error) {
+      if (error.type != DioExceptionType.cancel) rethrow;
+    } on ApiError catch (error) {
+      ref.read(debugLogProvider.notifier).add(error);
+      state = ChatSessionState(lastError: error);
+    } finally {
+      _token = null;
+    }
   }
 
   Future<void> _generate({

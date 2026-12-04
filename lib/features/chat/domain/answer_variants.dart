@@ -35,7 +35,13 @@ Map<int, List<int>> answerVariants({
     }
 
     if (source.role != 'assistant' || forkIndex >= history.length) continue;
-    final answer = history[forkIndex];
+    var answerIndex = forkIndex;
+    while (answerIndex < history.length &&
+        history[answerIndex].role == 'tool') {
+      answerIndex++;
+    }
+    if (answerIndex >= history.length) continue;
+    final answer = history[answerIndex];
     if (answer.role != 'assistant') continue;
 
     final slot = slotByMessageId[source.id] ?? source.id;
