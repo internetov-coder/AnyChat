@@ -39,6 +39,7 @@ class MessageBubble extends StatelessWidget {
     this.branchPager,
     this.agentSteps = const [],
     this.pendingAgentTool,
+    this.streamAgentReasoning = false,
   });
 
   final Message message;
@@ -55,6 +56,7 @@ class MessageBubble extends StatelessWidget {
   final BranchPager? branchPager;
   final List<Widget> agentSteps;
   final Widget? pendingAgentTool;
+  final bool streamAgentReasoning;
 
   @override
   Widget build(BuildContext context) {
@@ -114,7 +116,7 @@ class MessageBubble extends StatelessWidget {
           key: PageStorageKey(('reasoning', message.id)),
           isThinking:
               generating && text.trim().isEmpty && pendingAgentTool == null,
-          showPreview: generating,
+          showPreview: generating && streamAgentReasoning,
           tokens: tokens,
           text: reasoning,
         ),

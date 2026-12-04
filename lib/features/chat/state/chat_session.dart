@@ -41,6 +41,7 @@ class ChatSessionState {
     this.failedMessageId,
     this.lastIssue,
     this.pendingAgentCall,
+    this.agentReply = false,
   });
 
   final bool isStreaming;
@@ -55,6 +56,7 @@ class ChatSessionState {
   final int? failedMessageId;
   final ChatIssue? lastIssue;
   final AgentCall? pendingAgentCall;
+  final bool agentReply;
 
   bool get hasFailure => lastError != null || lastIssue != null;
 }
@@ -582,6 +584,7 @@ class ChatSession extends _$ChatSession {
         streamReasoning: reasoning.toString(),
         reasoningTokens: reasoningTokens,
         pendingAgentCall: pending,
+        agentReply: true,
       );
     }
 

@@ -640,6 +640,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     .regenerate(chat.id, targetMessageId: message.id)
               : null,
           branchPager: branchPager,
+          streamAgentReasoning: session.agentReply,
           agentSteps: [
             for (final step in agentSteps[message.id] ?? const <Message>[]) ...[
               if ((step.reasoningText?.isNotEmpty ?? false) ||
