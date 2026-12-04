@@ -83,8 +83,9 @@ class AgentSkillStore {
   Future<Directory> _directory() async {
     const channel = MethodChannel('anychat/skills');
     final path = await channel.invokeMethod<String>('directory');
-    if (path == null)
+    if (path == null) {
       throw const FileSystemException('Skills directory unavailable');
+    }
     return Directory(path).create(recursive: true);
   }
 

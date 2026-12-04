@@ -122,9 +122,7 @@ class McpClient {
         final cursors = <String>{};
         String? cursor;
         do {
-          final result = await session.call('tools/list', {
-            if (cursor != null) 'cursor': cursor,
-          });
+          final result = await session.call('tools/list', {'cursor': ?cursor});
           if (result case {'tools': final List entries}) {
             tools.addAll(
               entries.map(McpTool.parse).nonNulls.take(32 - tools.length),
@@ -227,8 +225,9 @@ class _McpSession {
         _legacyPost = endpoint;
         break;
       }
-      if (_legacyPost == null)
+      if (_legacyPost == null) {
         throw const FormatException('No MCP SSE endpoint');
+      }
     }
 
     final result = await call('initialize', {
@@ -304,8 +303,9 @@ class _McpSession {
     var total = 0;
     await for (final chunk in input) {
       total += chunk.length;
-      if (total > 256 * 1024)
+      if (total > 256 * 1024) {
         throw const FormatException('MCP response too large');
+      }
       yield chunk;
     }
   }

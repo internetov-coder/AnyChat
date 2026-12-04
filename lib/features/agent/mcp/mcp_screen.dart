@@ -82,8 +82,9 @@ class _McpScreenState extends ConsumerState<McpScreen> {
     try {
       tools = await ref.read(mcpClientProvider).list(server);
     } on Exception {
-      if (mounted)
+      if (mounted) {
         setState(() => _status[server.name] = l10n.agentOperationFailed);
+      }
       return;
     }
     if (!mounted) return;
@@ -126,8 +127,9 @@ class _McpScreenState extends ConsumerState<McpScreen> {
         ],
       ),
     );
-    if (confirmed == true && mounted)
+    if (confirmed == true && mounted) {
       await _update(() => removeMcpServer(server.name));
+    }
   }
 
   @override
@@ -193,8 +195,7 @@ class _McpScreenState extends ConsumerState<McpScreen> {
                               server.url.host,
                               if (server.description.isNotEmpty)
                                 server.description,
-                              if (_status[server.name] case final status?)
-                                status,
+                              ?_status[server.name],
                             ].join('\n'),
                           ),
                         ),

@@ -182,8 +182,6 @@ void main() {
     expect(
       (await messages.messagesInBranch(chat.branchId)).last.content,
       'Ordinary reply.',
-      '429 fixture',
-      'Retried successfully.',
     );
 
     expect(await session.send(chat.chatId, 'Try this once.'), isTrue);

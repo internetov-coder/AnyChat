@@ -190,13 +190,15 @@ class AgentTools {
       return AgentResult(call, AgentOutcome.failed);
     }
     final args = jsonDecode(raw);
-    if (args is! Map<String, dynamic>)
+    if (args is! Map<String, dynamic>) {
       return AgentResult(call, AgentOutcome.failed);
+    }
     final approved = await approve(
       AgentApproval(call: call, scope: found.server.url.host),
     );
-    if (!approved || token.isCancelled)
+    if (!approved || token.isCancelled) {
       return AgentResult(call, AgentOutcome.declined);
+    }
     final response = await client.invoke(
       found.server,
       found.tool.name,

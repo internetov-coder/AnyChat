@@ -277,8 +277,9 @@ class ApiError implements Exception {
   ) {
     for (final entry
         in headers?.entries ?? const <MapEntry<String, List<String>>>[]) {
-      if (entry.key.toLowerCase() != 'retry-after' || entry.value.isEmpty)
+      if (entry.key.toLowerCase() != 'retry-after' || entry.value.isEmpty) {
         continue;
+      }
       final value = entry.value.first.trim();
       final parsed = int.tryParse(value);
       if (parsed != null && parsed >= 0) return parsed;

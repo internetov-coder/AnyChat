@@ -182,9 +182,10 @@ class _SkillEditorState extends ConsumerState<_SkillEditor> {
     } on FormatException {
       if (mounted) setState(() => _invalid = true);
     } on Exception {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(l10n.agentOperationFailed)));
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
