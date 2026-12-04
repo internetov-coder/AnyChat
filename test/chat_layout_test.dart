@@ -265,6 +265,7 @@ void main() {
                 agentSteps: const [
                   MessageReasoning(text: 'First reasoning'),
                   AgentResultCard(
+                    key: PageStorageKey(('tool', 2)),
                     call: call,
                     inline: true,
                     result: AgentResult(
@@ -302,9 +303,59 @@ void main() {
       tester.getTopLeft(tool).dy,
       lessThan(tester.getTopLeft(panels.last).dy),
     );
-    await tester.tap(tool);
-    await tester.pumpAndSettle();
-    expect(find.text('Exit code 0\nOS: Alpine Linux'), findsOneWidget);
+    final output = find.text('Exit code 0\nOS: Alpine Linux');
+    for (var cycle = 0; cycle < 2; cycle++) {
+      await tester.tap(tool);
+      await tester.pumpAndSettle();
+      expect(output, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(tool);
+      await tester.pumpAndSettle();
+      expect(output, findsNothing);
+    }
+  });
+
+  testWidgets('agent shows a stable thinking status during reasoning deltas', (
+    tester,
+  ) async {
+    final reasoning = ValueNotifier<String>('first delta');
+    addTearDown(reasoning.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: ValueListenableBuilder(
+            valueListenable: reasoning,
+            builder: (context, delta, _) => MessageBubble(
+              message: Message(
+                id: 1,
+                chatId: 1,
+                branchId: 1,
+                role: 'assistant',
+                createdAt: DateTime.utc(2026),
+              ),
+              isAgentReply: true,
+              isStreaming: true,
+              streamingReasoning: delta,
+              streamingText: '',
+              isLast: true,
+              showRegenerate: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final status = find.text('Thinking…');
+    expect(status, findsOneWidget);
+    final position = tester.getTopLeft(status);
+    expect(find.byType(ExpansionTile), findsNothing);
+    reasoning.value = 'more reasoning from the provider';
+    await tester.pump();
+    expect(tester.getTopLeft(status), position);
+    expect(find.text(reasoning.value), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

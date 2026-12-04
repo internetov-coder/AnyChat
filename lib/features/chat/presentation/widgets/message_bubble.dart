@@ -39,7 +39,7 @@ class MessageBubble extends StatelessWidget {
     this.branchPager,
     this.agentSteps = const [],
     this.pendingAgentTool,
-    this.streamAgentReasoning = false,
+    this.isAgentReply = false,
   });
 
   final Message message;
@@ -56,7 +56,7 @@ class MessageBubble extends StatelessWidget {
   final BranchPager? branchPager;
   final List<Widget> agentSteps;
   final Widget? pendingAgentTool;
-  final bool streamAgentReasoning;
+  final bool isAgentReply;
 
   @override
   Widget build(BuildContext context) {
@@ -83,6 +83,11 @@ class MessageBubble extends StatelessWidget {
     final tokens = reasoningTokens ?? message.reasoningTokens;
     final showReasoning =
         !isUser && (reasoning.isNotEmpty || (tokens ?? 0) > 0);
+    final agentThinking =
+        isAgentReply &&
+        generating &&
+        text.trim().isEmpty &&
+        pendingAgentTool == null;
     final showCopy = !generating && text.trim().isNotEmpty;
     final showBranch = onBranch != null && (isLast || branchPager != null);
     final hasActions =
@@ -111,12 +116,13 @@ class MessageBubble extends StatelessWidget {
           ),
         ),
       ...agentSteps,
-      if (showReasoning)
+      if (agentThinking)
+        const AgentThinkingStatus()
+      else if (showReasoning)
         MessageReasoning(
           key: PageStorageKey(('reasoning', message.id)),
           isThinking:
               generating && text.trim().isEmpty && pendingAgentTool == null,
-          showPreview: generating && streamAgentReasoning,
           tokens: tokens,
           text: reasoning,
         ),
@@ -124,6 +130,7 @@ class MessageBubble extends StatelessWidget {
       if (generating &&
           text.isEmpty &&
           !showReasoning &&
+          !agentThinking &&
           pendingAgentTool == null)
         Text(l10n.generating, style: generatingStyle)
       else if (text.isNotEmpty)
@@ -254,32 +261,65 @@ class MessageBubble extends StatelessWidget {
   }
 }
 
+class AgentThinkingStatus extends StatelessWidget {
+  const AgentThinkingStatus({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(2, 4, 2, 8),
+      child: Semantics(
+        liveRegion: true,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox.square(
+              dimension: 14,
+              child: MediaQuery.disableAnimationsOf(context)
+                  ? Icon(
+                      Icons.more_horiz_rounded,
+                      size: 14,
+                      color: colors.primary,
+                    )
+                  : CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: colors.primary,
+                    ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                AppLocalizations.of(context).reasoningInProgress,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class MessageReasoning extends StatelessWidget {
   const MessageReasoning({
     super.key,
     this.isThinking = false,
-    this.showPreview = false,
     required this.text,
     this.tokens,
   });
 
   final bool isThinking;
-  final bool showPreview;
   final String text;
   final int? tokens;
-
-  String _tail(String value) {
-    final runes = value.runes.toList();
-    return String.fromCharCodes(
-      runes.skip(runes.length > 160 ? runes.length - 160 : 0),
-    );
-  }
 
   @override
   Widget build(BuildContext context) => ReasoningPanel(
     isThinking: isThinking,
     tokens: tokens,
-    preview: showPreview && text.isNotEmpty ? _tail(text) : null,
     body: text.isEmpty ? null : _MessageBody(content: text, isUser: false),
   );
 }

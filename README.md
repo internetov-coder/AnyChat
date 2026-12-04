@@ -2,7 +2,7 @@
 
 AnyChat — Android-клиент для общения с ИИ через свой API-ключ. Приложение написано на Flutter и оформлено в стиле Material 3 Expressive. Доступны светлая и тёмная темы, системные цвета и интерфейс на русском, украинском и английском.
 
-**[Скачать APK · Alpha 28](https://github.com/internetov-coder/AnyChat/releases/download/alpha-28/AnyChat-arm64-alpha-28.apk)** · [Все сборки](https://github.com/internetov-coder/AnyChat/releases)
+**[Скачать APK · Alpha 29](https://github.com/internetov-coder/AnyChat/releases/download/alpha-29/AnyChat-arm64-alpha-29.apk)** · [Все сборки](https://github.com/internetov-coder/AnyChat/releases)
 
 Поддерживается Android 7.0 и новее. Сейчас AnyChat распространяется в виде тестовых альфа-сборок.
 

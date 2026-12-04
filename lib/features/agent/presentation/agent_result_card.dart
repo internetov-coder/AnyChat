@@ -115,10 +115,12 @@ class AgentResultCard extends StatelessWidget {
                   if (output != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(12, 2, 12, 12),
-                      child: SelectableText(
-                        output,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontFamily: 'monospace',
+                      child: SelectionArea(
+                        child: Text(
+                          output,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontFamily: 'monospace',
+                          ),
                         ),
                       ),
                     ),
