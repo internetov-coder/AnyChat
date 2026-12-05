@@ -189,6 +189,20 @@ void main() {
       } else {
         request.response.write(event({'content': answer}));
       }
+      if (requests.length <= 4) {
+        final step = requests.length;
+        request.response.write(
+          'data: ${jsonEncode({
+            'choices': [],
+            'usage': {
+              'prompt_tokens': step * 100,
+              'completion_tokens': step * 10,
+              'prompt_tokens_details': {'cached_tokens': step * 5},
+              'completion_tokens_details': {'reasoning_tokens': step * 2},
+            },
+          })}\n\n',
+        );
+      }
       request.response.write('data: [DONE]\n\n');
       await request.response.close();
     });
@@ -327,6 +341,30 @@ void main() {
       'call_search',
       'call_list',
     ]);
+    expect(steps.map((step) => step.reasoningTokens), [null, 2, null, 4, 6]);
+    expect(reply.reasoningTokens, 8);
+    final usage = await chats.getChat(chat.chatId);
+    expect(usage?.usageInput, 1000);
+    expect(usage?.usageOutput, 100);
+    expect(usage?.usageThinking, 20);
+    expect(usage?.usageCacheRead, 50);
+    expect(
+      states
+          .where((state) => state.pendingAgentCalls.isNotEmpty)
+          .map((state) => state.reasoningTokens)
+          .toSet(),
+      {2, 4, 6},
+    );
+    expect(
+      states.any(
+        (state) =>
+            state.requestUsage?.input == 400 && state.reasoningTokens == 8,
+      ),
+      isTrue,
+    );
+    expect((jsonDecode(requests.first) as Map)['stream_options'], {
+      'include_usage': true,
+    });
     expect(reply.reasoningText, 'Phase 4');
     expect(reply.content, 'Documentation saved and jq installed.');
     expect(requests.first, contains('INJECTED_SKILL_CONTENT'));

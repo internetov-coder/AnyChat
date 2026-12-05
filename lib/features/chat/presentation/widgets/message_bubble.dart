@@ -84,7 +84,9 @@ class MessageBubble extends StatelessWidget {
         : message.content;
     final reasoning = (streamingReasoning ?? message.reasoningText ?? '')
         .trim();
-    final tokens = reasoningTokens ?? message.reasoningTokens;
+    final tokens = isStreaming
+        ? reasoningTokens
+        : reasoningTokens ?? message.reasoningTokens;
     final showReasoning =
         !isUser && (reasoning.isNotEmpty || (tokens ?? 0) > 0);
     final agentThinking =
@@ -121,7 +123,7 @@ class MessageBubble extends StatelessWidget {
         ),
       for (final step in agentSteps) ..._buildAgentStep(context, step),
       if (agentThinking)
-        const AgentThinkingStatus()
+        AgentThinkingStatus(tokens: tokens)
       else if (showReasoning || pendingAgentCalls.isNotEmpty)
         MessageReasoning(
           key: PageStorageKey(('reasoning', message.id)),
@@ -309,7 +311,9 @@ class MessageBubble extends StatelessWidget {
 }
 
 class AgentThinkingStatus extends StatelessWidget {
-  const AgentThinkingStatus({super.key});
+  const AgentThinkingStatus({super.key, this.tokens});
+
+  final int? tokens;
 
   @override
   Widget build(BuildContext context) {
@@ -335,11 +339,25 @@ class AgentThinkingStatus extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Flexible(
-                  child: Text(
-                    AppLocalizations.of(context).reasoningInProgress,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: colors.onTertiaryContainer,
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        AppLocalizations.of(context).reasoningInProgress,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: colors.onTertiaryContainer,
+                        ),
+                      ),
+                      if (tokens case final count? when count > 0)
+                        Text(
+                          AppLocalizations.of(context)
+                              .reasoningTokenCount(count),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colors.onTertiaryContainer,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 if (!reduceMotion) ...[

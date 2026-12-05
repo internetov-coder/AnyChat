@@ -383,7 +383,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final systemPrompt = (chatPrompt != null && chatPrompt.trim().isNotEmpty)
         ? chatPrompt
         : settings.systemPrompt;
-    final usage = computeContextUsage(settings, messages, systemPrompt);
+    final agentStreaming =
+        chatId != null &&
+        session.streamingChatId == chatId &&
+        session.agentReply;
+    final usage = computeContextUsage(
+      settings,
+      messages,
+      systemPrompt,
+      includeAgentTools: _agentEnabled,
+      requestUsage: agentStreaming ? session.requestUsage : null,
+      requestInputEstimate: agentStreaming
+          ? session.requestInputEstimate
+          : null,
+      liveReply: agentStreaming ? session.streamText : '',
+    );
     final busy = session.isStreaming || session.busy;
 
     final Widget conversation;

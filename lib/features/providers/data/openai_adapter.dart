@@ -55,7 +55,8 @@ class OpenAIAdapter extends ProviderAdapter {
           ],
           if (!params.allowToolCalls) 'tool_choice': 'none',
         },
-        if (Uri.parse(params.baseUrl).host == 'api.openai.com')
+        if (params.requestUsage ??
+            Uri.parse(params.baseUrl).host == 'api.openai.com')
           'stream_options': {'include_usage': true},
         if (params.reasoningEffort != null)
           'reasoning_effort': params.reasoningEffort,
@@ -335,9 +336,10 @@ class OpenAIAdapter extends ProviderAdapter {
           usage['prompt_cache_hit_tokens'];
       if (cached is num) target.cachedInputTokens = cached.toInt();
       final details = usage['completion_tokens_details'];
-      if (details is Map && details['reasoning_tokens'] is num) {
-        target.thinkingTokens = (details['reasoning_tokens'] as num).toInt();
-      }
+      final thinking =
+          (details is Map ? details['reasoning_tokens'] : null) ??
+          usage['reasoning_tokens'];
+      if (thinking is num) target.thinkingTokens = thinking.toInt();
     }
     final choices = decoded['choices'];
     if (choices is List && choices.isNotEmpty) {

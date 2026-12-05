@@ -83,19 +83,8 @@ class ReasoningPanel extends StatelessWidget {
                 expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
                 leading: leading,
                 title: title,
-                children: [
-                  content,
-                  if (subtitle != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        subtitle,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                ],
+                subtitle: subtitle == null ? null : Text(subtitle),
+                children: [content],
               ),
       ),
     );

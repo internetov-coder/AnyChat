@@ -13,6 +13,25 @@ final mcpServersProvider = FutureProvider<List<McpServer>>((ref) async {
   return _servers(prefs);
 });
 
+enum McpCheckStatus { checking, reachable, failed }
+
+final mcpCheckStatusProvider =
+    NotifierProvider<McpCheckStatusController, Map<String, McpCheckStatus>>(
+      McpCheckStatusController.new,
+    );
+
+class McpCheckStatusController extends Notifier<Map<String, McpCheckStatus>> {
+  @override
+  Map<String, McpCheckStatus> build() => const {};
+
+  void set(String name, McpCheckStatus status) =>
+      state = {...state, name: status};
+
+  void clear(String name) {
+    state = {...state}..remove(name);
+  }
+}
+
 List<McpServer> _servers(SharedPreferences prefs) => [
   for (final value in prefs.getStringList(_key) ?? const [])
     McpServer.parse(value),

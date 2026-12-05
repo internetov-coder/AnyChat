@@ -41,6 +41,8 @@ class ChatSessionState {
     this.streamText = '',
     this.streamReasoning = '',
     this.reasoningTokens,
+    this.requestUsage,
+    this.requestInputEstimate,
     this.busy = false,
     this.cancellable = false,
     this.lastError,
@@ -56,6 +58,8 @@ class ChatSessionState {
   final String streamText;
   final String streamReasoning;
   final int? reasoningTokens;
+  final UsageSnapshot? requestUsage;
+  final int? requestInputEstimate;
   final bool busy;
   final bool cancellable;
   final ApiError? lastError;
@@ -620,7 +624,9 @@ class ChatSession extends _$ChatSession {
     _token = token;
     var reasoning = StringBuffer();
     var visibleAnswer = '';
-    int? reasoningTokens;
+    UsageSnapshot? requestUsage;
+    int? requestInputEstimate;
+    var usageRecorded = false;
     var savedStep = previousSteps.isNotEmpty;
     ApiError? failure;
 
@@ -631,7 +637,9 @@ class ChatSession extends _$ChatSession {
         streamingMessageId: id,
         streamText: visibleAnswer,
         streamReasoning: reasoning.toString(),
-        reasoningTokens: reasoningTokens,
+        reasoningTokens: requestUsage?.thinking,
+        requestUsage: requestUsage,
+        requestInputEstimate: requestInputEstimate,
         pendingAgentCalls: pending,
         agentReply: true,
       );
@@ -645,11 +653,12 @@ class ChatSession extends _$ChatSession {
         assistantId: id,
         contents: contents,
         reasoningText: thought.trim().isEmpty ? null : thought,
-        reasoningTokens: reasoningTokens,
+        reasoningTokens: requestUsage?.thinking,
       );
       savedStep = true;
       reasoning = StringBuffer();
-      reasoningTokens = null;
+      requestUsage = null;
+      requestInputEstimate = null;
       visibleAnswer = '';
       publish();
     }
@@ -658,6 +667,7 @@ class ChatSession extends _$ChatSession {
     try {
       final activeTools = await tools.discoverMcp(token);
       var native = session.adapter.supportsToolCalls;
+      var requestUsageOption = session.adapter.supportsToolCalls;
       final turns = [
         ChatTurn(role: 'system', content: activeTools.instructions),
         ...history,
@@ -701,50 +711,75 @@ class ChatSession extends _$ChatSession {
             ),
           );
         }
+        final definitions = native
+            ? activeTools.definitions
+            : const <ProviderTool>[];
         final answer = StringBuffer();
         var isProse = false;
         List<ProviderToolCall> nativeCalls = const [];
-        try {
-          await for (final delta in session.adapter.streamChat(
-            ChatParams(
-              apiKey: session.apiKey,
-              baseUrl: session.baseUrl,
-              model: session.model,
-              userAgent: session.userAgent,
-              turns: turns,
-              reasoningEffort: session.reasoningEffort,
-              maxTokens: session.settings.maxTokens,
-              timeout: Duration(seconds: session.settings.timeoutSeconds),
-              tools: native ? activeTools.definitions : const [],
-              allowToolCalls: !atLimit,
-            ),
-            cancelToken: token,
-            onToolCalls: (calls) => nativeCalls = calls,
-            onReasoning: (delta) {
-              reasoning.write(delta);
-              publish();
-            },
-          )) {
-            answer.write(delta);
-            final text = answer.toString();
-            isProse = isProse || !isPossibleToolEnvelope(text);
-            if (isProse) {
-              visibleAnswer = text;
-              publish();
+        while (!token.isCancelled) {
+          requestUsage = null;
+          usageRecorded = false;
+          requestInputEstimate = _estimateRequestInput(turns, definitions);
+          publish();
+          try {
+            await for (final delta in session.adapter.streamChat(
+              ChatParams(
+                apiKey: session.apiKey,
+                baseUrl: session.baseUrl,
+                model: session.model,
+                userAgent: session.userAgent,
+                turns: turns,
+                reasoningEffort: session.reasoningEffort,
+                maxTokens: session.settings.maxTokens,
+                timeout: Duration(seconds: session.settings.timeoutSeconds),
+                tools: definitions,
+                requestUsage: requestUsageOption,
+                allowToolCalls: !atLimit,
+              ),
+              cancelToken: token,
+              onToolCalls: (calls) => nativeCalls = calls,
+              onUsage: (usage) {
+                requestUsage = usage;
+                publish();
+              },
+              onReasoning: (delta) {
+                reasoning.write(delta);
+                publish();
+              },
+            )) {
+              answer.write(delta);
+              final text = answer.toString();
+              isProse = isProse || !isPossibleToolEnvelope(text);
+              if (isProse) {
+                visibleAnswer = text;
+                publish();
+              }
             }
+            break;
+          } on ApiError catch (error) {
+            if (answer.isNotEmpty ||
+                reasoning.isNotEmpty ||
+                requestUsage != null) {
+              rethrow;
+            }
+            if (requestUsageOption && _isUsageOptionUnsupported(error)) {
+              requestUsageOption = false;
+              continue;
+            }
+            if (!native ||
+                step != 0 ||
+                !session.adapter.isToolSetupUnsupported(error)) {
+              rethrow;
+            }
+            native = false;
+            turns.removeWhere(
+              (turn) => turn.toolCallId != null || turn.toolCalls.isNotEmpty,
+            );
+            break;
           }
-        } on ApiError catch (error) {
-          if (!native ||
-              step != 0 ||
-              answer.isNotEmpty ||
-              reasoning.isNotEmpty ||
-              !session.adapter.isToolSetupUnsupported(error)) {
-            rethrow;
-          }
-          native = false;
-          turns.removeWhere(
-            (turn) => turn.toolCallId != null || turn.toolCalls.isNotEmpty,
-          );
+        }
+        if (!native && definitions.isNotEmpty) {
           step--;
           continue;
         }
@@ -756,9 +791,19 @@ class ChatSession extends _$ChatSession {
         final calls = nativeCalls.isEmpty
             ? textCalls
             : nativeCalls.map(parseNativeAgentCall).toList();
-        reasoningTokens = session.adapter.lastUsage?.thinkingTokens;
         if (calls.isEmpty && !isToolEnvelope(text)) visibleAnswer = text;
-        await _recordUsage(session, turns, text);
+        final estimatedOutput = [
+          text,
+          for (final call in nativeCalls) call.arguments,
+        ].join(' ');
+        await _recordUsage(
+          session,
+          turns,
+          estimatedOutput,
+          usage: requestUsage,
+          inputEstimate: requestInputEstimate,
+        );
+        usageRecorded = true;
         if (token.isCancelled) break;
         if (calls.isEmpty || atLimit) {
           if (calls.isNotEmpty || isToolEnvelope(text)) {
@@ -830,6 +875,15 @@ class ChatSession extends _$ChatSession {
       );
     } finally {
       _token = null;
+      if (!usageRecorded && requestUsage != null) {
+        await _recordUsage(
+          session,
+          history,
+          visibleAnswer,
+          usage: requestUsage,
+          inputEstimate: requestInputEstimate,
+        );
+      }
       final thought = reasoning.toString();
       final savedReasoning = thought.trim().isEmpty ? null : thought;
       if (failure case final error?) {
@@ -837,7 +891,7 @@ class ChatSession extends _$ChatSession {
           id,
           content: visibleAnswer,
           reasoningText: savedReasoning,
-          reasoningTokens: reasoningTokens,
+          reasoningTokens: requestUsage?.thinking,
           model: session.model,
           errorType: error.type.name,
           errorDetails: error.storedDetails,
@@ -848,11 +902,12 @@ class ChatSession extends _$ChatSession {
           failedMessageId: id,
           streamText: visibleAnswer,
           streamReasoning: thought,
-          reasoningTokens: reasoningTokens,
+          reasoningTokens: requestUsage?.thinking,
         );
       } else {
         if (visibleAnswer.isEmpty &&
             savedReasoning == null &&
+            (requestUsage?.thinking ?? 0) == 0 &&
             (token.isCancelled || state.lastIssue != null)) {
           if (!savedStep && retryMessageId == null) {
             await repo.deleteMessage(id);
@@ -862,7 +917,7 @@ class ChatSession extends _$ChatSession {
             id,
             visibleAnswer,
             reasoningText: savedReasoning,
-            reasoningTokens: reasoningTokens,
+            reasoningTokens: requestUsage?.thinking,
             model: session.model,
           );
         }
@@ -971,7 +1026,12 @@ class ChatSession extends _$ChatSession {
       ref.read(debugLogProvider.notifier).add(failure);
     }
     if (completed || buffer.isNotEmpty || session.adapter.lastUsage != null) {
-      await _recordUsage(session, turns, content);
+      await _recordUsage(
+        session,
+        turns,
+        content,
+        usage: session.adapter.lastUsage?.snapshot,
+      );
     }
     state = failure == null
         ? const ChatSessionState()
@@ -984,32 +1044,44 @@ class ChatSession extends _$ChatSession {
           );
   }
 
+  int _estimateRequestInput(List<ChatTurn> turns, List<ProviderTool> tools) =>
+      estimateConversationTokens([
+        for (final turn in turns) ...[
+          turn.content,
+          for (final call in turn.toolCalls) call.arguments,
+          for (final attachment in turn.attachments)
+            if (attachment.textContent case final content?) content,
+        ],
+        if (tools.isNotEmpty)
+          jsonEncode([for (final tool in tools) tool.function]),
+      ]);
+
+  bool _isUsageOptionUnsupported(ApiError error) {
+    if (error.statusCode != 400 && error.statusCode != 422) return false;
+    final text = (error.details ?? error.raw).toLowerCase();
+    return text.contains('stream_options') || text.contains('include_usage');
+  }
+
   Future<void> _recordUsage(
     _Session session,
     List<ChatTurn> sent,
-    String reply,
-  ) async {
+    String reply, {
+    required UsageSnapshot? usage,
+    int? inputEstimate,
+  }) async {
     try {
-      final chatRepo = ref.read(chatRepositoryProvider);
-      final usage = session.adapter.lastUsage;
-      final input =
-          usage?.inputTokens ??
-          estimateConversationTokens(<String>[
-            for (final turn in sent) ...[
-              turn.content,
-              for (final call in turn.toolCalls) call.arguments,
-            ],
-          ]);
-      final output =
-          usage?.outputTokens ?? estimateConversationTokens(<String>[reply]);
-      final thinking = usage?.thinkingTokens ?? 0;
-      await chatRepo.addUsage(
-        session.chat.id,
-        input: input,
-        output: output,
-        thinking: thinking,
-        cached: usage?.cachedInputTokens,
-      );
+      await ref
+          .read(chatRepositoryProvider)
+          .addUsage(
+            session.chat.id,
+            input:
+                usage?.input ??
+                inputEstimate ??
+                _estimateRequestInput(sent, const []),
+            output: usage?.output ?? estimateConversationTokens([reply]),
+            thinking: usage?.thinking ?? 0,
+            cached: usage?.cached,
+          );
     } catch (_) {
       // Usage accounting must never break a conversation.
     }

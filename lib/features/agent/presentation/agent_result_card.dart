@@ -64,11 +64,39 @@ class AgentResultCard extends StatelessWidget {
       style: theme.textTheme.labelLarge,
     );
     final arg = call.argument.isEmpty ? '/' : call.argument;
-    final subtitle = Text(
+    final detail = Text(
       [?status, arg].join(' · '),
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
     );
+    final subtitle = call.tool == AgentTool.runShell
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              detail,
+              const SizedBox(height: 4),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  child: Text(
+                    '${AgentDistro.alpine.label} · PRoot',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          )
+        : detail;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(16),
     );

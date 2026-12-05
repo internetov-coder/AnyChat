@@ -3,13 +3,20 @@ import 'package:flutter/material.dart';
 import '../../../../core/storage/token_estimator.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../settings/app_settings.dart';
+import '../../../providers/data/provider_adapter.dart';
+import '../../domain/agent_timeline.dart';
+import '../../domain/agent_tool_turn.dart';
 import '../../domain/models.dart';
 
 ({int used, int limit, bool approximate}) computeContextUsage(
   AppSettings settings,
   List<Message> messages,
-  String systemPrompt,
-) {
+  String systemPrompt, {
+  bool includeAgentTools = false,
+  UsageSnapshot? requestUsage,
+  int? requestInputEstimate,
+  String liveReply = '',
+}) {
   final override = settings.contextLimit;
   final window = settings.modelContextWindow;
   final limit = (override != null && override > 0)
@@ -17,20 +24,45 @@ import '../../domain/models.dart';
       : (window ?? 128000);
   final approximate =
       override == null && (window == null || settings.modelContextApproximate);
+  final requestInput = requestUsage?.input ?? requestInputEstimate;
+  if (requestInput != null) {
+    return (
+      used: requestInput + (requestUsage?.output ?? estimateTokens(liveReply)),
+      limit: limit,
+      approximate:
+          approximate ||
+          requestUsage?.input == null ||
+          requestUsage?.output == null,
+    );
+  }
   final conversation = messages
-      .where((message) => message.role == 'user' || message.role == 'assistant')
+      .where(
+        (message) =>
+            message.errorType == null &&
+            (message.role == 'user' || message.role == 'assistant'),
+      )
       .toList();
   final depth = settings.historyDepth;
   final recent = depth != null && depth > 0 && conversation.length > depth
       ? conversation.sublist(conversation.length - depth)
       : conversation;
+  final steps = includeAgentTools
+      ? agentStepsByReply(messages)
+      : const <int, List<Message>>{};
   final used = estimateConversationTokens(<String>[
     if (systemPrompt.trim().isNotEmpty) systemPrompt,
     for (final message in messages)
       if (message.role == 'system' && message.content.trim().isNotEmpty)
         message.content,
-    for (final message in recent)
+    for (final message in recent) ...[
+      for (final turn in replayAgentToolTurns(
+        steps[message.id] ?? const [],
+      )) ...[
+        if (turn.content.isNotEmpty) turn.content,
+        for (final call in turn.toolCalls) call.arguments,
+      ],
       if (message.content.trim().isNotEmpty) message.content,
+    ],
   ]);
   final fileTokens = recent
       .expand((message) => message.attachments)
@@ -42,7 +74,7 @@ import '../../domain/models.dart';
   return (
     used: used + fileTokens,
     limit: limit,
-    approximate: approximate || fileTokens > 0,
+    approximate: approximate || fileTokens > 0 || includeAgentTools,
   );
 }
 

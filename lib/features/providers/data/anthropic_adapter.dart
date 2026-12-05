@@ -152,6 +152,11 @@ class AnthropicAdapter extends ProviderAdapter {
       if (usage is Map && usage['output_tokens'] is num) {
         final target = lastUsage ??= ChatUsage();
         target.outputTokens = (usage['output_tokens'] as num).toInt();
+        final details = usage['output_tokens_details'];
+        if ((details is Map ? details['thinking_tokens'] : null)
+            case final num thinking) {
+          target.thinkingTokens = thinking.toInt();
+        }
       }
       return '';
     }

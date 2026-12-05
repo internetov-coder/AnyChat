@@ -16,6 +16,11 @@ class _Environment extends AgentPlatform {
       (id: 'fixture', name: 'Project');
 
   @override
+  Future<({bool installed, int? sizeBytes})> environmentInfo(
+    AgentDistro distro,
+  ) async => (installed: false, sizeBytes: null);
+
+  @override
   Future<EnvironmentResult> environment(
     String action, {
     AgentDistro? distro,
@@ -86,6 +91,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(environment.commands, ['probe', 'status:alpine']);
     expect(find.text('Install environment'), findsOneWidget);
+    final search = find.text('Web search');
+    await tester.scrollUntilVisible(
+      search,
+      180,
+      scrollable: find.byType(Scrollable),
+    );
+    await tester.tap(search);
+    await tester.pumpAndSettle();
+    expect(find.text('Brave Search API'), findsOneWidget);
+    expect(find.text('API key missing'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

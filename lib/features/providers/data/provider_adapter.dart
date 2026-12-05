@@ -62,6 +62,7 @@ class ChatParams {
     this.maxTokens,
     this.tools = const [],
     this.allowToolCalls = true,
+    this.requestUsage,
     this.timeout = const Duration(seconds: 90),
   });
 
@@ -77,6 +78,7 @@ class ChatParams {
   final int? maxTokens;
   final List<ProviderTool> tools;
   final bool allowToolCalls;
+  final bool? requestUsage;
   final Duration timeout;
 }
 
@@ -154,13 +156,21 @@ double? pricePerMillion(Object? value) {
   return parsed * 1e6;
 }
 
-/// Usage numbers a provider happens to report mid-stream (never requested
-/// explicitly, so no provider can reject the request because of this).
+typedef UsageSnapshot = ({int? input, int? output, int? thinking, int? cached});
+
+/// Usage reported by the provider for a single request.
 class ChatUsage {
   int? inputTokens;
   int? outputTokens;
   int? thinkingTokens;
   int? cachedInputTokens;
+
+  UsageSnapshot get snapshot => (
+    input: inputTokens,
+    output: outputTokens,
+    thinking: thinkingTokens,
+    cached: cachedInputTokens,
+  );
 }
 
 /// Shared HTTP plumbing; subclasses only describe the wire format.
@@ -216,6 +226,7 @@ abstract class ProviderAdapter {
     CancelToken? cancelToken,
     void Function(String delta)? onReasoning,
     void Function(List<ProviderToolCall> calls)? onToolCalls,
+    void Function(UsageSnapshot usage)? onUsage,
   }) async* {
     lastUsage = null;
     final request = buildChatRequest(params);
@@ -267,12 +278,18 @@ abstract class ProviderAdapter {
           ? null
           : ProviderToolStream();
       var hasText = false;
+      UsageSnapshot? reportedUsage;
       await for (final event in SseParser.parseBytes(bodyStream)) {
         final delta = parseStreamData(
           event.data,
           onReasoning: onReasoning,
           toolCalls: tools,
         );
+        if ((onUsage == null ? null : lastUsage?.snapshot) case final usage?
+            when usage != reportedUsage) {
+          reportedUsage = usage;
+          onUsage?.call(usage);
+        }
         if (delta == null) break;
         if (delta.isEmpty) continue;
         final answer = tagged?.add(delta, onReasoning) ?? delta;

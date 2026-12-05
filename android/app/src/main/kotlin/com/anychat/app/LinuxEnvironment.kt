@@ -34,7 +34,7 @@ internal class LinuxEnvironment(private val context: Context) {
     private val loader = File(native, "libproot-loader.so")
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
-        if (call.method !in setOf("probe", "status", "install", "remove", "package", "runShell")) {
+        if (call.method !in setOf("probe", "status", "info", "install", "reinstall", "remove", "package", "runShell")) {
             result.notImplemented()
             return
         }
@@ -53,8 +53,16 @@ internal class LinuxEnvironment(private val context: Context) {
                 try {
                     val outcome = when (call.method) {
                         "probe" -> probe()
-                        "status" -> CommandResult(if (installed) 0 else 1)
+                        "status" -> {
+                            restorePreviousRoot()
+                            CommandResult(if (installed) 0 else 1)
+                        }
+                        "info" -> {
+                            restorePreviousRoot()
+                            if (installed) CommandResult(0, sizeBytes = installedSize()) else CommandResult(1)
+                        }
                         "install" -> install()
+                        "reinstall" -> install(replace = true)
                         "remove" -> remove()
                         "package" -> {
                             require(packageName.matches(argument)) { "Invalid package name" }
@@ -100,8 +108,31 @@ internal class LinuxEnvironment(private val context: Context) {
     private fun probe(): CommandResult =
         run(listOf("-r", "/", "/system/bin/true"), 12)
 
-    private fun install(): CommandResult {
-        if (installed) return CommandResult(0)
+    private val backup get() = File(base, "alpine.previous")
+
+    private fun restorePreviousRoot() {
+        if (!root.exists() && backup.isDirectory && File(base, "alpine.ready").isFile) {
+            Os.rename(backup.path, root.path)
+        }
+    }
+
+    private fun installedSize(): Long {
+        val pending = ArrayDeque<File>().apply { add(root) }
+        var size = 0L
+        while (pending.isNotEmpty()) {
+            val file = pending.removeLast()
+            val stat = Os.lstat(file.path)
+            when {
+                OsConstants.S_ISDIR(stat.st_mode) -> file.listFiles()?.forEach { pending.add(it) }
+                OsConstants.S_ISREG(stat.st_mode) -> size += stat.st_size
+            }
+        }
+        return size
+    }
+
+    private fun install(replace: Boolean = false): CommandResult {
+        restorePreviousRoot()
+        if (installed && !replace) return CommandResult(0)
         val probe = probe()
         if (probe.exitCode != 0) return probe
         check(base.mkdirs() || base.isDirectory)
@@ -114,9 +145,17 @@ internal class LinuxEnvironment(private val context: Context) {
             AlpineArchive.extract(archive, staging)
             val check = guest(listOf("/bin/busybox", "true"), 15, staging)
             if (check.exitCode != 0) return check
-            deleteTree(root)
-            Os.rename(staging.path, root.path)
-            File(base, "alpine.ready").writeText("3.25.0\n")
+            deleteTree(backup)
+            if (root.isDirectory) Os.rename(root.path, backup.path)
+            try {
+                Os.rename(staging.path, root.path)
+                File(base, "alpine.ready").writeText("3.25.0\n")
+            } catch (exception: Exception) {
+                deleteTree(root)
+                restorePreviousRoot()
+                throw exception
+            }
+            deleteTree(backup)
             return CommandResult(0)
         } finally {
             archive.delete()
@@ -126,6 +165,7 @@ internal class LinuxEnvironment(private val context: Context) {
 
     private fun remove(): CommandResult {
         File(base, "alpine.ready").delete()
+        deleteTree(backup)
         deleteTree(root)
         return CommandResult(0)
     }
@@ -267,13 +307,19 @@ internal class LinuxEnvironment(private val context: Context) {
         executor.shutdownNow()
     }
 
-    private data class CommandResult(val exitCode: Int, val stdout: String = "", val stderr: String = "") {
+    private data class CommandResult(
+        val exitCode: Int,
+        val stdout: String = "",
+        val stderr: String = "",
+        val sizeBytes: Long? = null,
+    ) {
         fun toMap() = mapOf(
             "ok" to (exitCode == 0),
             "output" to listOf(stdout, stderr).filter { it.isNotBlank() }.joinToString("\n"),
             "exitCode" to exitCode,
             "stdout" to stdout,
             "stderr" to stderr,
+            "sizeBytes" to sizeBytes,
         )
     }
 

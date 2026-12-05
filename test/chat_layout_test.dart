@@ -8,6 +8,8 @@ import 'package:anychat/features/chat/domain/models.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_header.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_composer.dart';
 import 'package:anychat/features/providers/state/providers_state.dart';
+import 'package:anychat/features/chat/presentation/widgets/context_circle.dart';
+import 'package:anychat/features/settings/app_settings.dart';
 import 'package:anychat/features/chat/presentation/widgets/input_bar.dart';
 import 'package:anychat/features/chat/presentation/widgets/message_bubble.dart';
 import 'package:anychat/l10n/app_localizations.dart';
@@ -17,6 +19,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test(
+    'live agent context uses only the current request, with estimate fallback',
+    () {
+      const settings = AppSettings(contextLimit: 4096);
+      final reported = computeContextUsage(
+        settings,
+        [],
+        '',
+        requestInputEstimate: 120,
+        requestUsage: (input: 320, output: 40, thinking: 12, cached: 24),
+      );
+      expect(reported, (used: 360, limit: 4096, approximate: false));
+      final estimated = computeContextUsage(
+        settings,
+        [],
+        '',
+        liveReply: 'test',
+        requestInputEstimate: 200,
+      );
+      expect(estimated, (used: 201, limit: 4096, approximate: true));
+    },
+  );
+
   testWidgets('composer clears the accepted draft while the reply is pending', (
     tester,
   ) async {

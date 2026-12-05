@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
-import '../../../app_providers.dart';
 import '../../../core/theme/segmented_surface.dart';
-import '../../../core/widgets/choice_sheet.dart';
 import '../../../core/widgets/screen_notice.dart';
 import '../../../core/widgets/text_entry_dialog.dart';
 import '../../../l10n/app_localizations.dart';
@@ -13,8 +12,11 @@ import '../domain/agent_models.dart';
 import '../domain/agent_protocol.dart';
 import '../state/agent_state.dart';
 import '../mcp/mcp_screen.dart';
+import '../mcp/mcp_state.dart';
+import '../skills/agent_skills.dart';
 import '../skills/agent_skills_screen.dart';
 import 'agent_approval.dart';
+import 'agent_search_screen.dart';
 
 class AgentScreen extends ConsumerStatefulWidget {
   const AgentScreen({super.key});
@@ -26,7 +28,6 @@ class AgentScreen extends ConsumerStatefulWidget {
 class _AgentScreenState extends ConsumerState<AgentScreen> {
   bool _busy = false;
   bool _verified = false;
-  bool _installed = false;
   String? _status;
   String? _diagnostic;
   bool _failed = false;
@@ -67,7 +68,6 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
         final tested = await _platform.environment('probe');
         if (!mounted) return;
         _verified = tested.ok;
-        _installed = false;
         if (!tested.ok) {
           _failed = true;
           _status = _l10n.agentProbeRequired;
@@ -80,19 +80,22 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
   Future<void> _refresh(AgentDistro distro) async {
     final status = await _platform.environment('status', distro: distro);
     if (!mounted) return;
-    _installed = status.ok;
-    _status = status.ok ? _l10n.agentInstalled : _l10n.agentReady;
+    _status = status.ok ? null : _l10n.agentReady;
+    ref.invalidate(agentEnvironmentInfoProvider);
   }
 
   Future<void> _environmentAction(AgentDistro distro, String action) async {
     final l10n = _l10n;
     final remove = action == 'remove';
-    if (remove &&
+    final reinstall = action == 'reinstall';
+    if ((remove || reinstall) &&
         await showDialog<bool>(
               context: context,
               builder: (dialog) => AlertDialog(
-                title: Text(l10n.agentRemoveEnvironment),
-                content: Text('AnyChat · ${distro.label}'),
+                title: Text(
+                  remove ? l10n.agentRemoveEnvironment : l10n.agentReinstall,
+                ),
+                content: Text(l10n.agentResetEnvironmentHint(distro.label)),
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.pop(dialog, false),
@@ -100,7 +103,7 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                   ),
                   FilledButton(
                     onPressed: () => Navigator.pop(dialog, true),
-                    child: Text(l10n.delete),
+                    child: Text(remove ? l10n.delete : l10n.agentReinstall),
                   ),
                 ],
               ),
@@ -156,87 +159,66 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
           ? l10n.agentPackageInstalled
           : l10n.agentOperationFailed;
       _diagnostic = result.ok ? null : result.output;
+      if (result.ok) ref.invalidate(agentEnvironmentInfoProvider);
     });
   }
 
-  Future<String?> _textPrompt(
-    String title,
-    String label, {
-    bool secret = false,
-  }) => showTextEntryDialog(context, '', (dialog, controller) {
-    final l10n = AppLocalizations.of(dialog);
-    return AlertDialog(
-      scrollable: true,
-      title: Text(title),
-      content: TextField(
-        controller: controller,
-        obscureText: secret,
-        autocorrect: false,
-        enableSuggestions: !secret,
-        decoration: InputDecoration(labelText: label),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialog),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(dialog, controller.text.trim()),
-          child: Text(l10n.save),
-        ),
-      ],
-    );
-  });
-
-  Future<void> _chooseSearch(SearchProvider current) async {
-    final next = await showChoiceSheet(
-      context,
-      title: _l10n.agentSearchProvider,
-      selected: current,
-      options: {
-        for (final provider in SearchProvider.values) provider: provider.label,
-      },
-    );
-    if (!mounted || next == null || next == current) return;
-    await _working(_l10n.loading, () async {
-      await saveSearchProvider(next);
-      if (mounted) {
-        ref.invalidate(agentSearchProvider);
-        _status = null;
-      }
-    });
-  }
-
-  Future<void> _configureSearch(SearchProvider provider) async {
-    final key = await _textPrompt(
-      provider.label,
-      _l10n.apiKeyLabel,
-      secret: true,
-    );
-    if (!mounted || key == null) return;
-    final keys = ref.read(keyStoreProvider);
-    await _working(_l10n.loading, () async {
-      if (key.isEmpty) {
-        await keys.deleteKey(searchKeyFor(provider));
-      } else {
-        await keys.writeKey(searchKeyFor(provider), key);
-      }
-      if (mounted) {
-        ref.invalidate(agentSearchConfiguredProvider);
-        _status = null;
-      }
-    });
-  }
+  Future<String?> _textPrompt(String title, String label) =>
+      showTextEntryDialog(context, '', (dialog, controller) {
+        final l10n = AppLocalizations.of(dialog);
+        return AlertDialog(
+          scrollable: true,
+          title: Text(title),
+          content: TextField(
+            controller: controller,
+            autocorrect: false,
+            decoration: InputDecoration(labelText: label),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, controller.text.trim()),
+              child: Text(l10n.save),
+            ),
+          ],
+        );
+      });
 
   @override
   Widget build(BuildContext context) {
     final l10n = _l10n;
     final distro = ref.watch(agentDistroProvider).value;
     final workspace = ref.watch(agentWorkspaceProvider);
-    final searchProvider = ref.watch(agentSearchProvider).value;
-    final search = ref.watch(agentSearchConfiguredProvider).value ?? false;
+    final environment = ref.watch(agentEnvironmentInfoProvider);
+    final installed = environment.value?.installed ?? false;
+    final size = environment.value?.sizeBytes;
+    final search = ref.watch(agentSearchProvider).value;
+    final skills = ref.watch(agentSkillsProvider);
+    final servers = ref.watch(mcpServersProvider);
+    final mcpChecks = ref.watch(mcpCheckStatusProvider);
+    final enabledServers = servers.value?.where((server) => server.enabled);
+    final reachable =
+        enabledServers
+            ?.where(
+              (server) => mcpChecks[server.name] == McpCheckStatus.reachable,
+            )
+            .length ??
+        0;
+    final failed =
+        enabledServers
+            ?.where((server) => mcpChecks[server.name] == McpCheckStatus.failed)
+            .length ??
+        0;
+    final enabled = enabledServers?.length ?? 0;
     final theme = Theme.of(context);
     final skipApproval = ref.watch(skipLinuxCommandApprovalProvider).value;
+
+    void open(Widget page) =>
+        Navigator.of(context)
+            .push<void>(MaterialPageRoute(builder: (_) => page));
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.agentSettings)),
@@ -245,169 +227,225 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
         child: ListView(
           padding: const EdgeInsets.all(12),
           children: [
-            SegmentedSurface(
-              first: true,
-              last: true,
-              child: ListTile(
-                leading: const Icon(Icons.folder_open_rounded),
-                title: Text(l10n.agentWorkspace),
-                subtitle: Text(workspace.value?.name ?? l10n.agentNoWorkspace),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: _busy
-                    ? null
-                    : () => _working(l10n.loading, () async {
-                        await _platform.workspace(choose: true);
-                        if (mounted) {
-                          ref.invalidate(agentWorkspaceProvider);
-                          _status = null;
-                        }
-                      }),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.terminal_rounded),
-                      title: Text(l10n.agentEnvironment),
-                      subtitle: Text(distro?.label ?? l10n.loading),
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
+            _AgentSection(
+              title: l10n.agentEnvironment,
+              icon: Icons.terminal_rounded,
+              children: [
+                ListTile(
+                  title: Text(distro?.label ?? l10n.loading),
+                  leading: const Icon(Icons.storage_outlined),
+                  subtitle: Text(
+                    [
+                      'PRoot',
+                      if (environment.isLoading)
+                        l10n.loading
+                      else if (environment.hasError && !_busy)
+                        l10n.agentOperationFailed
+                      else if (installed)
+                        l10n.agentInstalled
+                      else
+                        l10n.agentNotInstalled,
+                      if (size != null)
+                        l10n.agentEnvironmentSize(
+                          NumberFormat.decimalPatternDigits(
+                            locale: l10n.localeName,
+                            decimalDigits: 1,
+                          ).format(size / (1024 * 1024)),
+                        ),
+                    ].join(' · '),
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.folder_open_rounded),
+                  title: Text(l10n.agentWorkspace),
+                  subtitle: Text(
+                    workspace.value?.name ?? l10n.agentNoWorkspace,
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: _busy
+                      ? null
+                      : () => _working(l10n.loading, () async {
+                          await _platform.workspace(choose: true);
+                          if (mounted) {
+                            ref.invalidate(agentWorkspaceProvider);
+                            _status = null;
+                          }
+                        }),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      if (!installed)
                         OutlinedButton(
                           onPressed: _busy || distro == null
                               ? null
                               : () => _check(distro),
                           child: Text(l10n.agentCheckProot),
                         ),
-                        if (_verified && distro != null) ...[
-                          if (!_installed)
-                            FilledButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () => _environmentAction(distro, 'install'),
-                              child: Text(l10n.agentInstallEnvironment),
-                            ),
-                          if (_installed)
-                            FilledButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () => _installPackage(distro),
-                              child: Text(l10n.agentInstallPackage),
-                            ),
-                          if (_installed)
-                            OutlinedButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () => _environmentAction(distro, 'remove'),
-                              child: Text(l10n.agentRemoveEnvironment),
-                            ),
-                        ],
+                      if (!installed && _verified && distro != null)
+                        FilledButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _environmentAction(distro, 'install'),
+                          child: Text(l10n.agentInstallEnvironment),
+                        ),
+                      if (installed && distro != null) ...[
+                        FilledButton.tonal(
+                          onPressed: _busy
+                              ? null
+                              : () => _installPackage(distro),
+                          child: Text(l10n.agentInstallPackage),
+                        ),
+                        OutlinedButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _environmentAction(distro, 'reinstall'),
+                          child: Text(l10n.agentReinstall),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: theme.colorScheme.error,
+                          ),
+                          onPressed: _busy
+                              ? null
+                              : () => _environmentAction(distro, 'remove'),
+                          child: Text(l10n.agentRemoveEnvironment),
+                        ),
                       ],
+                    ],
+                  ),
+                ),
+                if (_busy) const LinearProgressIndicator(),
+                if (_status case final status?)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
+                    child: ScreenNotice(
+                      icon: _failed
+                          ? Icons.error_outline_rounded
+                          : Icons.info_outline_rounded,
+                      message: status,
+                      isError: _failed,
                     ),
-                    const SizedBox(height: 8),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text(
-                        l10n.agentLinuxSetup,
-                        style: theme.textTheme.bodySmall,
+                  ),
+                if (_diagnostic case final text? when text.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: SelectableText(
+                      text,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+              ],
+            ),
+            _AgentSection(
+              title: l10n.agentShellPermissions,
+              icon: Icons.admin_panel_settings_outlined,
+              children: [
+                SwitchListTile(
+                  value: skipApproval ?? false,
+                  onChanged: _busy || skipApproval == null
+                      ? null
+                      : (value) => _working(l10n.loading, () async {
+                          await saveSkipLinuxCommandApproval(value);
+                          if (mounted) {
+                            ref.invalidate(skipLinuxCommandApprovalProvider);
+                            _status = null;
+                          }
+                        }),
+                  title: Text(l10n.agentSkipLinuxCommandApproval),
+                  subtitle: const Text('uptime · demo · fastfetch'),
+                ),
+              ],
+            ),
+            _AgentSection(
+              title: l10n.agentExtensions,
+              icon: Icons.extension_outlined,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.travel_explore_rounded),
+                  title: Text(l10n.agentWebSearch),
+                  subtitle: Text(search?.label ?? l10n.loading),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => open(const AgentSearchScreen()),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.auto_awesome_outlined),
+                  title: Text(l10n.agentSkills),
+                  subtitle: Text(
+                    skills.when(
+                      data: (entries) => l10n.agentActiveSkills(
+                        entries.where((skill) => skill.enabled).length,
                       ),
+                      error: (_, _) => l10n.agentOperationFailed,
+                      loading: () => l10n.loading,
                     ),
-                    const SizedBox(height: 8),
-                    SwitchListTile(
-                      value: skipApproval ?? false,
-                      onChanged: _busy || skipApproval == null
-                          ? null
-                          : (value) => _working(l10n.loading, () async {
-                              await saveSkipLinuxCommandApproval(value);
-                              if (mounted) {
-                                ref.invalidate(
-                                  skipLinuxCommandApprovalProvider,
-                                );
-                                _status = null;
-                              }
-                            }),
-                      title: Text(l10n.agentSkipLinuxCommandApproval),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => open(const AgentSkillsScreen()),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.cable_rounded),
+                  title: Text(l10n.agentMcp),
+                  subtitle: Text(
+                    servers.when(
+                      data: (_) => enabled == 0
+                          ? l10n.agentMcpDisabled
+                          : l10n.agentMcpOverview(reachable, enabled, failed),
+                      error: (_, _) => l10n.agentOperationFailed,
+                      loading: () => l10n.loading,
                     ),
-                  ],
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => open(const McpScreen()),
                 ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AgentSection extends StatelessWidget {
+  const _AgentSection({
+    required this.title,
+    required this.icon,
+    required this.children,
+  });
+
+  final String title;
+  final IconData icon;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SegmentedSurface(
+        first: true,
+        last: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+              child: Row(
+                children: [
+                  Icon(icon, color: colors.primary, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(title, style: theme.textTheme.titleMedium),
+                  ),
+                ],
               ),
             ),
-            if (_busy) ...[
-              const SizedBox(height: 12),
-              const LinearProgressIndicator(),
-            ],
-            if (_status case final status?) ...[
-              const SizedBox(height: 12),
-              ScreenNotice(
-                icon: _failed
-                    ? Icons.error_outline_rounded
-                    : Icons.info_outline_rounded,
-                message: status,
-                isError: _failed,
-              ),
-            ],
-            if (_diagnostic case final text? when text.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: SelectableText(text, style: theme.textTheme.bodySmall),
-              ),
-            const SizedBox(height: 12),
-            SegmentedSurface(
-              first: true,
-              last: false,
-              child: ListTile(
-                leading: const Icon(Icons.travel_explore_rounded),
-                title: Text(l10n.agentSearchProvider),
-                subtitle: Text(searchProvider?.label ?? l10n.loading),
-                trailing: const Icon(Icons.expand_more_rounded),
-                onTap: _busy || searchProvider == null
-                    ? null
-                    : () => _chooseSearch(searchProvider),
-              ),
-            ),
-            SegmentedSurface(
-              first: false,
-              last: true,
-              child: ListTile(
-                leading: const Icon(Icons.key_rounded),
-                title: Text(l10n.apiKeyLabel),
-                subtitle: Text(
-                  search ? l10n.agentSearchConfigured : l10n.agentSearchKeyHint,
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: _busy || searchProvider == null
-                    ? null
-                    : () => _configureSearch(searchProvider),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.auto_awesome_outlined),
-                title: Text(l10n.agentSkills),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(builder: (_) => const AgentSkillsScreen()),
-                ),
-              ),
-            ),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.cable_rounded),
-                title: Text(l10n.agentMcp),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(builder: (_) => const McpScreen()),
-                ),
-              ),
-            ),
+            ...children,
           ],
         ),
       ),

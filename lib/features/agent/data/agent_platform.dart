@@ -76,6 +76,18 @@ class AgentPlatform {
     );
   }
 
+  Future<({bool installed, int? sizeBytes})> environmentInfo(
+    AgentDistro distro,
+  ) async {
+    final data = await _environment.invokeMapMethod<String, Object?>('info', {
+      'distro': distro.name,
+    });
+    return (
+      installed: data?['ok'] == true,
+      sizeBytes: data?['sizeBytes'] as int?,
+    );
+  }
+
   Future<({int exitCode, String stdout, String stderr})> runLinuxCheck(
     AgentDistro distro,
     String command,

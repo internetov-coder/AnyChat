@@ -19,6 +19,13 @@ final agentDistroProvider = FutureProvider<AgentDistro>(
   (ref) async => AgentDistro.alpine,
 );
 
+final agentEnvironmentInfoProvider =
+    FutureProvider<({bool installed, int? sizeBytes})>((ref) async {
+      final platform = ref.watch(agentPlatformProvider);
+      final distro = await ref.watch(agentDistroProvider.future);
+      return platform.environmentInfo(distro);
+    });
+
 const _linuxApprovalKey = 'agent_skip_linux_check_approval';
 
 final skipLinuxCommandApprovalProvider = FutureProvider<bool>((ref) async {

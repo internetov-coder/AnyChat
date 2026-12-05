@@ -18,7 +18,6 @@ class McpScreen extends ConsumerStatefulWidget {
 }
 
 class _McpScreenState extends ConsumerState<McpScreen> {
-  final _status = <String, String>{};
   bool _busy = false;
   AppLocalizations get _l10n => AppLocalizations.of(context);
 
@@ -70,25 +69,27 @@ class _McpScreenState extends ConsumerState<McpScreen> {
       ),
     );
     if (raw == null || !mounted) return;
-    await _update(
-      () => saveMcpServer(McpServer.parse(raw), previousName: server?.name),
-    );
+    await _update(() async {
+      await saveMcpServer(McpServer.parse(raw), previousName: server?.name);
+      if (mounted && server != null) {
+        ref.read(mcpCheckStatusProvider.notifier).clear(server.name);
+      }
+    });
   }
 
   Future<void> _showTools(McpServer server) => _update(() async {
     final l10n = _l10n;
-    setState(() => _status[server.name] = l10n.loading);
+    final status = ref.read(mcpCheckStatusProvider.notifier);
+    status.set(server.name, McpCheckStatus.checking);
     final List<McpTool> tools;
     try {
       tools = await ref.read(mcpClientProvider).list(server);
     } on Exception {
-      if (mounted) {
-        setState(() => _status[server.name] = l10n.agentOperationFailed);
-      }
+      status.set(server.name, McpCheckStatus.failed);
       return;
     }
+    status.set(server.name, McpCheckStatus.reachable);
     if (!mounted) return;
-    setState(() => _status[server.name] = l10n.agentMcpConnected);
     await showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
@@ -128,7 +129,11 @@ class _McpScreenState extends ConsumerState<McpScreen> {
       ),
     );
     if (confirmed == true && mounted) {
-      await _update(() => removeMcpServer(server.name));
+      await _update(() async {
+        await removeMcpServer(server.name);
+        if (mounted)
+          ref.read(mcpCheckStatusProvider.notifier).clear(server.name);
+      });
     }
   }
 
@@ -136,6 +141,7 @@ class _McpScreenState extends ConsumerState<McpScreen> {
   Widget build(BuildContext context) {
     final l10n = _l10n;
     final servers = ref.watch(mcpServersProvider);
+    final statuses = ref.watch(mcpCheckStatusProvider);
     return Scaffold(
       appBar: AppBar(title: Text(l10n.agentMcp)),
       body: SafeArea(
@@ -195,7 +201,14 @@ class _McpScreenState extends ConsumerState<McpScreen> {
                               server.url.host,
                               if (server.description.isNotEmpty)
                                 server.description,
-                              ?_status[server.name],
+                              if (statuses[server.name] case final status?)
+                                switch (status) {
+                                  McpCheckStatus.checking => l10n.loading,
+                                  McpCheckStatus.reachable =>
+                                    l10n.agentMcpConnected,
+                                  McpCheckStatus.failed =>
+                                    l10n.agentOperationFailed,
+                                },
                             ].join('\n'),
                           ),
                         ),
