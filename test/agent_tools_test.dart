@@ -55,15 +55,10 @@ class _Platform extends AgentPlatform {
   }
 
   @override
-  Future<List<String>?> describeLinuxCheck(
-    AgentDistro distro,
-    String name,
-  ) async => linuxChecks.contains(name) ? ['/bin/mock', name] : null;
-
-  @override
-  Future<LinuxCheckResult> runLinuxCheck(
+  Future<LinuxCheckResult> runShell(
     AgentDistro distro,
     String command,
+    LinuxBackend backend,
   ) async {
     actions.add(command);
     return (
@@ -76,9 +71,22 @@ class _Platform extends AgentPlatform {
   }
 
   @override
+  Future<LinuxCheckResult> runRootShell(String command) async {
+    actions.add('root:$command');
+    return (
+      exitCode: 0,
+      stdout: 'uid=0(root)',
+      stderr: '',
+      timedOut: false,
+      truncated: false,
+    );
+  }
+
+  @override
   Future<EnvironmentResult> environment(
     String action, {
     AgentDistro? distro,
+    LinuxBackend? backend,
     String? package,
   }) async {
     actions.add([action, ?distro?.name, ?package].join(':'));
@@ -194,7 +202,7 @@ void main() {
   });
 
   test(
-    'Linux checks require explicit approval of the native command',
+    'run_shell accepts arbitrary commands behind approval and the enable switch',
     () async {
       final platform = _Platform();
       final approvals = <AgentApproval>[];
@@ -205,19 +213,34 @@ void main() {
         keys: _Keys(),
         workspace: _folder,
         distro: AgentDistro.alpine,
+        allowShellCommands: true,
         approve: (request) async {
           approvals.add(request);
           return accept;
         },
       );
+      final disabled = await AgentTools(
+        platform: platform,
+        search: _Search(),
+        keys: _Keys(),
+        workspace: _folder,
+        distro: AgentDistro.alpine,
+        approve: (request) async {
+          approvals.add(request);
+          return true;
+        },
+      ).run(const AgentCall(AgentTool.runShell, 'uname -a'), CancelToken());
+      expect(disabled.outcome, AgentOutcome.failed);
+      expect(platform.actions, isEmpty);
+
       final token = CancelToken();
-      for (final command in linuxChecks) {
+      for (final command in ['uptime', 'uname -a']) {
         final result = await tools.run(
           AgentCall(AgentTool.runShell, command),
           token,
         );
         expect(result.outcome, AgentOutcome.declined);
-        expect(approvals.last.command, ['/bin/mock', command]);
+        expect(approvals.last.command, command);
       }
       expect(platform.actions, isEmpty);
 
@@ -232,15 +255,71 @@ void main() {
         'stdout': 'OS: Alpine Linux',
         'stderr': '',
       });
-      final invalid = await tools.run(
-        const AgentCall(AgentTool.runShell, 'fastfetch --help'),
+      final arbitrary = await tools.run(
+        const AgentCall(AgentTool.runShell, 'cat /etc/os-release'),
         token,
       );
-      expect(invalid.outcome, AgentOutcome.failed);
-      expect(approvals, hasLength(linuxChecks.length + 1));
-      expect(platform.actions, ['status:alpine', 'fastfetch']);
+      expect(arbitrary.outcome, AgentOutcome.success);
+      expect(approvals, hasLength(4));
+      expect(platform.actions, [
+        'status:alpine',
+        'fastfetch',
+        'status:alpine',
+        'cat /etc/os-release',
+      ]);
     },
   );
+
+  test('run_root_shell is opt-in and always asks for approval', () async {
+    final platform = _Platform();
+    final approvals = <AgentApproval>[];
+    var accept = false;
+    final tools = AgentTools(
+      platform: platform,
+      search: _Search(),
+      keys: _Keys(),
+      workspace: _folder,
+      distro: AgentDistro.alpine,
+      runRootShell: true,
+      confirmShellCommands: false,
+      approve: (request) async {
+        approvals.add(request);
+        return accept;
+      },
+    );
+    final token = CancelToken();
+    final declined = await tools.run(
+      const AgentCall(AgentTool.runRootShell, 'id'),
+      token,
+    );
+    expect(declined.outcome, AgentOutcome.declined);
+    expect(approvals.single.command, 'id');
+    expect(platform.actions, isEmpty);
+
+    accept = true;
+    final result = await tools.run(
+      const AgentCall(AgentTool.runRootShell, 'id'),
+      token,
+    );
+    expect(result.outcome, AgentOutcome.success);
+    expect(AgentResult.decode(result.stored)?.data, {
+      'exitCode': 0,
+      'stdout': 'uid=0(root)',
+      'stderr': '',
+    });
+    expect(platform.actions, ['root:id']);
+    expect(approvals, hasLength(2));
+
+    final disabled = await AgentTools(
+      platform: platform,
+      search: _Search(),
+      keys: _Keys(),
+      workspace: _folder,
+      distro: AgentDistro.alpine,
+      approve: (_) async => true,
+    ).run(const AgentCall(AgentTool.runRootShell, 'id'), token);
+    expect(disabled.outcome, AgentOutcome.failed);
+  });
 
   test(
     'a cancelled Linux request cannot launch after the dialog closes',
@@ -253,6 +332,7 @@ void main() {
         keys: _Keys(),
         workspace: _folder,
         distro: AgentDistro.alpine,
+        allowShellCommands: true,
         approve: (_) async {
           token.cancel();
           return true;

@@ -8,6 +8,7 @@ import '../../../core/widgets/screen_notice.dart';
 import '../../../core/storage/token_estimator.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../agent/data/agent_tools.dart';
+import '../../agent/domain/agent_models.dart';
 import '../../agent/domain/agent_result.dart';
 import '../../agent/presentation/agent_approval.dart';
 import '../../agent/presentation/agent_result_card.dart';
@@ -83,6 +84,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final keys = ref.read(keyStoreProvider);
     final search = ref.read(webSearchProvider);
     final distro = await ref.read(agentDistroProvider.future);
+    final settings = await ref.read(settingsControllerProvider.future);
     final searchProvider = await ref.read(agentSearchProvider.future);
     final folder = workspace ? await platform.workspace() : null;
     final skills = workspace
@@ -114,6 +116,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       keys: keys,
       workspace: folder,
       distro: distro,
+      backend:
+          LinuxBackend.values.asNameMap()[settings.linuxBackend] ??
+          LinuxBackend.proot,
+      allowShellCommands: settings.allowShellCommands,
+      confirmShellCommands: settings.confirmShellCommands,
+      runRootShell: settings.runRootShell,
       approve: (request) async {
         if (!mounted || _composerKey != composer) return false;
         final approved = await showAgentApproval(context, request);

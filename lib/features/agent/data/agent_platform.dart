@@ -71,10 +71,12 @@ class AgentPlatform {
   Future<EnvironmentResult> environment(
     String action, {
     AgentDistro? distro,
+    LinuxBackend? backend,
     String? package,
   }) async {
     final value = await _environment.invokeMapMethod<String, Object?>(action, {
       'distro': distro?.name,
+      'backend': backend?.name,
       'package': package,
     });
     return (
@@ -95,19 +97,28 @@ class AgentPlatform {
     );
   }
 
-  Future<List<String>?> describeLinuxCheck(AgentDistro distro, String name) =>
-      _environment.invokeListMethod<String>('describeShell', {
-        'distro': distro.name,
-        'package': name,
-      });
-
-  Future<LinuxCheckResult> runLinuxCheck(
+  Future<LinuxCheckResult> runShell(
     AgentDistro distro,
     String command,
+    LinuxBackend backend,
+  ) => _run('runShell', {
+    'distro': distro.name,
+    'backend': backend.name,
+    'package': command,
+  });
+
+  Future<LinuxCheckResult> runRootShell(String command) => _run(
+    'runRootShell',
+    {'package': command},
+  );
+
+  Future<LinuxCheckResult> _run(
+    String method,
+    Map<String, Object?> arguments,
   ) async {
     final data = await _environment.invokeMapMethod<String, Object?>(
-      'runShell',
-      {'distro': distro.name, 'package': command},
+      method,
+      arguments,
     );
     return (
       exitCode: data?['exitCode'] as int? ?? -1,

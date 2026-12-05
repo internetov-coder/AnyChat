@@ -22,6 +22,10 @@ class AgentTools {
     required this.workspace,
     required this.distro,
     required this.approve,
+    this.backend = LinuxBackend.proot,
+    this.allowShellCommands = false,
+    this.confirmShellCommands = true,
+    this.runRootShell = false,
     this.searchProvider = SearchProvider.brave,
     this.skills = const [],
     this.mcp,
@@ -33,6 +37,10 @@ class AgentTools {
   final SecureKeyStore keys;
   final Workspace? workspace;
   final AgentDistro distro;
+  final LinuxBackend backend;
+  final bool allowShellCommands;
+  final bool confirmShellCommands;
+  final bool runRootShell;
   final ApproveAgentCall approve;
   final SearchProvider searchProvider;
   final List<AgentSkill> skills;
@@ -62,6 +70,10 @@ class AgentTools {
       workspace: workspace,
       distro: distro,
       approve: approve,
+      backend: backend,
+      allowShellCommands: allowShellCommands,
+      confirmShellCommands: confirmShellCommands,
+      runRootShell: runRootShell,
       searchProvider: searchProvider,
       skills: skills,
       mcp: client,
@@ -76,6 +88,8 @@ class AgentTools {
 
   List<ProviderTool> get definitions => [
     ...agentToolDefinitions,
+    if (allowShellCommands) runShellDefinition,
+    if (runRootShell) runRootShellDefinition,
     if (skills.isNotEmpty) loadSkillDefinition,
     if (_mcpTools.isNotEmpty) mcpCallDefinition,
   ];
@@ -83,6 +97,12 @@ class AgentTools {
   String get instructions => [
     agentInstructions,
     agentTextToolInstructions,
+    if (allowShellCommands)
+      'To run a command in the Linux environment, call run_shell, for example '
+          '{"tool":"run_shell","command":"uname -a"}.',
+    if (runRootShell)
+      'To run a command on the Android host as root, call run_root_shell, for example '
+          '{"tool":"run_root_shell","command":"id"}. Every root command requires approval.',
     if (skills.isNotEmpty) ...[
       'Automatically choose any relevant enabled skill before attempting the task. '
           'Compare the user’s request with skill descriptions and triggers. '
@@ -165,7 +185,8 @@ class AgentTools {
       return switch (call.tool) {
         AgentTool.webSearch => await _search(call, token),
         AgentTool.installPackage => await _install(call, token),
-        AgentTool.runShell => await _runLinuxCheck(call, token),
+        AgentTool.runShell => await _runShell(call, token),
+        AgentTool.runRootShell => await _runRootShell(call, token),
         AgentTool.loadSkill => _loadSkill(call),
         AgentTool.mcpCall => await _callMcp(call, token),
         _ => await _workspaceCall(call, token),
@@ -211,17 +232,26 @@ class AgentTools {
       return AgentResult(call, AgentOutcome.declined);
     }
     try {
-      final probe = await platform.environment('probe');
+      final probe = await platform.environment(
+        'probe',
+        distro: distro,
+        backend: backend,
+      );
       if (!probe.ok || token.isCancelled) {
         return AgentResult(call, AgentOutcome.needsEnvironment);
       }
-      final status = await platform.environment('status', distro: distro);
+      final status = await platform.environment(
+        'status',
+        distro: distro,
+        backend: backend,
+      );
       if (!status.ok || token.isCancelled) {
         return AgentResult(call, AgentOutcome.needsEnvironment);
       }
       final result = await platform.environment(
         'package',
         distro: distro,
+        backend: backend,
         package: call.argument,
       );
       return AgentResult(
@@ -280,42 +310,69 @@ class AgentTools {
     return AgentResult(call, AgentOutcome.success, data: skill.markdown);
   }
 
-  Future<AgentResult> _runLinuxCheck(AgentCall call, CancelToken token) async {
-    if (!linuxChecks.contains(call.argument)) {
+  Future<AgentResult> _runShell(AgentCall call, CancelToken token) async {
+    final command = call.argument.trim();
+    if (!allowShellCommands ||
+        command.isEmpty ||
+        command.length > 4096 ||
+        command.contains('\u0000')) {
       return AgentResult(call, AgentOutcome.failed);
     }
-    final command = await platform.describeLinuxCheck(distro, call.argument);
+    if (confirmShellCommands) {
+      final approved = await approve(
+        AgentApproval(
+          call: call,
+          distro: distro,
+          backend: backend,
+          command: command,
+        ),
+      );
+      if (!approved || token.isCancelled) {
+        return AgentResult(call, AgentOutcome.declined);
+      }
+    }
+    final status = await platform.environment(
+      'status',
+      distro: distro,
+      backend: backend,
+    );
+    if (!status.ok) return AgentResult(call, AgentOutcome.needsEnvironment);
     if (token.isCancelled) return AgentResult(call, AgentOutcome.declined);
-    if (command == null || command.isEmpty) {
+
+    final result = await platform.runShell(distro, command, backend);
+    return _shellResult(call, result);
+  }
+
+  Future<AgentResult> _runRootShell(AgentCall call, CancelToken token) async {
+    final command = call.argument.trim();
+    if (!runRootShell ||
+        command.isEmpty ||
+        command.length > 4096 ||
+        command.contains('\u0000')) {
       return AgentResult(call, AgentOutcome.failed);
     }
     final approved = await approve(
-      AgentApproval(
-        call: call,
-        distro: distro,
-        command: List.unmodifiable(command),
-      ),
+      AgentApproval(call: call, command: command),
     );
     if (!approved || token.isCancelled) {
       return AgentResult(call, AgentOutcome.declined);
     }
-    final status = await platform.environment('status', distro: distro);
-    if (!status.ok) return AgentResult(call, AgentOutcome.needsEnvironment);
-    if (token.isCancelled) return AgentResult(call, AgentOutcome.declined);
-
-    final result = await platform.runLinuxCheck(distro, call.argument);
-    return AgentResult(
-      call,
-      result.exitCode == 0 ? AgentOutcome.success : AgentOutcome.failed,
-      data: {
-        'exitCode': result.exitCode,
-        'stdout': result.stdout,
-        'stderr': result.stderr,
-        if (result.timedOut) 'timedOut': true,
-        if (result.truncated) 'truncated': true,
-      },
-    );
+    final result = await platform.runRootShell(command);
+    return _shellResult(call, result);
   }
+
+  AgentResult _shellResult(AgentCall call, LinuxCheckResult result) =>
+      AgentResult(
+        call,
+        result.exitCode == 0 ? AgentOutcome.success : AgentOutcome.failed,
+        data: {
+          'exitCode': result.exitCode,
+          'stdout': result.stdout,
+          'stderr': result.stderr,
+          if (result.timedOut) 'timedOut': true,
+          if (result.truncated) 'truncated': true,
+        },
+      );
 
   Future<AgentResult> _workspaceCall(AgentCall call, CancelToken token) async {
     final folder = workspace;

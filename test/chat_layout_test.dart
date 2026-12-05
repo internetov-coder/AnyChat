@@ -37,14 +37,13 @@ void main() {
                 await showAgentApproval(
                   context,
                   const AgentApproval(
-                    call: AgentCall(AgentTool.runShell, 'fastfetch'),
+                    call: AgentCall(
+                      AgentTool.runShell,
+                      '/usr/bin/fastfetch --config none --pipe',
+                    ),
                     distro: AgentDistro.alpine,
-                    command: [
-                      '/usr/bin/fastfetch',
-                      '--config',
-                      'none',
-                      '--pipe',
-                    ],
+                    backend: LinuxBackend.proot,
+                    command: '/usr/bin/fastfetch --config none --pipe',
                   ),
                 ),
               ),
@@ -57,7 +56,7 @@ void main() {
       await tester.tap(find.text('Open approval'));
       await tester.pumpAndSettle();
       expect(find.text('Alpine · PRoot'), findsOneWidget);
-      expect(find.text('Up to 30 min · 40 KiB total output'), findsOneWidget);
+      expect(find.text('Up to 30 sec · 20 KiB total output'), findsOneWidget);
       expect(
         find.text('/usr/bin/fastfetch --config none --pipe'),
         findsOneWidget,
@@ -66,6 +65,43 @@ void main() {
       await tester.pumpAndSettle();
       expect(results.last, expected);
     }
+  });
+
+  testWidgets('root shell approval marks Android root and shows the command', (
+    tester,
+  ) async {
+    final results = <bool>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              child: const Text('Open root approval'),
+              onPressed: () async => results.add(
+                await showAgentApproval(
+                  context,
+                  const AgentApproval(
+                    call: AgentCall(AgentTool.runRootShell, 'id; uname -a'),
+                    command: 'id; uname -a',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open root approval'));
+    await tester.pumpAndSettle();
+    expect(find.text('ROOT · Android'), findsOneWidget);
+    expect(find.text('id; uname -a'), findsOneWidget);
+    expect(find.text('Up to 20 sec · 15 KiB total output'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(results.last, isFalse);
   });
 
   test(

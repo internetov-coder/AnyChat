@@ -39,6 +39,10 @@ class AgentResultCard extends StatelessWidget {
         Icons.travel_explore_rounded,
       ),
       AgentTool.runShell => (l10n.agentLinuxCheck, Icons.terminal_rounded),
+      AgentTool.runRootShell => (
+        l10n.agentRootShell,
+        Icons.gpp_maybe_rounded,
+      ),
       AgentTool.loadSkill => (l10n.agentSkillUsed, Icons.auto_awesome_outlined),
       AgentTool.mcpCall => (l10n.agentMcp, Icons.cable_rounded),
     };
@@ -63,22 +67,35 @@ class AgentResultCard extends StatelessWidget {
           : name,
       style: theme.textTheme.labelLarge,
     );
+    final isRootShell = call.tool == AgentTool.runRootShell;
+    final isShell = call.tool == AgentTool.runShell || isRootShell;
     final arg = call.argument.isEmpty ? '/' : call.argument;
     final detail = Text(
       [?status, arg].join(' · '),
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
+      maxLines: isRootShell ? null : 2,
+      overflow: isRootShell ? TextOverflow.visible : TextOverflow.ellipsis,
     );
-    final subtitle = call.tool == AgentTool.runShell
+    final subtitle = isShell
         ? Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              detail,
+              if (isRootShell) ...[
+                if (status != null) Text(status),
+                Text(
+                  arg,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ] else
+                detail,
               const SizedBox(height: 4),
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: colors.surfaceContainerHighest,
+                  color: isRootShell
+                      ? colors.errorContainer
+                      : colors.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Padding(
@@ -87,9 +104,14 @@ class AgentResultCard extends StatelessWidget {
                     vertical: 3,
                   ),
                   child: Text(
-                    '${AgentDistro.alpine.label} · PRoot',
+                    isRootShell
+                        ? l10n.agentRootBadge
+                        : '${AgentDistro.alpine.label} · PRoot',
                     style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
+                      color: isRootShell
+                          ? colors.onErrorContainer
+                          : colors.onSurfaceVariant,
+                      fontWeight: isRootShell ? FontWeight.w600 : null,
                     ),
                   ),
                 ),

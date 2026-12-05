@@ -24,6 +24,7 @@ class _Environment extends AgentPlatform {
   Future<EnvironmentResult> environment(
     String action, {
     AgentDistro? distro,
+    LinuxBackend? backend,
     String? package,
   }) async {
     commands.add([action, ?distro?.name].join(':'));

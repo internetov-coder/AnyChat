@@ -15,6 +15,10 @@ class AppSettings {
     this.historyDepth,
     this.accentColor = 'system',
     this.reasoningEffort = '',
+    this.linuxBackend = 'proot',
+    this.allowShellCommands = false,
+    this.confirmShellCommands = true,
+    this.runRootShell = false,
     this.selectedProviderId = '',
     this.selectedModelId,
     this.modelContextWindow,
@@ -40,6 +44,10 @@ class AppSettings {
   final String accentColor;
 
   final String reasoningEffort;
+  final String linuxBackend;
+  final bool allowShellCommands;
+  final bool confirmShellCommands;
+  final bool runRootShell;
   final String selectedProviderId;
   final String? selectedModelId;
   final int? modelContextWindow;
@@ -80,6 +88,10 @@ class AppSettings {
       historyDepth: read<int>('history_depth'),
       accentColor: read<String>('accent_color') ?? 'system',
       reasoningEffort: read<String>('reasoning_effort') ?? '',
+      linuxBackend: read<String>('linux_backend') ?? 'proot',
+      allowShellCommands: read<bool>('allow_shell_commands') ?? false,
+      confirmShellCommands: read<bool>('confirm_shell_commands') ?? true,
+      runRootShell: read<bool>('run_root_shell') ?? false,
       selectedProviderId: read<String>('selected_provider') ?? '',
       selectedModelId: read<String>('selected_model'),
       modelContextWindow: read<int>('model_context_window'),
@@ -119,6 +131,10 @@ class AppSettings {
     Object? historyDepth = _unspecified,
     String? accentColor,
     String? reasoningEffort,
+    String? linuxBackend,
+    bool? allowShellCommands,
+    bool? confirmShellCommands,
+    bool? runRootShell,
     String? selectedProviderId,
     Object? selectedModelId = _unspecified,
     Object? modelContextWindow = _unspecified,
@@ -146,6 +162,10 @@ class AppSettings {
           : historyDepth as int?,
       accentColor: accentColor ?? this.accentColor,
       reasoningEffort: reasoningEffort ?? this.reasoningEffort,
+      linuxBackend: linuxBackend ?? this.linuxBackend,
+      allowShellCommands: allowShellCommands ?? this.allowShellCommands,
+      confirmShellCommands: confirmShellCommands ?? this.confirmShellCommands,
+      runRootShell: runRootShell ?? this.runRootShell,
       selectedProviderId: selectedProviderId ?? this.selectedProviderId,
       selectedModelId: identical(selectedModelId, _unspecified)
           ? this.selectedModelId
@@ -193,6 +213,10 @@ class AppSettings {
         'history_depth': historyDepth,
         'accent_color': accentColor,
         'reasoning_effort': reasoningEffort,
+        'linux_backend': linuxBackend,
+        'allow_shell_commands': allowShellCommands,
+        'confirm_shell_commands': confirmShellCommands,
+        'run_root_shell': runRootShell,
         'selected_provider': selectedProviderId,
         'selected_model': selectedModelId,
         'model_context_window': modelContextWindow,

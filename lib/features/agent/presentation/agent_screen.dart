@@ -11,6 +11,8 @@ import '../data/agent_platform.dart';
 import '../domain/agent_models.dart';
 import '../domain/agent_protocol.dart';
 import '../state/agent_state.dart';
+import '../../settings/app_settings.dart';
+import '../../settings/state/settings_controller.dart';
 import '../mcp/mcp_screen.dart';
 import '../mcp/mcp_state.dart';
 import '../skills/agent_skills.dart';
@@ -63,28 +65,40 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
     }
   }
 
-  Future<void> _check(AgentDistro distro) =>
+  Future<void> _check(AgentDistro distro, LinuxBackend backend) =>
       _working(_l10n.agentChecking, () async {
-        final tested = await _platform.environment('probe');
+        final tested = backend == LinuxBackend.chroot
+            ? await _platform.environment('checkRoot')
+            : await _platform.environment('probe');
         if (!mounted) return;
         _verified = tested.ok;
         if (!tested.ok) {
           _failed = true;
-          _status = _l10n.agentProbeRequired;
+          _status = backend == LinuxBackend.chroot
+              ? _l10n.agentRootUnavailable
+              : _l10n.agentProbeRequired;
           _diagnostic = tested.output;
           return;
         }
-        await _refresh(distro);
+        await _refresh(distro, backend);
       });
 
-  Future<void> _refresh(AgentDistro distro) async {
-    final status = await _platform.environment('status', distro: distro);
+  Future<void> _refresh(AgentDistro distro, LinuxBackend backend) async {
+    final status = await _platform.environment(
+      'status',
+      distro: distro,
+      backend: backend,
+    );
     if (!mounted) return;
     _status = status.ok ? null : _l10n.agentReady;
     ref.invalidate(agentEnvironmentInfoProvider);
   }
 
-  Future<void> _environmentAction(AgentDistro distro, String action) async {
+  Future<void> _environmentAction(
+    AgentDistro distro,
+    String action,
+    LinuxBackend backend,
+  ) async {
     final l10n = _l10n;
     final remove = action == 'remove';
     final reinstall = action == 'reinstall';
@@ -115,7 +129,11 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
     await _working(
       remove ? l10n.agentRemoving : l10n.agentInstalling,
       () async {
-        final result = await _platform.environment(action, distro: distro);
+        final result = await _platform.environment(
+          action,
+          distro: distro,
+          backend: backend,
+        );
         if (!mounted) return;
         if (!result.ok) {
           _status = l10n.agentOperationFailed;
@@ -123,12 +141,15 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
           _diagnostic = result.output;
           return;
         }
-        await _refresh(distro);
+        await _refresh(distro, backend);
       },
     );
   }
 
-  Future<void> _installPackage(AgentDistro distro) async {
+  Future<void> _installPackage(
+    AgentDistro distro,
+    LinuxBackend backend,
+  ) async {
     final name = await _textPrompt(
       _l10n.agentInstallPackage,
       _l10n.agentPackageName,
@@ -145,12 +166,14 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
     final approval = AgentApproval(
       call: AgentCall(AgentTool.installPackage, name),
       distro: distro,
+      backend: backend,
     );
     if (!await showAgentApproval(context, approval) || !mounted) return;
     await _working(l10n.agentInstalling, () async {
       final result = await _platform.environment(
         'package',
         distro: distro,
+        backend: backend,
         package: name,
       );
       if (!mounted) return;
@@ -160,6 +183,86 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
           : l10n.agentOperationFailed;
       _diagnostic = result.ok ? null : result.output;
       if (result.ok) ref.invalidate(agentEnvironmentInfoProvider);
+    });
+  }
+
+  void _notice(String message, {bool error = true}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: error
+            ? Theme.of(context).colorScheme.errorContainer
+            : null,
+      ),
+    );
+  }
+
+  Future<void> _selectBackend(LinuxBackend next) async {
+    if (_busy) return;
+    final controller = ref.read(settingsControllerProvider.notifier);
+    if (next != LinuxBackend.chroot) {
+      await controller.setLinuxBackend(next.name);
+      return;
+    }
+    await _working(_l10n.agentChecking, () async {
+      final root = await _platform.environment('checkRoot');
+      if (!mounted) return;
+      if (!root.ok) {
+        await controller.setLinuxBackend(LinuxBackend.proot.name);
+        _failed = true;
+        _status = _l10n.agentRootUnavailable;
+        _diagnostic = root.output;
+        _notice(_l10n.agentRootUnavailable);
+        return;
+      }
+      await controller.setLinuxBackend(next.name);
+      _failed = false;
+      _status = null;
+      _diagnostic = null;
+    });
+  }
+
+  Future<void> _enableRootShell() async {
+    final l10n = _l10n;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        icon: Icon(
+          Icons.gpp_maybe_rounded,
+          color: Theme.of(dialog).colorScheme.error,
+        ),
+        title: Text(l10n.agentRootShellWarningTitle),
+        content: Text(l10n.agentRootShellWarning),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(l10n.agentEnable),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _working(l10n.agentChecking, () async {
+      final root = await _platform.environment('checkRoot');
+      if (!mounted) return;
+      if (!root.ok) {
+        _failed = true;
+        _status = l10n.agentRootUnavailable;
+        _diagnostic = root.output;
+        _notice(l10n.agentRootUnavailable);
+        return;
+      }
+      await ref
+          .read(settingsControllerProvider.notifier)
+          .setRunRootShell(true);
+      _failed = false;
+      _status = null;
+      _diagnostic = null;
     });
   }
 
@@ -213,6 +316,11 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
             .length ??
         0;
     final enabled = enabledServers?.length ?? 0;
+    final settings =
+        ref.watch(settingsControllerProvider).value ?? const AppSettings();
+    final backend =
+        LinuxBackend.values.asNameMap()[settings.linuxBackend] ??
+        LinuxBackend.proot;
     final theme = Theme.of(context);
 
     void open(Widget page) =>
@@ -235,7 +343,7 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                   leading: const Icon(Icons.storage_outlined),
                   subtitle: Text(
                     [
-                      'PRoot',
+                      backend.label,
                       if (environment.isLoading)
                         l10n.loading
                       else if (environment.hasError && !_busy)
@@ -252,6 +360,23 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                           ).format(size / (1024 * 1024)),
                         ),
                     ].join(' · '),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: SegmentedButton<LinuxBackend>(
+                    showSelectedIcon: false,
+                    segments: [
+                      for (final option in LinuxBackend.values)
+                        ButtonSegment(
+                          value: option,
+                          label: Text(option.label),
+                        ),
+                    ],
+                    selected: {backend},
+                    onSelectionChanged: _busy || distro == null
+                        ? null
+                        : (selection) => _selectBackend(selection.first),
                   ),
                 ),
                 ListTile(
@@ -281,27 +406,39 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                         OutlinedButton(
                           onPressed: _busy || distro == null
                               ? null
-                              : () => _check(distro),
-                          child: Text(l10n.agentCheckProot),
+                              : () => _check(distro, backend),
+                          child: Text(
+                            backend == LinuxBackend.chroot
+                                ? l10n.agentCheckRoot
+                                : l10n.agentCheckProot,
+                          ),
                         ),
                       if (!installed && _verified && distro != null)
                         FilledButton(
                           onPressed: _busy
                               ? null
-                              : () => _environmentAction(distro, 'install'),
+                              : () => _environmentAction(
+                                  distro,
+                                  'install',
+                                  backend,
+                                ),
                           child: Text(l10n.agentInstallEnvironment),
                         ),
                       if (installed && distro != null) ...[
                         FilledButton.tonal(
                           onPressed: _busy
                               ? null
-                              : () => _installPackage(distro),
+                              : () => _installPackage(distro, backend),
                           child: Text(l10n.agentInstallPackage),
                         ),
                         OutlinedButton(
                           onPressed: _busy
                               ? null
-                              : () => _environmentAction(distro, 'reinstall'),
+                              : () => _environmentAction(
+                                  distro,
+                                  'reinstall',
+                                  backend,
+                                ),
                           child: Text(l10n.agentReinstall),
                         ),
                         TextButton(
@@ -310,7 +447,11 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                           ),
                           onPressed: _busy
                               ? null
-                              : () => _environmentAction(distro, 'remove'),
+                              : () => _environmentAction(
+                                  distro,
+                                  'remove',
+                                  backend,
+                                ),
                           child: Text(l10n.agentRemoveEnvironment),
                         ),
                       ],
@@ -343,10 +484,46 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
               title: l10n.agentShellPermissions,
               icon: Icons.admin_panel_settings_outlined,
               children: [
-                ListTile(
-                  leading: const Icon(Icons.verified_user_outlined),
+                SwitchListTile(
+                  secondary: const Icon(Icons.terminal_rounded),
+                  title: Text(l10n.agentShellAllowCommands),
+                  subtitle: Text(l10n.agentShellAllowCommandsHint),
+                  value: settings.allowShellCommands,
+                  onChanged: _busy
+                      ? null
+                      : (value) => ref
+                            .read(settingsControllerProvider.notifier)
+                            .setAllowShellCommands(value),
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.verified_user_outlined),
                   title: Text(l10n.agentShellManualApproval),
-                  subtitle: const Text('uptime · demo · fastfetch'),
+                  value: settings.confirmShellCommands,
+                  onChanged: _busy
+                      ? null
+                      : (value) => ref
+                            .read(settingsControllerProvider.notifier)
+                            .setConfirmShellCommands(value),
+                ),
+                SwitchListTile(
+                  secondary: Icon(
+                    Icons.gpp_maybe_rounded,
+                    color: theme.colorScheme.error,
+                  ),
+                  title: Text(l10n.agentRootShell),
+                  subtitle: Text(l10n.agentRootShellHint),
+                  value: settings.runRootShell,
+                  onChanged: _busy
+                      ? null
+                      : (value) {
+                          if (value) {
+                            _enableRootShell();
+                          } else {
+                            ref
+                                .read(settingsControllerProvider.notifier)
+                                .setRunRootShell(false);
+                          }
+                        },
                 ),
               ],
             ),

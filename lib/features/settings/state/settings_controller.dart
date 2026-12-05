@@ -66,6 +66,18 @@ class SettingsController extends _$SettingsController {
   Future<void> setReasoningEffort(String value) =>
       _update((s) => s.copyWith(reasoningEffort: value));
 
+  Future<void> setLinuxBackend(String value) =>
+      _update((s) => s.copyWith(linuxBackend: value));
+
+  Future<void> setAllowShellCommands(bool value) =>
+      _update((s) => s.copyWith(allowShellCommands: value));
+
+  Future<void> setConfirmShellCommands(bool value) =>
+      _update((s) => s.copyWith(confirmShellCommands: value));
+
+  Future<void> setRunRootShell(bool value) =>
+      _update((s) => s.copyWith(runRootShell: value));
+
   Future<void> selectProvider(String providerId) => _update(
     (s) => s.selectedProviderId == providerId
         ? s

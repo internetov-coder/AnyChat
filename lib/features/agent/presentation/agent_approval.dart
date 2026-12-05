@@ -9,13 +9,15 @@ Future<bool> showAgentApproval(
 ) async {
   final l10n = AppLocalizations.of(context);
   final call = request.call;
-  final isShell = call.tool == AgentTool.runShell;
+  final isRootShell = call.tool == AgentTool.runRootShell;
+  final isShell = call.tool == AgentTool.runShell || isRootShell;
   final command = request.command;
   if (isShell && (command == null || command.isEmpty)) return false;
   final title = switch (call.tool) {
     AgentTool.deleteFile => l10n.agentDeleteFile,
     AgentTool.installPackage => l10n.agentInstallPackage,
     AgentTool.runShell => l10n.agentRunLinuxCommand,
+    AgentTool.runRootShell => l10n.agentRunRootCommand,
     AgentTool.mcpCall => l10n.agentMcpApproval,
     _ => l10n.agentWriteFile,
   };
@@ -26,6 +28,7 @@ Future<bool> showAgentApproval(
             AgentTool.deleteFile => Icons.delete_outline_rounded,
             AgentTool.installPackage => Icons.inventory_2_outlined,
             AgentTool.runShell => Icons.terminal_rounded,
+            AgentTool.runRootShell => Icons.gpp_maybe_rounded,
             AgentTool.mcpCall => Icons.cable_rounded,
             _ => Icons.difference_outlined,
           }),
@@ -36,7 +39,12 @@ Future<bool> showAgentApproval(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (isShell && command != null)
-                _LinuxCommandPreview(command: command, distro: request.distro)
+                _ShellCommandPreview(
+                  command: command,
+                  distro: request.distro,
+                  backend: request.backend,
+                  root: isRootShell,
+                )
               else ...[
                 SelectableText(call.argument),
                 if ((request.scope ?? request.distro?.label) case final scope?)
@@ -72,44 +80,63 @@ Future<bool> showAgentApproval(
       false;
 }
 
-class _LinuxCommandPreview extends StatelessWidget {
-  const _LinuxCommandPreview({required this.command, required this.distro});
+class _ShellCommandPreview extends StatelessWidget {
+  const _ShellCommandPreview({
+    required this.command,
+    required this.distro,
+    required this.backend,
+    required this.root,
+  });
 
-  final List<String> command;
+  final String command;
   final AgentDistro? distro;
-
-  static final _plainArgument = RegExp(r'^[a-zA-Z0-9_./:=+-]+$');
-
-  static String _quote(String value) => _plainArgument.hasMatch(value)
-      ? value
-      : "'${value.replaceAll("'", "'\\''")}'";
+  final LinuxBackend? backend;
+  final bool root;
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final badgeColor = root
+        ? colors.errorContainer
+        : colors.secondaryContainer;
+    final badgeText = root
+        ? l10n.agentRootBadge
+        : [distro?.label ?? AgentDistro.alpine.label, (backend ?? LinuxBackend.proot).label].join(' · ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: Text(
-            [distro?.label ?? AgentDistro.alpine.label, 'PRoot'].join(' · '),
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: badgeColor,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              child: Text(
+                badgeText,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: root ? colors.onErrorContainer : colors.onSecondaryContainer,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
           ),
         ),
         const SizedBox(height: 8),
         DecoratedBox(
           decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest,
+            color: colors.surfaceContainerHighest,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: SelectableText(
-              command.map(_quote).join(' '),
+              command,
               style: theme.textTheme.bodyMedium?.copyWith(
                 fontFamily: 'monospace',
               ),
@@ -118,9 +145,9 @@ class _LinuxCommandPreview extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          AppLocalizations.of(context).agentLinuxCommandLimits,
+          root ? l10n.agentRootCommandLimits : l10n.agentLinuxCommandLimits,
           style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+            color: colors.onSurfaceVariant,
           ),
         ),
       ],

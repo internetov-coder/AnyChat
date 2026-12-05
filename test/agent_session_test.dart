@@ -51,6 +51,7 @@ class _AndroidFixture extends AgentPlatform {
   Future<EnvironmentResult> environment(
     String action, {
     AgentDistro? distro,
+    LinuxBackend? backend,
     String? package,
   }) async {
     if (action == 'package') {

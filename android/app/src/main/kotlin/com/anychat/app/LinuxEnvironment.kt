@@ -34,7 +34,11 @@ internal class LinuxEnvironment(private val context: Context) {
     private val loader = File(native, "libproot-loader.so")
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
-        if (call.method !in setOf("probe", "status", "info", "install", "reinstall", "remove", "package", "describeShell", "runShell")) {
+        if (call.method !in setOf(
+                "probe", "checkRoot", "status", "info", "install", "reinstall", "remove",
+                "package", "describeShell", "runShell", "runRootShell",
+            )
+        ) {
             result.notImplemented()
             return
         }
@@ -43,9 +47,14 @@ internal class LinuxEnvironment(private val context: Context) {
             result.error("distro", null, null)
             return
         }
+        val backend = call.argument<String>("backend") ?: "proot"
+        if (backend != "proot" && backend != "chroot") {
+            result.error("backend", null, null)
+            return
+        }
         val argument = call.argument<String>("package").orEmpty()
         if (call.method == "describeShell") {
-            result.success(linuxCheckArguments(argument))
+            result.success(if (argument.isEmpty()) null else listOf("/bin/sh", "-c", argument))
             return
         }
         if (!busy.compareAndSet(false, true)) {
@@ -56,7 +65,8 @@ internal class LinuxEnvironment(private val context: Context) {
             executor.execute {
                 try {
                     val outcome = when (call.method) {
-                        "probe" -> probe()
+                        "probe" -> if (backend == "chroot") checkRoot() else probe()
+                        "checkRoot" -> checkRoot()
                         "status" -> {
                             restorePreviousRoot()
                             CommandResult(if (installed) 0 else 1)
@@ -65,23 +75,47 @@ internal class LinuxEnvironment(private val context: Context) {
                             restorePreviousRoot()
                             if (installed) CommandResult(0, sizeBytes = installedSize()) else CommandResult(1)
                         }
-                        "install" -> install()
-                        "reinstall" -> install(replace = true)
+                        "install" -> install(backend, replace = false)
+                        "reinstall" -> install(backend, replace = true)
                         "remove" -> remove()
                         "package" -> {
                             require(packageName.matches(argument)) { "Invalid package name" }
-                            guest(listOf("/sbin/apk", "add", "--no-cache", argument), 180)
+                            if (backend == "chroot") {
+                                runChroot(
+                                    root,
+                                    "/sbin/apk add --no-cache $argument",
+                                    timeout = 180,
+                                )
+                            } else {
+                                guest(listOf("/sbin/apk", "add", "--no-cache", argument), 180)
+                            }
                         }
                         "runShell" -> {
-                            val argv = linuxCheckArguments(argument)
-                            when {
-                                argv == null -> CommandResult(2, stderr = "Unsupported command")
-                                argument == "fastfetch" && !File(root, "usr/bin/fastfetch").isFile ->
-                                    CommandResult(127, stderr = "Install the Alpine package fastfetch first")
-                                else -> guest(
-                                    argv,
-                                    timeout = linuxCheckTimeoutSeconds,
-                                    outputLimit = linuxCheckOutputLimit,
+                            if (argument.isBlank()) {
+                                CommandResult(2, stderr = "Command is empty")
+                            } else if (backend == "chroot") {
+                                runChroot(
+                                    root,
+                                    argument,
+                                    timeout = shellTimeoutSeconds,
+                                    outputLimit = shellOutputLimit,
+                                )
+                            } else {
+                                guest(
+                                    listOf("/bin/sh", "-c", argument),
+                                    timeout = shellTimeoutSeconds,
+                                    outputLimit = shellOutputLimit,
+                                )
+                            }
+                        }
+                        "runRootShell" -> {
+                            if (argument.isBlank()) {
+                                CommandResult(2, stderr = "Command is empty")
+                            } else {
+                                runHost(
+                                    listOf("su", "-c", argument),
+                                    timeout = rootShellTimeoutSeconds,
+                                    outputLimit = rootShellOutputLimit,
                                 )
                             }
                         }
@@ -105,15 +139,25 @@ internal class LinuxEnvironment(private val context: Context) {
         }
     }
 
-    private fun linuxCheckArguments(name: String): List<String>? = when (name) {
-        "uptime" -> listOf("/bin/busybox", "uptime")
-        "demo" -> listOf("/bin/sh", "-c", "printf '%s\\n' 'AnyChat Alpine' && uname -m")
-        "fastfetch" -> listOf(
-            "/usr/bin/fastfetch", "--config", "none", "--pipe", "--logo", "none",
-            "--structure", "OS:Kernel:Uptime:Packages:Memory",
-        )
-        else -> null
+    private fun checkRoot(): CommandResult {
+        if (findSu() == null) {
+            return CommandResult(1, stderr = "su is not available on this device")
+        }
+        val result = runHost(listOf("su", "-c", "id"), 12, 4096)
+        return if (result.exitCode == 0 && result.stdout.contains("uid=0")) {
+            CommandResult(0, stdout = result.stdout)
+        } else {
+            CommandResult(
+                1,
+                stdout = result.stdout,
+                stderr = result.stderr.ifBlank { "Root access was not granted" },
+                timedOut = result.timedOut,
+            )
+        }
     }
+
+    private fun findSu(): File? =
+        suPaths.firstOrNull { path -> File(path).let { it.isFile && it.canExecute() } }
 
     private fun probe(): CommandResult =
         run(listOf("-r", "/", "/system/bin/true"), 12)
@@ -140,10 +184,10 @@ internal class LinuxEnvironment(private val context: Context) {
         return size
     }
 
-    private fun install(replace: Boolean = false): CommandResult {
+    private fun install(backend: String, replace: Boolean = false): CommandResult {
         restorePreviousRoot()
         if (installed && !replace) return CommandResult(0)
-        val probe = probe()
+        val probe = if (backend == "chroot") checkRoot() else probe()
         if (probe.exitCode != 0) return probe
         check(base.mkdirs() || base.isDirectory)
         val staging = File(base, "alpine.staging")
@@ -153,8 +197,13 @@ internal class LinuxEnvironment(private val context: Context) {
             check(staging.mkdir())
             download(archive)
             AlpineArchive.extract(archive, staging)
-            val check = guest(listOf("/bin/busybox", "true"), 15, staging)
+            val check = if (backend == "chroot") {
+                runChroot(staging, "/bin/busybox true", timeout = 15, mount = false)
+            } else {
+                guest(listOf("/bin/busybox", "true"), 15, staging)
+            }
             if (check.exitCode != 0) return check
+            unmountRootfs(root, backup, staging)
             deleteTree(backup)
             if (root.isDirectory) Os.rename(root.path, backup.path)
             try {
@@ -175,6 +224,7 @@ internal class LinuxEnvironment(private val context: Context) {
 
     private fun remove(): CommandResult {
         File(base, "alpine.ready").delete()
+        unmountRootfs(root, backup, File(base, "alpine.staging"))
         deleteTree(backup)
         deleteTree(root)
         return CommandResult(0)
@@ -209,6 +259,117 @@ internal class LinuxEnvironment(private val context: Context) {
             check(checksum == alpineSha256) { "Alpine archive checksum mismatch" }
         } finally {
             connection.disconnect()
+        }
+    }
+
+    private fun ensureChrootMounts(directory: File): CommandResult {
+        val work = File(base, "workspace").apply { mkdirs() }
+        val mounts = listOf(
+            Triple("/proc", File(directory, "proc"), "proc"),
+            Triple("/sys", File(directory, "sys"), "bind"),
+            Triple("/dev", File(directory, "dev"), "bind"),
+            Triple("/dev/pts", File(directory, "dev/pts"), "bind"),
+            Triple(work.path, File(directory, "workspace"), "bind"),
+        )
+        for ((source, target, type) in mounts) {
+            if (isMounted(target.path)) continue
+            val mount = if (type == "proc") {
+                "mkdir -p ${shellQuote(target.path)} && mount -t proc proc ${shellQuote(target.path)}"
+            } else {
+                "mkdir -p ${shellQuote(target.path)} && mount --bind ${shellQuote(source)} ${shellQuote(target.path)}"
+            }
+            val result = runHost(listOf("su", "-c", mount), mountTimeoutSeconds, mountOutputLimit)
+            if (result.exitCode != 0) return result
+            if (!isMounted(target.path)) {
+                return CommandResult(1, stderr = "Mount point did not appear: ${target.path}")
+            }
+        }
+        return CommandResult(0)
+    }
+
+    private fun runChroot(
+        directory: File,
+        command: String,
+        timeout: Long,
+        outputLimit: Int? = null,
+        mount: Boolean = true,
+    ): CommandResult {
+        if (!directory.isDirectory) return CommandResult(2, stderr = "Linux root is missing")
+        if (mount) {
+            val mounted = ensureChrootMounts(directory)
+            if (mounted.exitCode != 0) return mounted
+        }
+        val script = "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root; " +
+            "cd /workspace 2>/dev/null || cd /; $command"
+        val host = "chroot ${shellQuote(directory.path)} /bin/sh -c ${shellQuote(script)}"
+        return runHost(
+            listOf("su", "-c", host),
+            timeout,
+            outputLimit ?: defaultStreamLimit * 2,
+        )
+    }
+
+    private fun unmountRootfs(vararg directories: File) {
+        for (directory in directories) {
+            if (!directory.exists()) continue
+            val targets = listOf("workspace", "dev/pts", "dev", "sys", "proc")
+                .map { File(directory, it).path }
+            for (target in targets) {
+                if (!isMounted(target)) continue
+                runHost(listOf("su", "-c", "umount -l ${shellQuote(target)}"), unmountTimeoutSeconds, 4096)
+                check(!isMounted(target)) { "Could not unmount $target" }
+            }
+            val remaining = mountTargets().filter {
+                it == directory.path || it.startsWith(directory.path + "/")
+            }
+            check(remaining.isEmpty()) {
+                "Mount points remain before removing ${directory.name}: ${remaining.joinToString()}"
+            }
+        }
+    }
+
+    private fun isMounted(target: String): Boolean = mountTargets().contains(target)
+
+    private fun mountTargets(): List<String> = runCatching {
+        File("/proc/mounts").readLines().mapNotNull { line ->
+            line.split(' ').getOrNull(1)
+        }
+    }.getOrDefault(emptyList())
+
+    private fun shellQuote(value: String): String =
+        "'" + value.replace("'", "'\\''") + "'"
+
+    private fun runHost(
+        command: List<String>,
+        timeout: Long,
+        outputLimit: Int,
+    ): CommandResult {
+        val process = ProcessBuilder(command).apply {
+            directory(context.cacheDir)
+            environment().apply {
+                val inherited = get("PATH").orEmpty()
+                put("PATH", suPaths.joinToString(":") + if (inherited.isEmpty()) "" else ":$inherited")
+            }
+        }.start()
+        val capture = OutputCapture(outputLimit)
+        val readers = listOf(
+            thread(isDaemon = true) { capture.read(process.inputStream, capture.stdout) },
+            thread(isDaemon = true) { capture.read(process.errorStream, capture.stderr) },
+        )
+        try {
+            process.outputStream.close()
+            val deadline = android.os.SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(timeout)
+            var exitCode: Int?
+            do {
+                exitCode = runCatching { process.exitValue() }.getOrNull()
+                if (exitCode != null || android.os.SystemClock.elapsedRealtime() >= deadline) break
+                Thread.sleep(25)
+            } while (true)
+            if (exitCode == null) process.destroy()
+            readers.forEach { it.join(1000) }
+            return capture.result(exitCode, readers.any { it.isAlive })
+        } finally {
+            process.destroy()
         }
     }
 
@@ -358,9 +519,26 @@ internal class LinuxEnvironment(private val context: Context) {
     }
 
     companion object {
-        private const val linuxCheckTimeoutSeconds = 30L * 60
-        private const val linuxCheckOutputLimit = 40 * 1024
+        private const val shellTimeoutSeconds = 30L
+        private const val shellOutputLimit = 20 * 1024
+        private const val rootShellTimeoutSeconds = 20L
+        private const val rootShellOutputLimit = 15 * 1024
+        private const val mountTimeoutSeconds = 12L
+        private const val mountOutputLimit = 8 * 1024
+        private const val unmountTimeoutSeconds = 12L
         private const val defaultStreamLimit = 16 * 1024
+        private val suPaths = listOf(
+            "/system/bin/su",
+            "/system/xbin/su",
+            "/system/sbin/su",
+            "/sbin/su",
+            "/su/bin/su",
+            "/vendor/bin/su",
+            "/product/bin/su",
+            "/debug_ramdisk/su",
+            "/data/adb/ksu/bin/su",
+            "/data/adb/magisk/su",
+        )
         private val packageName = Regex("[a-z0-9][a-z0-9+._-]{0,99}")
         private const val alpineUrl =
             "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.0-aarch64.tar.gz"

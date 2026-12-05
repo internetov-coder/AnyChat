@@ -21,12 +21,9 @@ If native tools are unavailable, return a JSON object by itself:
 {"tool":"delete_file","path":"relative/file.txt"}
 {"tool":"install_package","package":"package-name"}
 {"tool":"web_search","query":"documentation search terms"}
-{"tool":"run_shell","command":"uptime"}
 For independent operations you may return {"tools":[...]} with these objects.
-The run_shell commands are uptime, demo and fastfetch (if installed). Each command requires manual confirmation.
+Shell commands run through /bin/sh -c and may require user confirmation.
 ''';
-
-const linuxChecks = {'uptime', 'demo', 'fastfetch'};
 
 const _string = {'type': 'string'};
 
@@ -59,17 +56,19 @@ const agentToolDefinitions = [
     'Search for the specified query and return sources.',
     {'query': _string},
   ),
-  ProviderTool(
-    'run_shell',
-    'Request a Linux check. AnyChat shows the exact command and asks the user before running it.',
-    {
-      'command': {
-        'type': 'string',
-        'enum': ['uptime', 'demo', 'fastfetch'],
-      },
-    },
-  ),
 ];
+
+const runShellDefinition = ProviderTool(
+  'run_shell',
+  'Run a shell command inside the selected Linux environment through /bin/sh -c. AnyChat may ask the user before running it.',
+  {'command': _string},
+);
+
+const runRootShellDefinition = ProviderTool(
+  'run_root_shell',
+  'Run a shell command directly on the Android host through su -c. Always requires explicit user approval.',
+  {'command': _string},
+);
 
 const loadSkillDefinition = ProviderTool(
   'load_skill',
@@ -161,8 +160,11 @@ AgentCall? _parseCall(Object? decoded) => switch (decoded) {
       when query.length <= 400 =>
     AgentCall(AgentTool.webSearch, query),
   {'tool': 'run_shell', 'command': final String command}
-      when linuxChecks.contains(command) =>
+      when _validShellCommand(command) =>
     AgentCall(AgentTool.runShell, command),
+  {'tool': 'run_root_shell', 'command': final String command}
+      when _validShellCommand(command) =>
+    AgentCall(AgentTool.runRootShell, command),
   {'tool': 'load_skill', 'name': final String name} when name.length <= 63 =>
     AgentCall(AgentTool.loadSkill, name),
   {
@@ -193,3 +195,8 @@ List<String> workspaceSegments(String path, {bool allowRoot = false}) {
 
 bool isPackageName(String name) =>
     name.length <= 100 && RegExp(r'^[a-z0-9][a-z0-9+._-]*$').hasMatch(name);
+
+bool _validShellCommand(String command) =>
+    command.trim().isNotEmpty &&
+    command.length <= 4096 &&
+    !command.contains('\u0000');

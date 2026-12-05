@@ -17,6 +17,15 @@ enum SearchProvider {
   final String label;
 }
 
+enum LinuxBackend {
+  proot('PRoot'),
+  chroot('Chroot (Root)');
+
+  const LinuxBackend(this.label);
+
+  final String label;
+}
+
 enum AgentTool {
   listFiles,
   readFile,
@@ -25,6 +34,7 @@ enum AgentTool {
   installPackage,
   webSearch,
   runShell,
+  runRootShell,
   loadSkill,
   mcpCall,
 }
@@ -76,6 +86,7 @@ class AgentApproval {
     required this.call,
     this.previousContent,
     this.distro,
+    this.backend,
     this.scope,
     this.command,
   });
@@ -83,8 +94,9 @@ class AgentApproval {
   final AgentCall call;
   final String? previousContent;
   final AgentDistro? distro;
+  final LinuxBackend? backend;
   final String? scope;
-  final List<String>? command;
+  final String? command;
 }
 
 typedef ApproveAgentCall = Future<bool> Function(AgentApproval request);

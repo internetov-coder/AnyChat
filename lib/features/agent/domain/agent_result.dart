@@ -32,7 +32,10 @@ class AgentResult {
     'outcome': outcome.name,
     if (call.tool == AgentTool.webSearch)
       'sources': hits.map((hit) => hit.toJson()).toList(),
-    if (includeData || call.tool == AgentTool.runShell) 'data': ?data,
+    if (includeData ||
+        call.tool == AgentTool.runShell ||
+        call.tool == AgentTool.runRootShell)
+      'data': ?data,
   };
 
   String get stored => store();
@@ -55,7 +58,9 @@ class AgentResult {
         return AgentResult(
           AgentCall(tool, argument),
           outcome,
-          data: tool == AgentTool.runShell ? data['data'] : null,
+          data: tool == AgentTool.runShell || tool == AgentTool.runRootShell
+              ? data['data']
+              : null,
           continuesBatch: data['continuesBatch'] == true,
           hits: [
             if (data case {'sources': final List sources})

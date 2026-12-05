@@ -29,8 +29,13 @@ void main() {
       AgentTool.runShell,
     );
     expect(
-      parseAgentCall('{"tool":"run_shell","command":"uptime; arbitrary"}'),
-      isNull,
+      parseAgentCall('{"tool":"run_shell","command":"uptime; arbitrary"}')
+          ?.tool,
+      AgentTool.runShell,
+    );
+    expect(
+      parseAgentCall('{"tool":"run_root_shell","command":"id"}')?.tool,
+      AgentTool.runRootShell,
     );
   });
 
