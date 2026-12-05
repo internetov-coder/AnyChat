@@ -93,8 +93,9 @@ class ProviderToolStream {
     bool repeatable = false,
   }) {
     if (value is! String ||
-        repeatable && target.isNotEmpty && value == target.toString())
+        repeatable && target.isNotEmpty && value == target.toString()) {
       return;
+    }
     if (target.length + value.length > limit) {
       _invalid = true;
       return;
@@ -107,8 +108,9 @@ class ProviderToolStream {
   void markCompleted() => _completed = true;
 
   List<ProviderToolCall>? finish() {
-    if (_invalid || _calls.isNotEmpty && (_truncated || !_completed))
+    if (_invalid || _calls.isNotEmpty && (_truncated || !_completed)) {
       return null;
+    }
     final indices = _calls.keys.toList()..sort();
     final calls = [
       for (final index in indices)

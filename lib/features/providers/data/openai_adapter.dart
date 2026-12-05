@@ -121,7 +121,7 @@ class OpenAIAdapter extends ProviderAdapter {
             if (turn.content.isNotEmpty) {'type': 'text', 'text': turn.content},
             for (final attachment in turn.attachments) _mediaPart(attachment),
           ],
-    if (turn.toolCallId case final id?) 'tool_call_id': id,
+    'tool_call_id': ?turn.toolCallId,
     if (turn.toolCalls.isNotEmpty)
       'tool_calls': turn.toolCalls.map((call) => call.toJson()).toList(),
     if (includeReasoning && turn.role == 'assistant' && turn.reasoning != null)

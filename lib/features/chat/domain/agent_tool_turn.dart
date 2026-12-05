@@ -73,8 +73,9 @@ Iterable<ChatTurn> replayAgentToolTurns(Iterable<Message> messages) sync* {
     if (row.assistant != null) batch = [];
     batch.add(row);
     final assistant = batch.first.assistant;
-    if (assistant == null || batch.length != assistant.toolCalls.length)
+    if (assistant == null || batch.length != assistant.toolCalls.length) {
       continue;
+    }
     final ids = batch.map((row) => row.call.id).toSet();
     if (ids.length == batch.length &&
         assistant.toolCalls.every((call) => ids.contains(call.id))) {

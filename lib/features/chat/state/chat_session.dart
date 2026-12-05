@@ -738,8 +738,9 @@ class ChatSession extends _$ChatSession {
               step != 0 ||
               answer.isNotEmpty ||
               reasoning.isNotEmpty ||
-              !session.adapter.isToolSetupUnsupported(error))
+              !session.adapter.isToolSetupUnsupported(error)) {
             rethrow;
+          }
           native = false;
           turns.removeWhere(
             (turn) => turn.toolCallId != null || turn.toolCalls.isNotEmpty,
