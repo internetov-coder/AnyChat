@@ -5,6 +5,7 @@ import '../../../core/errors/api_error.dart';
 import '../../../core/network/api_format.dart';
 import '../domain/model_info.dart';
 import 'provider_adapter.dart';
+import '../domain/provider_tool.dart';
 
 class OpenAIAdapter extends ProviderAdapter {
   OpenAIAdapter({this.usesApiKeyHeader = false, this.usesResponsesApi = false});
@@ -22,6 +23,9 @@ class OpenAIAdapter extends ProviderAdapter {
   bool get supportsTaggedReasoning => !usesResponsesApi;
 
   @override
+  bool get supportsToolCalls => !usesResponsesApi;
+
+  @override
   bool supportsAttachment(chat.ChatAttachment attachment) =>
       !usesResponsesApi || attachment.isImage;
 
@@ -35,9 +39,22 @@ class OpenAIAdapter extends ProviderAdapter {
       body: <String, dynamic>{
         'model': params.model,
         'messages': <Map<String, dynamic>>[
-          for (final turn in turns) _messageFor(turn),
+          for (final turn in turns)
+            _messageFor(
+              turn,
+              includeReasoning:
+                  params.tools.isNotEmpty &&
+                  params.model.toLowerCase().contains('deepseek'),
+            ),
         ],
         'stream': true,
+        if (params.tools.isNotEmpty) ...{
+          'tools': [
+            for (final tool in params.tools)
+              {'type': 'function', 'function': tool.function},
+          ],
+          if (!params.allowToolCalls) 'tool_choice': 'none',
+        },
         if (Uri.parse(params.baseUrl).host == 'api.openai.com')
           'stream_options': {'include_usage': true},
         if (params.reasoningEffort != null)
@@ -93,19 +110,23 @@ class OpenAIAdapter extends ProviderAdapter {
     };
   }
 
-  static Map<String, dynamic> _messageFor(ChatTurn turn) {
-    if (turn.attachments.isEmpty) {
-      return <String, String>{'role': turn.role, 'content': turn.content};
-    }
-    final content = <Map<String, dynamic>>[];
-    if (turn.content.isNotEmpty) {
-      content.add(<String, dynamic>{'type': 'text', 'text': turn.content});
-    }
-    for (final attachment in turn.attachments) {
-      content.add(_mediaPart(attachment));
-    }
-    return <String, dynamic>{'role': turn.role, 'content': content};
-  }
+  static Map<String, dynamic> _messageFor(
+    ChatTurn turn, {
+    required bool includeReasoning,
+  }) => {
+    'role': turn.role,
+    'content': turn.attachments.isEmpty
+        ? turn.content
+        : [
+            if (turn.content.isNotEmpty) {'type': 'text', 'text': turn.content},
+            for (final attachment in turn.attachments) _mediaPart(attachment),
+          ],
+    if (turn.toolCallId case final id?) 'tool_call_id': id,
+    if (turn.toolCalls.isNotEmpty)
+      'tool_calls': turn.toolCalls.map((call) => call.toJson()).toList(),
+    if (includeReasoning && turn.role == 'assistant' && turn.reasoning != null)
+      'reasoning_content': turn.reasoning,
+  };
 
   static Map<String, dynamic> _mediaPart(chat.ChatAttachment attachment) {
     final mime = attachment.mimeType.toLowerCase();
@@ -274,10 +295,14 @@ class OpenAIAdapter extends ProviderAdapter {
   String? parseStreamData(
     String data, {
     void Function(String delta)? onReasoning,
+    ProviderToolStream? toolCalls,
   }) {
     final text = data.trim();
     if (text.isEmpty) return '';
-    if (text == '[DONE]') return null;
+    if (text == '[DONE]') {
+      toolCalls?.markCompleted();
+      return null;
+    }
     final decoded = tryDecodeJson(text);
     if (decoded == null) return '';
     if (decoded is! Map) return '';
@@ -319,7 +344,15 @@ class OpenAIAdapter extends ProviderAdapter {
       final first = choices[0];
       if (first is Map) {
         final delta = first['delta'];
+        if (first['finish_reason'] == 'length' ||
+            first['finish_reason'] == 'content_filter') {
+          toolCalls?.markTruncated();
+        } else if (first['finish_reason'] == 'tool_calls' ||
+            first['finish_reason'] == 'stop') {
+          toolCalls?.markCompleted();
+        }
         if (delta is Map) {
+          toolCalls?.add(delta['tool_calls']);
           if (onReasoning != null) _emitReasoning(delta, onReasoning);
           if (delta['content'] case final String content) return content;
         }

@@ -256,6 +256,7 @@
   "agentNoChanges": "Изменений нет",
   "agentDeclined": "Действие отклонено",
   "agentOperationFailed": "Действие не выполнено. Проверьте доступ и попробуйте снова.",
+  "agentInvalidToolCall": "Модель отправила некорректный вызов инструмента.",
   "agentToolLimit": "Агент достиг лимита действий за один запрос.",
   "agentWebSearch": "Веб-поиск",
   "agentSearchQuery": "Поисковый запрос",

@@ -2,6 +2,7 @@ import '../../../core/errors/api_error.dart';
 import '../../../core/network/api_format.dart';
 import '../domain/model_info.dart';
 import 'provider_adapter.dart';
+import '../domain/provider_tool.dart';
 
 String _geminiUrl(String base, String path, Map<String, String> parameters) {
   final uri = Uri.parse(joinUrl(base, path));
@@ -148,6 +149,7 @@ class GeminiAdapter extends ProviderAdapter {
   String? parseStreamData(
     String data, {
     void Function(String delta)? onReasoning,
+    ProviderToolStream? toolCalls,
   }) {
     final text = data.trim();
     if (text.isEmpty) return '';

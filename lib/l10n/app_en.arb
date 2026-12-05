@@ -256,6 +256,7 @@
   "agentNoChanges": "No changes",
   "agentDeclined": "Action declined",
   "agentOperationFailed": "The operation failed. Check access and try again.",
+  "agentInvalidToolCall": "The model returned an invalid tool call.",
   "agentToolLimit": "The agent reached the tool limit for this turn.",
   "agentWebSearch": "Web search",
   "agentSearchQuery": "Search query",

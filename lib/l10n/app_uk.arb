@@ -256,6 +256,7 @@
   "agentNoChanges": "Змін немає",
   "agentDeclined": "Дію відхилено",
   "agentOperationFailed": "Дію не виконано. Перевірте доступ і спробуйте ще раз.",
+  "agentInvalidToolCall": "Модель надіслала некоректний виклик інструмента.",
   "agentToolLimit": "Агент досяг ліміту дій за один запит.",
   "agentWebSearch": "Вебпошук",
   "agentSearchQuery": "Пошуковий запит",

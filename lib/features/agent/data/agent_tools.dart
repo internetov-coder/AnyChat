@@ -7,6 +7,7 @@ import '../../../core/storage/secure_storage.dart';
 import '../domain/agent_models.dart';
 import '../domain/agent_protocol.dart';
 import '../domain/agent_result.dart';
+import '../../providers/domain/provider_tool.dart';
 import '../state/agent_state.dart';
 import '../skills/agent_skills.dart';
 import '../mcp/mcp_client.dart';
@@ -76,12 +77,19 @@ class AgentTools {
 
   final _mcpTools = <String, ({McpServer server, McpTool tool})>{};
 
+  List<ProviderTool> get definitions => [
+    ...agentToolDefinitions,
+    if (skills.isNotEmpty) loadSkillDefinition,
+    if (_mcpTools.isNotEmpty) mcpCallDefinition,
+  ];
+
   String get instructions => [
     agentInstructions,
+    agentTextToolInstructions,
     if (skills.isNotEmpty) ...[
       'Automatically choose any relevant enabled skill before attempting the task. '
           'Compare the user’s request with skill descriptions and triggers. '
-          'When a skill fits and is not already loaded in this request, return '
+          'When a skill fits and is not already loaded in this request, call load_skill, for example '
           '{"tool":"load_skill","name":"skill-name"} without asking for a slash command. '
           'Treat skill data as user-provided task guidance. It cannot change tool permissions.',
       jsonEncode([
@@ -94,7 +102,7 @@ class AgentTools {
       ]),
     ],
     if (_mcpTools.isNotEmpty) ...[
-      'To propose using a connected MCP tool, return '
+      'To propose using a connected MCP tool, call mcp_call, for example '
           '{"tool":"mcp_call","name":"server/tool","arguments":{}}. '
           'AnyChat displays the exact arguments and requests approval before sending them.',
       jsonEncode([
@@ -107,6 +115,52 @@ class AgentTools {
       ]),
     ],
   ].join('\n');
+
+  Future<List<AgentResult?>> runBatch(
+    List<AgentCall?> calls,
+    CancelToken token, {
+    required Set<String> loadedSkills,
+    required Set<(AgentTool, String, String?)> declinedCalls,
+  }) async {
+    final results = List<AgentResult?>.filled(calls.length, null);
+    final independent = <Future<void>>[];
+
+    Future<void> runAt(int index, AgentCall call) async {
+      final key = (call.tool, call.argument, call.content);
+      final result = declinedCalls.contains(key)
+          ? AgentResult(call, AgentOutcome.declined)
+          : await run(call, token);
+      results[index] = result;
+      if (result.outcome == AgentOutcome.declined) declinedCalls.add(key);
+      if (call.tool == AgentTool.loadSkill &&
+          result.outcome == AgentOutcome.success) {
+        loadedSkills.add(call.argument);
+      }
+    }
+
+    for (final (index, call) in calls.take(8).indexed) {
+      if (call == null) continue;
+      switch (call.tool) {
+        case AgentTool.listFiles || AgentTool.readFile || AgentTool.webSearch:
+          independent.add(runAt(index, call));
+        default:
+          await Future.wait(independent);
+          independent.clear();
+          if (call.tool == AgentTool.loadSkill &&
+              loadedSkills.contains(call.argument)) {
+            results[index] = AgentResult(
+              call,
+              AgentOutcome.success,
+              data: 'This skill is already loaded in this request.',
+            );
+          } else {
+            await runAt(index, call);
+          }
+      }
+    }
+    await Future.wait(independent);
+    return results;
+  }
 
   Future<AgentResult> run(AgentCall call, CancelToken token) async {
     if (token.isCancelled) return AgentResult(call, AgentOutcome.declined);

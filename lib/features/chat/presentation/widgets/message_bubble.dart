@@ -10,6 +10,7 @@ import '../../../../l10n/app_localizations.dart';
 import '../../../agent/domain/agent_models.dart';
 import '../../../agent/domain/agent_result.dart';
 import '../../../agent/presentation/agent_result_card.dart';
+import '../../domain/agent_tool_turn.dart';
 import '../../domain/models.dart';
 import 'attachment_view.dart';
 import 'chat_error.dart';
@@ -41,7 +42,7 @@ class MessageBubble extends StatelessWidget {
     this.onRegenerate,
     this.branchPager,
     this.agentSteps = const [],
-    this.pendingAgentCall,
+    this.pendingAgentCalls = const [],
     this.isAgentReply = false,
   });
 
@@ -58,7 +59,7 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onRegenerate;
   final BranchPager? branchPager;
   final List<Message> agentSteps;
-  final AgentCall? pendingAgentCall;
+  final List<AgentCall> pendingAgentCalls;
   final bool isAgentReply;
 
   @override
@@ -90,7 +91,7 @@ class MessageBubble extends StatelessWidget {
         isAgentReply &&
         generating &&
         text.trim().isEmpty &&
-        pendingAgentCall == null;
+        pendingAgentCalls.isEmpty;
     final showCopy = !generating && text.trim().isNotEmpty;
     final showBranch = onBranch != null && (isLast || branchPager != null);
     final hasActions =
@@ -118,39 +119,33 @@ class MessageBubble extends StatelessWidget {
             ],
           ),
         ),
-      for (final step in agentSteps)
-        if (AgentResult.decode(step.content) case final result?) ...[
-          MessageReasoning(
-            key: PageStorageKey(('step', step.id)),
-            text: step.reasoningText?.trim() ?? '',
-            tokens: step.reasoningTokens,
-          ),
-          AgentResultCard(
-            key: PageStorageKey(('tool', step.id)),
-            call: result.call,
-            result: result,
-            inline: true,
-          ),
-        ],
+      for (final step in agentSteps) ..._buildAgentStep(context, step),
       if (agentThinking)
         const AgentThinkingStatus()
-      else if (showReasoning || pendingAgentCall != null)
+      else if (showReasoning || pendingAgentCalls.isNotEmpty)
         MessageReasoning(
           key: PageStorageKey(('reasoning', message.id)),
           isThinking:
-              generating && text.trim().isEmpty && pendingAgentCall == null,
+              generating && text.trim().isEmpty && pendingAgentCalls.isEmpty,
           tokens: tokens,
           text: reasoning,
         ),
-      if (pendingAgentCall case final call?)
-        AgentResultCard(call: call, inline: true),
+      if (pendingAgentCalls.isNotEmpty) ...[
+        if (text.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: _MessageBody(content: text, isUser: false),
+          ),
+        for (final call in pendingAgentCalls)
+          AgentResultCard(call: call, inline: true),
+      ],
       if (generating &&
           text.isEmpty &&
           !showReasoning &&
           !agentThinking &&
-          pendingAgentCall == null)
+          pendingAgentCalls.isEmpty)
         Text(l10n.generating, style: generatingStyle)
-      else if (text.isNotEmpty)
+      else if (text.isNotEmpty && pendingAgentCalls.isEmpty)
         _MessageBody(content: text, isUser: isUser, streaming: generating)
       else if (!generating &&
           error == null &&
@@ -265,6 +260,41 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
+  List<Widget> _buildAgentStep(BuildContext context, Message step) {
+    final native = AgentToolTurn.decode(step);
+    final result = native?.result ?? AgentResult.decode(step.content);
+    if (native == null && result == null) return const [];
+    final text = native?.assistant?.content.trim() ?? '';
+    return [
+      if (native == null
+          ? result?.continuesBatch != true
+          : native.assistant != null)
+        MessageReasoning(
+          key: PageStorageKey(('step', step.id)),
+          text: step.reasoningText?.trim() ?? '',
+          tokens: step.reasoningTokens,
+        ),
+      if (text.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: _MessageBody(content: text, isUser: false),
+        ),
+      if (result != null)
+        AgentResultCard(
+          key: PageStorageKey(('tool', step.id)),
+          call: result.call,
+          result: result,
+          inline: true,
+        )
+      else
+        ListTile(
+          leading: const Icon(Icons.error_outline_rounded),
+          title: Text(native!.call.name),
+          subtitle: Text(AppLocalizations.of(context).agentOperationFailed),
+        ),
+    ];
+  }
+
   Future<void> _copyContent(BuildContext context, String content) async {
     await Clipboard.setData(ClipboardData(text: content));
     if (!context.mounted) return;
@@ -285,36 +315,46 @@ class AgentThinkingStatus extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(2, 4, 2, 8),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Semantics(
         liveRegion: true,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox.square(
-              dimension: 14,
-              child: MediaQuery.disableAnimationsOf(context)
-                  ? Icon(
-                      Icons.more_horiz_rounded,
-                      size: 14,
-                      color: colors.primary,
-                    )
-                  : CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: colors.primary,
-                    ),
-            ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                AppLocalizations.of(context).reasoningInProgress,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: colors.onSurfaceVariant,
+        child: Material(
+          color: colors.tertiaryContainer,
+          borderRadius: BorderRadius.circular(18),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.psychology_outlined,
+                  size: 20,
+                  color: colors.onTertiaryContainer,
                 ),
-              ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    AppLocalizations.of(context).reasoningInProgress,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colors.onTertiaryContainer,
+                    ),
+                  ),
+                ),
+                if (!reduceMotion) ...[
+                  const SizedBox(width: 12),
+                  SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: colors.onTertiaryContainer,
+                    ),
+                  ),
+                ],
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

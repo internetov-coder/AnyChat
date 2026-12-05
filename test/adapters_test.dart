@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:anychat/features/providers/domain/provider_tool.dart';
 import 'package:anychat/core/errors/api_error.dart';
 import 'package:anychat/core/network/api_format.dart';
 import 'package:anychat/features/chat/domain/models.dart';
@@ -72,6 +73,25 @@ ChatParams _params({
 }
 
 void main() {
+  test('unfinished or truncated native tool calls are rejected', () {
+    final adapter = OpenAIAdapter();
+    const chunk =
+        '{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1",'
+        '"function":{"name":"list_files","arguments":"{}"}}]}}]}';
+    final disconnected = ProviderToolStream();
+    adapter.parseStreamData(chunk, toolCalls: disconnected);
+    expect(disconnected.finish(), isNull);
+
+    final truncated = ProviderToolStream();
+    adapter.parseStreamData(chunk, toolCalls: truncated);
+    adapter.parseStreamData(
+      '{"choices":[{"delta":{},"finish_reason":"length"}]}',
+      toolCalls: truncated,
+    );
+    adapter.parseStreamData('[DONE]', toolCalls: truncated);
+    expect(truncated.finish(), isNull);
+  });
+
   group('adapterFor', () {
     test('maps every wire format to its adapter', () {
       expect(adapterFor(ApiFormat.openai), isA<OpenAIAdapter>());

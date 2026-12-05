@@ -9,6 +9,7 @@ import '../../../core/network/dio_client.dart';
 import '../../../core/network/sse_parser.dart';
 import '../../chat/domain/models.dart' as chat;
 import '../domain/model_info.dart';
+import '../domain/provider_tool.dart';
 import 'anthropic_adapter.dart';
 import 'gemini_adapter.dart';
 import 'openai_adapter.dart';
@@ -20,6 +21,9 @@ class ChatTurn {
     required this.role,
     required this.content,
     this.attachments = const <chat.ChatAttachment>[],
+    this.reasoning,
+    this.toolCalls = const [],
+    this.toolCallId,
   });
 
   /// `system`, `user` or `assistant`.
@@ -28,6 +32,9 @@ class ChatTurn {
 
   /// Media attached to this turn (multimodal input).
   final List<chat.ChatAttachment> attachments;
+  final String? reasoning;
+  final List<ProviderToolCall> toolCalls;
+  final String? toolCallId;
 }
 
 /// A fully materialized HTTP request (URL + headers + JSON body).
@@ -53,6 +60,8 @@ class ChatParams {
     this.reasoningEffort,
     this.userAgent,
     this.maxTokens,
+    this.tools = const [],
+    this.allowToolCalls = true,
     this.timeout = const Duration(seconds: 90),
   });
 
@@ -66,6 +75,8 @@ class ChatParams {
   final String? reasoningEffort;
   final String? userAgent;
   final int? maxTokens;
+  final List<ProviderTool> tools;
+  final bool allowToolCalls;
   final Duration timeout;
 }
 
@@ -160,6 +171,20 @@ abstract class ProviderAdapter {
 
   bool get supportsTaggedReasoning => false;
 
+  bool get supportsToolCalls => false;
+
+  bool isToolSetupUnsupported(ApiError error) {
+    if (error.statusCode != 400 && error.statusCode != 422) return false;
+    final detail = (error.details ?? error.raw).toLowerCase();
+    final mentionsTools = RegExp(r'\btools?\b|function.calling')
+        .hasMatch(detail);
+    return mentionsTools &&
+        (detail.contains('not support') ||
+            detail.contains('unsupported') ||
+            detail.contains('unknown parameter') ||
+            detail.contains('unrecognized parameter'));
+  }
+
   /// POST body/URL/headers for a streaming chat completion.
   ChatRequest buildChatRequest(ChatParams params);
 
@@ -177,6 +202,7 @@ abstract class ProviderAdapter {
   String? parseStreamData(
     String data, {
     void Function(String delta)? onReasoning,
+    ProviderToolStream? toolCalls,
   });
 
   /// Filled by [parseStreamData] when the provider reports usage
@@ -189,6 +215,7 @@ abstract class ProviderAdapter {
     Dio? dio,
     CancelToken? cancelToken,
     void Function(String delta)? onReasoning,
+    void Function(List<ProviderToolCall> calls)? onToolCalls,
   }) async* {
     lastUsage = null;
     final request = buildChatRequest(params);
@@ -236,9 +263,16 @@ abstract class ProviderAdapter {
       }
 
       final tagged = supportsTaggedReasoning ? TaggedReasoning() : null;
+      final tools = onToolCalls == null || !supportsToolCalls
+          ? null
+          : ProviderToolStream();
       var hasText = false;
       await for (final event in SseParser.parseBytes(bodyStream)) {
-        final delta = parseStreamData(event.data, onReasoning: onReasoning);
+        final delta = parseStreamData(
+          event.data,
+          onReasoning: onReasoning,
+          toolCalls: tools,
+        );
         if (delta == null) break;
         if (delta.isEmpty) continue;
         final answer = tagged?.add(delta, onReasoning) ?? delta;
@@ -247,7 +281,15 @@ abstract class ProviderAdapter {
       }
       final remainder = tagged?.finish() ?? '';
       if (remainder.isNotEmpty) yield remainder;
-      if (!hasText && remainder.trim().isEmpty) {
+      final calls = tools?.finish();
+      if (tools != null && calls == null) {
+        throw ApiError(
+          type: ApiErrorType.invalidRequest,
+          raw: 'Provider returned an incomplete tool call.',
+        );
+      }
+      if (calls != null && calls.isNotEmpty) onToolCalls?.call(calls);
+      if (!hasText && remainder.trim().isEmpty && (calls?.isEmpty ?? true)) {
         throw ApiError(
           type: ApiErrorType.invalidRequest,
           raw: 'Provider returned no reply text.',
@@ -338,6 +380,10 @@ abstract class ProviderAdapter {
   static List<ChatTurn> mergeTurns(List<ChatTurn> turns) {
     final merged = <ChatTurn>[];
     for (final original in turns) {
+      if (original.toolCallId != null || original.toolCalls.isNotEmpty) {
+        merged.add(original);
+        continue;
+      }
       final text = StringBuffer(original.content);
       final media = <chat.ChatAttachment>[];
       for (final attachment in original.attachments) {
@@ -354,14 +400,23 @@ abstract class ProviderAdapter {
         role: original.role,
         content: text.toString(),
         attachments: media,
+        reasoning: original.reasoning,
       );
       if (turn.content.trim().isEmpty && turn.attachments.isEmpty) continue;
-      if (merged.isNotEmpty && merged.last.role == turn.role) {
+      if (merged.isNotEmpty &&
+          merged.last.role == turn.role &&
+          merged.last.toolCalls.isEmpty &&
+          merged.last.toolCallId == null) {
         final previous = merged.removeLast();
         merged.add(
           ChatTurn(
             role: turn.role,
             content: _joinText(previous.content, turn.content),
+            reasoning: switch ((previous.reasoning, turn.reasoning)) {
+              (null, final next) => next,
+              (final old, null) => old,
+              (final old?, final next?) => _joinText(old, next),
+            },
             attachments: <chat.ChatAttachment>[
               ...previous.attachments,
               ...turn.attachments,

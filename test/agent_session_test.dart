@@ -14,6 +14,7 @@ import 'package:anychat/features/agent/domain/agent_models.dart';
 import 'package:anychat/features/agent/domain/agent_result.dart';
 import 'package:anychat/features/agent/skills/agent_skills.dart';
 import 'package:anychat/features/chat/domain/agent_timeline.dart';
+import 'package:anychat/features/chat/domain/agent_tool_turn.dart';
 import 'package:anychat/features/chat/state/chat_session.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +24,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _AndroidFixture extends AgentPlatform {
   String? file;
   String? package;
+  final listStarted = Completer<void>();
+
+  @override
+  Future<List<Object?>> list(Workspace workspace, List<String> path) async {
+    if (!listStarted.isCompleted) listStarted.complete();
+    return ['existing.md'];
+  }
 
   @override
   Future<Uint8List?> read(Workspace workspace, List<String> path) async => null;
@@ -54,17 +62,26 @@ class _AndroidFixture extends AgentPlatform {
 }
 
 class _SearchFixture extends WebSearch {
+  _SearchFixture(this.listStarted);
+
+  final Future<void> listStarted;
+  bool ranInParallel = false;
+
   @override
   Future<List<SearchHit>> search(
     String query,
     String apiKey, {
     CancelToken? cancelToken,
-  }) async => [
-    SearchHit(
-      title: 'Flutter docs',
-      url: Uri.parse('https://docs.flutter.dev'),
-    ),
-  ];
+  }) async {
+    await listStarted.timeout(const Duration(seconds: 3));
+    ranInParallel = true;
+    return [
+      SearchHit(
+        title: 'Flutter docs',
+        url: Uri.parse('https://docs.flutter.dev'),
+      ),
+    ];
+  }
 }
 
 class _Keys extends Fake implements SecureKeyStore {
@@ -80,25 +97,42 @@ void main() {
     final model = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => model.close(force: true));
     final replies = [
-      '{"tool":"web_search","query":"Flutter documentation"}',
-      '{"tool":"write_file","path":"docs.md","content":"https://docs.flutter.dev"}',
+      'parallel tool fixture',
+      'tool-only fixture',
       '{"tool":"install_package","package":"jq"}',
       'Documentation saved and jq installed.',
       'Ordinary reply.',
       '429 fixture',
       'Retried successfully.',
+      'Agent regenerated.',
+      'Agent edited.',
     ];
     final requests = <String>[];
     final finalDelta = Completer<void>();
     addTearDown(() {
       if (!finalDelta.isCompleted) finalDelta.complete();
     });
-    String event(Map<String, String> delta) =>
+    String event(Map<String, Object> delta) =>
         'data: ${jsonEncode({
           'choices': [
             {'delta': delta},
           ],
         })}\n\n';
+    String callChunk(
+      int index, {
+      String? id,
+      String? name,
+      required String arguments,
+    }) => event({
+      'tool_calls': [
+        {
+          'index': index,
+          'id': ?id,
+          'type': 'function',
+          'function': {'name': ?name, 'arguments': arguments},
+        },
+      ],
+    });
     model.listen((request) async {
       final payload = await utf8.decoder.bind(request).join();
       final answer = replies[requests.length];
@@ -120,9 +154,33 @@ void main() {
         );
       }
       if (requests.length == 1) {
-        request.response.write(event({'content': answer.substring(0, 5)}));
+        request.response.write(
+          event({'content': 'I will check the docs and files.'}),
+        );
+        request.response.write(
+          callChunk(1, id: 'call_list', name: 'list_files', arguments: '{"pa'),
+        );
+        request.response.write(
+          callChunk(
+            0,
+            id: 'call_search',
+            name: 'web_search',
+            arguments: '{"query":"Flutter',
+          ),
+        );
         await request.response.flush();
-        request.response.write(event({'content': answer.substring(5)}));
+        request.response.write(callChunk(0, arguments: ' documentation"}'));
+        request.response.write(callChunk(1, arguments: 'th":""}'));
+      } else if (requests.length == 2) {
+        request.response.write(
+          callChunk(
+            0,
+            id: 'call_write',
+            name: 'write_file',
+            arguments:
+                '{"path":"docs.md","content":"https://docs.flutter.dev"}',
+          ),
+        );
       } else if (requests.length == 4) {
         request.response.write(event({'content': 'Documentation saved'}));
         await request.response.flush();
@@ -154,15 +212,16 @@ void main() {
         );
     SharedPreferences.setMockInitialValues({
       'selected_provider': gateway.id,
-      'selected_model': 'test-model',
+      'selected_model': 'deepseek-test-model',
     });
     final chats = container.read(chatRepositoryProvider);
     final chat = await chats.createChat(title: 'Agent');
     final platform = _AndroidFixture();
     final approvals = <AgentTool>[];
+    final search = _SearchFixture(platform.listStarted.future);
     final tools = AgentTools(
       platform: platform,
-      search: _SearchFixture(),
+      search: search,
       keys: keys,
       workspace: (id: 'fixture', name: 'Project'),
       distro: AgentDistro.alpine,
@@ -206,12 +265,15 @@ void main() {
     expect(await generation, isTrue);
     expect(platform.file, 'https://docs.flutter.dev');
     expect(platform.package, 'jq');
+    expect(search.ranInParallel, isTrue);
+    expect(states.any((state) => state.pendingAgentCalls.length == 2), isTrue);
     expect(approvals, [AgentTool.writeFile, AgentTool.installPackage]);
     final messages = container.read(messageRepositoryProvider);
     final result = await messages.messagesInBranch(chat.branchId);
     expect(result.map((item) => item.role), [
       'user',
       'assistant',
+      'tool',
       'tool',
       'tool',
       'tool',
@@ -224,6 +286,7 @@ void main() {
     expect(steps.map((message) => message.reasoningText), [
       null,
       'Phase 1',
+      null,
       'Phase 2',
       'Phase 3',
     ]);
@@ -232,16 +295,45 @@ void main() {
       AgentTool.loadSkill,
     );
     expect(
-      AgentResult.decode(steps[1].content)?.hits.single.url.host,
+      AgentToolTurn.decode(steps[1])?.result?.hits.single.url.host,
       'docs.flutter.dev',
     );
+    final replay = replayAgentToolTurns(steps).toList();
+    expect(replay.map((turn) => turn.role), [
+      'assistant',
+      'tool',
+      'tool',
+      'assistant',
+      'tool',
+    ]);
+    expect(replay.first.content, 'I will check the docs and files.');
+    expect(replay.first.toolCalls.map((call) => call.id), [
+      'call_search',
+      'call_list',
+    ]);
+    expect(replay.map((turn) => turn.toolCallId).nonNulls, [
+      'call_search',
+      'call_list',
+      'call_write',
+    ]);
+    expect(requests[2], contains('call_write'));
+    final nextRequest = jsonDecode(requests[1]) as Map;
+    final wireTurns = nextRequest['messages'] as List;
+    final assistant =
+        wireTurns.firstWhere((turn) => turn['tool_calls'] != null) as Map;
+    final outputs = wireTurns.where((turn) => turn['role'] == 'tool').toList();
+    expect(assistant['reasoning_content'], 'Phase 1');
+    expect(outputs.map((turn) => turn['tool_call_id']), [
+      'call_search',
+      'call_list',
+    ]);
     expect(reply.reasoningText, 'Phase 4');
     expect(reply.content, 'Documentation saved and jq installed.');
     expect(requests.first, contains('INJECTED_SKILL_CONTENT'));
     expect(requests[1], contains('docs.flutter.dev'));
 
     expect(await session.send(chat.chatId, 'Say hello normally.'), isTrue);
-    expect(requests.last, isNot(contains('AnyChat agent tools')));
+    expect((jsonDecode(requests.last) as Map).containsKey('tools'), isFalse);
     expect(
       (await messages.messagesInBranch(chat.branchId)).last.content,
       'Ordinary reply.',
@@ -262,5 +354,33 @@ void main() {
       ),
       hasLength(1),
     );
+
+    var loads = 0;
+    Future<AgentTools> currentTools() async {
+      loads++;
+      return tools;
+    }
+
+    await session.regenerate(
+      chat.chatId,
+      targetMessageId: retried.last.id,
+      loadAgentTools: currentTools,
+    );
+    final regeneratedRequest = jsonDecode(requests.last) as Map;
+    expect(regeneratedRequest['tools'], isNotEmpty);
+    expect(requests.last, contains('Do not announce'));
+    expect(requests.last, contains('call_search'));
+    final active = (await chats.getChat(chat.chatId))!.activeBranchId!;
+    final prompt = (await messages.messagesInBranch(active))
+        .lastWhere((message) => message.role == 'user');
+    await session.editMessage(
+      chat.chatId,
+      prompt.id,
+      'Changed prompt',
+      loadAgentTools: currentTools,
+    );
+    expect(loads, 2);
+    expect(requests.last, contains('Changed prompt'));
+    expect((jsonDecode(requests.last) as Map)['tools'], isNotEmpty);
   });
 }

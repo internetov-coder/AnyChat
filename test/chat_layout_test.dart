@@ -343,7 +343,7 @@ void main() {
                 createdAt: DateTime.utc(2026),
               ),
               isAgentReply: true,
-              pendingAgentCall: pendingCall,
+              pendingAgentCalls: [?pendingCall],
               isStreaming: true,
               streamingReasoning: delta,
               streamingText: '',
@@ -357,6 +357,18 @@ void main() {
     await tester.pump();
     final status = find.text('Thinking…');
     expect(status, findsOneWidget);
+    final indicator = find.byType(AgentThinkingStatus);
+    expect(
+      find.descendant(of: indicator, matching: find.byType(Material)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: indicator,
+        matching: find.byIcon(Icons.psychology_outlined),
+      ),
+      findsOneWidget,
+    );
     final position = tester.getTopLeft(status);
     expect(find.byType(ExpansionTile), findsNothing);
     reasoning.value = 'more reasoning from the provider';

@@ -2,6 +2,7 @@ import '../../../core/errors/api_error.dart';
 import '../../../core/network/api_format.dart';
 import '../domain/model_info.dart';
 import 'provider_adapter.dart';
+import '../domain/provider_tool.dart';
 
 class AnthropicAdapter extends ProviderAdapter {
   static const Map<String, int> _errorStatus = <String, int>{
@@ -115,6 +116,7 @@ class AnthropicAdapter extends ProviderAdapter {
   String? parseStreamData(
     String data, {
     void Function(String delta)? onReasoning,
+    ProviderToolStream? toolCalls,
   }) {
     final text = data.trim();
     if (text.isEmpty) return '';

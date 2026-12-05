@@ -50,6 +50,28 @@ class MessageRepository {
         );
   }
 
+  Future<void> insertAgentToolBatch({
+    required int chatId,
+    required int branchId,
+    required int assistantId,
+    required List<String> contents,
+    String? reasoningText,
+    int? reasoningTokens,
+  }) => _db.batch((batch) {
+    batch.insertAll(_db.messages, [
+      for (final (index, content) in contents.indexed)
+        MessagesCompanion.insert(
+          chatId: chatId,
+          branchId: branchId,
+          role: 'tool',
+          parentId: Value(assistantId),
+          content: Value(content),
+          reasoningText: Value(index == 0 ? reasoningText : null),
+          reasoningTokens: Value(index == 0 ? reasoningTokens : null),
+        ),
+    ]);
+  });
+
   Future<void> setContent(
     int messageId,
     String content, {

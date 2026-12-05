@@ -12,12 +12,19 @@ enum AgentOutcome {
 }
 
 class AgentResult {
-  const AgentResult(this.call, this.outcome, {this.hits = const [], this.data});
+  const AgentResult(
+    this.call,
+    this.outcome, {
+    this.hits = const [],
+    this.data,
+    this.continuesBatch = false,
+  });
 
   final AgentCall call;
   final AgentOutcome outcome;
   final List<SearchHit> hits;
   final Object? data;
+  final bool continuesBatch;
 
   Map<String, Object?> _encode({bool includeData = false}) => {
     'tool': call.tool.name,
@@ -28,7 +35,10 @@ class AgentResult {
     if (includeData || call.tool == AgentTool.runShell) 'data': ?data,
   };
 
-  String get stored => jsonEncode(_encode());
+  String get stored => store();
+
+  String store({bool continueBatch = false}) =>
+      jsonEncode({..._encode(), if (continueBatch) 'continuesBatch': true});
   String get forModel => jsonEncode(_encode(includeData: true));
 
   static AgentResult? decode(String raw) {
@@ -46,6 +56,7 @@ class AgentResult {
           AgentCall(tool, argument),
           outcome,
           data: tool == AgentTool.runShell ? data['data'] : null,
+          continuesBatch: data['continuesBatch'] == true,
           hits: [
             if (data case {'sources': final List sources})
               for (final source in sources) ?SearchHit.parse(source),

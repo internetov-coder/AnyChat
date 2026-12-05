@@ -123,6 +123,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
+  Future<AgentTools?> _currentAgentTools() async =>
+      _agentEnabled ? _tools(workspace: true) : null;
+
   Future<bool> _withChat(
     Future<bool> Function(int, VoidCallback) run, {
     required String title,
@@ -163,7 +166,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   ) async {
     final session = ref.read(chatSessionProvider.notifier);
     final title = AppLocalizations.of(context).newChat;
-    final tools = _agentEnabled ? await _tools(workspace: true) : null;
+    final tools = await _currentAgentTools();
     if (!mounted) return false;
     return _withChat(
       (id, accepted) => tools == null
@@ -313,7 +316,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (edited == message.content) return;
     await ref
         .read(chatSessionProvider.notifier)
-        .editMessage(chatId, message.id, edited);
+        .editMessage(
+          chatId,
+          message.id,
+          edited,
+          loadAgentTools: _currentAgentTools,
+        );
   }
 
   Future<void> _branchFrom(int chatId, Message message) async {
@@ -637,12 +645,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           onRegenerate: actionsEnabled && canRegenerate
               ? () => ref
                     .read(chatSessionProvider.notifier)
-                    .regenerate(chat.id, targetMessageId: message.id)
+                    .regenerate(
+                      chat.id,
+                      targetMessageId: message.id,
+                      loadAgentTools: _currentAgentTools,
+                    )
               : null,
           branchPager: branchPager,
           isAgentReply: session.agentReply,
           agentSteps: agentSteps[message.id] ?? const [],
-          pendingAgentCall: isStreaming ? session.pendingAgentCall : null,
+          pendingAgentCalls: isStreaming ? session.pendingAgentCalls : const [],
         );
       },
     );
@@ -727,6 +739,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ChatIssue.noProvider => l10n.errNoProvider,
       ChatIssue.unsupportedAttachment => l10n.unsupportedForModel,
       ChatIssue.agentToolLimit => l10n.agentToolLimit,
+      ChatIssue.agentInvalidToolCall => l10n.agentInvalidToolCall,
     };
   }
 }
