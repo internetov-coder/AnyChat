@@ -295,6 +295,7 @@ internal class LinuxEnvironment(private val context: Context) {
         mount: Boolean = true,
     ): CommandResult {
         if (!directory.isDirectory) return CommandResult(2, stderr = "Linux root is missing")
+        ensureResolvConf(directory)
         if (mount) {
             val mounted = ensureChrootMounts(directory)
             if (mounted.exitCode != 0) return mounted
@@ -307,6 +308,15 @@ internal class LinuxEnvironment(private val context: Context) {
             timeout,
             outputLimit ?: defaultStreamLimit * 2,
         )
+    }
+
+    private fun ensureResolvConf(directory: File) {
+        val file = File(directory, "etc/resolv.conf")
+        if (file.isFile && file.readText().trim().isNotEmpty()) return
+        runCatching {
+            file.parentFile?.mkdirs()
+            file.writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
+        }
     }
 
     private fun unmountRootfs(vararg directories: File) {
