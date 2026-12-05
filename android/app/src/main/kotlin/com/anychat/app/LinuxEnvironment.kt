@@ -278,7 +278,7 @@ internal class LinuxEnvironment(private val context: Context) {
             } else {
                 "mkdir -p ${shellQuote(target.path)} && mount --bind ${shellQuote(source)} ${shellQuote(target.path)}"
             }
-            val result = runHost(listOf("su", "-c", mount), mountTimeoutSeconds, mountOutputLimit)
+            val result = runSuRoot(mount, mountTimeoutSeconds, mountOutputLimit)
             if (result.exitCode != 0) return result
             if (!isMounted(target.path)) {
                 return CommandResult(1, stderr = "Mount point did not appear: ${target.path}")
@@ -316,7 +316,11 @@ internal class LinuxEnvironment(private val context: Context) {
                 .map { File(directory, it).path }
             for (target in targets) {
                 if (!isMounted(target)) continue
-                runHost(listOf("su", "-c", "umount -l ${shellQuote(target)}"), unmountTimeoutSeconds, 4096)
+                runSuRoot(
+                    "umount -l ${shellQuote(target)}",
+                    unmountTimeoutSeconds,
+                    4096,
+                )
                 check(!isMounted(target)) { "Could not unmount $target" }
             }
             val remaining = mountTargets().filter {
@@ -338,6 +342,16 @@ internal class LinuxEnvironment(private val context: Context) {
 
     private fun shellQuote(value: String): String =
         "'" + value.replace("'", "'\\''") + "'"
+
+    private fun runSuRoot(
+        command: String,
+        timeout: Long,
+        outputLimit: Int,
+    ): CommandResult {
+        val master = runHost(listOf("su", "-M", "-c", command), timeout, outputLimit)
+        if (master.exitCode == 0) return master
+        return runHost(listOf("su", "-c", command), timeout, outputLimit)
+    }
 
     private fun runHost(
         command: List<String>,
