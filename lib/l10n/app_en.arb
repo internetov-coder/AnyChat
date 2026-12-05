@@ -308,6 +308,7 @@
   "agentShellManualApproval": "Confirm each command",
   "agentRunLinuxCommand": "Run Linux command?",
   "agentExecute": "Run",
+  "agentLinuxCommandLimits": "Up to 30 min · 40 KiB total output",
   "agentCommandTimeout": "Command timed out.",
   "agentOutputTruncated": "Output was truncated.",
   "@agentUsedTool": {

@@ -116,6 +116,13 @@ class _LinuxCommandPreview extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(height: 8),
+        Text(
+          AppLocalizations.of(context).agentLinuxCommandLimits,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
       ],
     );
   }

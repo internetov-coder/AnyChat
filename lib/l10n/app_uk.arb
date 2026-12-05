@@ -304,6 +304,7 @@
   "agentShellManualApproval": "Підтвердження кожної команди",
   "agentRunLinuxCommand": "Виконати команду Linux?",
   "agentExecute": "Виконати",
+  "agentLinuxCommandLimits": "До 30 хвилин · до 40 КіБ виводу загалом",
   "agentCommandTimeout": "Час виконання команди вичерпано.",
   "agentOutputTruncated": "Вивід обрізано.",
   "@agentUsedTool": {

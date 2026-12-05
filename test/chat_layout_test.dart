@@ -57,6 +57,7 @@ void main() {
       await tester.tap(find.text('Open approval'));
       await tester.pumpAndSettle();
       expect(find.text('Alpine · PRoot'), findsOneWidget);
+      expect(find.text('Up to 30 min · 40 KiB total output'), findsOneWidget);
       expect(
         find.text('/usr/bin/fastfetch --config none --pipe'),
         findsOneWidget,

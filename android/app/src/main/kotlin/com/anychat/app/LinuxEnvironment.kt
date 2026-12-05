@@ -78,7 +78,11 @@ internal class LinuxEnvironment(private val context: Context) {
                                 argv == null -> CommandResult(2, stderr = "Unsupported command")
                                 argument == "fastfetch" && !File(root, "usr/bin/fastfetch").isFile ->
                                     CommandResult(127, stderr = "Install the Alpine package fastfetch first")
-                                else -> guest(argv, timeout = 30, streamLimit = 10 * 1024)
+                                else -> guest(
+                                    argv,
+                                    timeout = linuxCheckTimeoutSeconds,
+                                    outputLimit = linuxCheckOutputLimit,
+                                )
                             }
                         }
                         else -> error("Unknown action")
@@ -212,7 +216,7 @@ internal class LinuxEnvironment(private val context: Context) {
         command: List<String>,
         timeout: Long,
         directory: File = root,
-        streamLimit: Int = 16 * 1024,
+        outputLimit: Int? = null,
     ): CommandResult {
         if (directory == root && !installed) return CommandResult(2, stderr = "Alpine is not installed")
         val scratch = File(context.cacheDir, "linux").apply { mkdirs() }
@@ -247,13 +251,13 @@ internal class LinuxEnvironment(private val context: Context) {
         val options = listOf("-0", "--link2symlink", "--kill-on-exit", "-r", directory.path) +
             bindings.flatMap { (source, destination) -> listOf("-b", "$source:$destination") } +
             listOf("-w", "/workspace")
-        return run(options + command, timeout, streamLimit)
+        return run(options + command, timeout, outputLimit)
     }
 
     private fun run(
         arguments: List<String>,
         timeout: Long,
-        streamLimit: Int = 16 * 1024,
+        outputLimit: Int? = null,
     ): CommandResult {
         check(proot.canExecute() && loader.isFile) { "Embedded ARM64 PRoot is missing" }
         val process = ProcessBuilder(listOf(proot.path) + arguments).apply {
@@ -269,11 +273,10 @@ internal class LinuxEnvironment(private val context: Context) {
                 put("PROOT_NO_SECCOMP", "1")
             }
         }.start()
-        val stdout = CapturedOutput(streamLimit)
-        val stderr = CapturedOutput(streamLimit)
+        val capture = OutputCapture(outputLimit)
         val readers = listOf(
-            thread(isDaemon = true) { stdout.read(process.inputStream) },
-            thread(isDaemon = true) { stderr.read(process.errorStream) },
+            thread(isDaemon = true) { capture.read(process.inputStream, capture.stdout) },
+            thread(isDaemon = true) { capture.read(process.errorStream, capture.stderr) },
         )
         try {
             process.outputStream.close()
@@ -286,35 +289,41 @@ internal class LinuxEnvironment(private val context: Context) {
             } while (true)
             if (exitCode == null) process.destroy()
             readers.forEach { it.join(1000) }
-            return CommandResult(
-                exitCode = exitCode ?: 124,
-                stdout = stdout.text(),
-                stderr = stderr.text(),
-                timedOut = exitCode == null,
-                truncated = stdout.truncated || stderr.truncated || readers.any { it.isAlive },
-            )
+            return capture.result(exitCode, readers.any { it.isAlive })
         } finally {
             process.destroy()
         }
     }
 
-    private class CapturedOutput(private val limit: Int) {
-        private val bytes = ByteArrayOutputStream()
-        @Volatile var truncated = false
-            private set
+    private class OutputCapture(outputLimit: Int?) {
+        val stdout = ByteArrayOutputStream()
+        val stderr = ByteArrayOutputStream()
+        private val lock = Any()
+        private val streamLimit = outputLimit ?: defaultStreamLimit
+        private var remaining = outputLimit ?: 2 * defaultStreamLimit
+        private var truncated = false
 
-        fun text(): String = synchronized(bytes) { bytes.toString("UTF-8") }
+        fun result(exitCode: Int?, readersActive: Boolean): CommandResult = synchronized(lock) {
+            CommandResult(
+                exitCode = exitCode ?: 124,
+                stdout = stdout.toString("UTF-8"),
+                stderr = stderr.toString("UTF-8"),
+                timedOut = exitCode == null,
+                truncated = truncated || readersActive,
+            )
+        }
 
-        fun read(input: InputStream) {
+        fun read(input: InputStream, target: ByteArrayOutputStream) {
             runCatching {
                 input.use {
                     val buffer = ByteArray(4096)
                     while (true) {
                         val count = it.read(buffer)
                         if (count == -1) break
-                        synchronized(bytes) {
-                            val copied = minOf(limit - bytes.size(), count)
-                            bytes.write(buffer, 0, copied)
+                        synchronized(lock) {
+                            val copied = minOf(remaining, streamLimit - target.size(), count)
+                            target.write(buffer, 0, copied)
+                            remaining -= copied
                             if (copied < count) truncated = true
                         }
                     }
@@ -349,6 +358,9 @@ internal class LinuxEnvironment(private val context: Context) {
     }
 
     companion object {
+        private const val linuxCheckTimeoutSeconds = 30L * 60
+        private const val linuxCheckOutputLimit = 40 * 1024
+        private const val defaultStreamLimit = 16 * 1024
         private val packageName = Regex("[a-z0-9][a-z0-9+._-]{0,99}")
         private const val alpineUrl =
             "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.0-aarch64.tar.gz"
