@@ -157,7 +157,7 @@ internal class LinuxEnvironment(private val context: Context) {
     }
 
     private fun findSu(): File? =
-        suPaths.firstOrNull { path -> File(path).let { it.isFile && it.canExecute() } }
+        suPaths.firstOrNull { path -> File(path).let { it.isFile && it.canExecute() } }?.let(::File)
 
     private fun probe(): CommandResult =
         run(listOf("-r", "/", "/system/bin/true"), 12)
