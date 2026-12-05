@@ -77,12 +77,14 @@ class AgentApproval {
     this.previousContent,
     this.distro,
     this.scope,
+    this.command,
   });
 
   final AgentCall call;
   final String? previousContent;
   final AgentDistro? distro;
   final String? scope;
+  final List<String>? command;
 }
 
 typedef ApproveAgentCall = Future<bool> Function(AgentApproval request);

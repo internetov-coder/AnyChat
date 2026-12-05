@@ -301,7 +301,11 @@
   "agentUsedTool": "Використано: {tool}",
   "agentUsingTool": "Виконується: {tool}",
   "agentSkillUsed": "Скіл",
-  "agentSkipLinuxCommandApproval": "Команди Linux без підтвердження",
+  "agentShellManualApproval": "Підтвердження кожної команди",
+  "agentRunLinuxCommand": "Виконати команду Linux?",
+  "agentExecute": "Виконати",
+  "agentCommandTimeout": "Час виконання команди вичерпано.",
+  "agentOutputTruncated": "Вивід обрізано.",
   "@agentUsedTool": {
     "placeholders": {
       "tool": {

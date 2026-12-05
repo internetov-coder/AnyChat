@@ -26,18 +26,6 @@ final agentEnvironmentInfoProvider =
       return platform.environmentInfo(distro);
     });
 
-const _linuxApprovalKey = 'agent_skip_linux_check_approval';
-
-final skipLinuxCommandApprovalProvider = FutureProvider<bool>((ref) async {
-  final prefs = await SharedPreferences.getInstance();
-  return prefs.getBool(_linuxApprovalKey) ?? false;
-});
-
-Future<void> saveSkipLinuxCommandApproval(bool value) async {
-  final prefs = await SharedPreferences.getInstance();
-  await prefs.setBool(_linuxApprovalKey, value);
-}
-
 String searchKeyFor(SearchProvider provider) => switch (provider) {
   SearchProvider.brave => agentSearchKey,
   SearchProvider.exa => _exaKey,

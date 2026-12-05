@@ -214,7 +214,6 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
         0;
     final enabled = enabledServers?.length ?? 0;
     final theme = Theme.of(context);
-    final skipApproval = ref.watch(skipLinuxCommandApprovalProvider).value;
 
     void open(Widget page) =>
         Navigator.of(context)
@@ -344,18 +343,9 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
               title: l10n.agentShellPermissions,
               icon: Icons.admin_panel_settings_outlined,
               children: [
-                SwitchListTile(
-                  value: skipApproval ?? false,
-                  onChanged: _busy || skipApproval == null
-                      ? null
-                      : (value) => _working(l10n.loading, () async {
-                          await saveSkipLinuxCommandApproval(value);
-                          if (mounted) {
-                            ref.invalidate(skipLinuxCommandApprovalProvider);
-                            _status = null;
-                          }
-                        }),
-                  title: Text(l10n.agentSkipLinuxCommandApproval),
+                ListTile(
+                  leading: const Icon(Icons.verified_user_outlined),
+                  title: Text(l10n.agentShellManualApproval),
                   subtitle: const Text('uptime · demo · fastfetch'),
                 ),
               ],

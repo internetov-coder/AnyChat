@@ -23,7 +23,7 @@ If native tools are unavailable, return a JSON object by itself:
 {"tool":"web_search","query":"documentation search terms"}
 {"tool":"run_shell","command":"uptime"}
 For independent operations you may return {"tools":[...]} with these objects.
-The run_shell commands are uptime, demo and fastfetch (if installed).
+The run_shell commands are uptime, demo and fastfetch (if installed). Each command requires manual confirmation.
 ''';
 
 const linuxChecks = {'uptime', 'demo', 'fastfetch'};
@@ -61,7 +61,7 @@ const agentToolDefinitions = [
   ),
   ProviderTool(
     'run_shell',
-    'Run an available command in the selected Linux environment.',
+    'Request a Linux check. AnyChat shows the exact command and asks the user before running it.',
     {
       'command': {
         'type': 'string',

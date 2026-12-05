@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:anychat/core/widgets/choice_sheet.dart';
 import 'package:anychat/features/agent/domain/agent_models.dart';
 import 'package:anychat/features/agent/domain/agent_result.dart';
+import 'package:anychat/features/agent/presentation/agent_approval.dart';
 import 'package:anychat/core/widgets/text_entry_dialog.dart';
 import 'package:anychat/features/chat/domain/models.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_header.dart';
@@ -19,6 +20,53 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('Linux approval shows native arguments and explicit actions', (
+    tester,
+  ) async {
+    final results = <bool>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              child: const Text('Open approval'),
+              onPressed: () async => results.add(
+                await showAgentApproval(
+                  context,
+                  const AgentApproval(
+                    call: AgentCall(AgentTool.runShell, 'fastfetch'),
+                    distro: AgentDistro.alpine,
+                    command: [
+                      '/usr/bin/fastfetch',
+                      '--config',
+                      'none',
+                      '--pipe',
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final (label, expected) in [('Cancel', false), ('Run', true)]) {
+      await tester.tap(find.text('Open approval'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alpine · PRoot'), findsOneWidget);
+      expect(
+        find.text('/usr/bin/fastfetch --config none --pipe'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(results.last, expected);
+    }
+  });
+
   test(
     'live agent context uses only the current request, with estimate fallback',
     () {

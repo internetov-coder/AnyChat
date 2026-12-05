@@ -115,9 +115,11 @@ class AgentResultCard extends StatelessWidget {
         'stderr': final String stderr,
       } =>
         [
+          if (result?.data case {'timedOut': true}) l10n.agentCommandTimeout,
           l10n.agentExitCode(code),
           if (stdout.trim().isNotEmpty) stdout.trimRight(),
           if (stderr.trim().isNotEmpty) stderr.trimRight(),
+          if (result?.data case {'truncated': true}) l10n.agentOutputTruncated,
         ].join('\n'),
       _ => null,
     };

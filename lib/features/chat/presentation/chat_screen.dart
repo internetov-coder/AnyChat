@@ -111,14 +111,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       skills: skills,
       mcp: mcp,
       mcpServers: mcpServers,
-      skipLinuxCommandApproval:
-          workspace && await ref.read(skipLinuxCommandApprovalProvider.future),
       keys: keys,
       workspace: folder,
       distro: distro,
       approve: (request) async {
         if (!mounted || _composerKey != composer) return false;
-        return showAgentApproval(context, request);
+        final approved = await showAgentApproval(context, request);
+        return approved && mounted && _composerKey == composer;
       },
     );
   }

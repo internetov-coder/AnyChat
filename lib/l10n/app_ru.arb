@@ -301,7 +301,11 @@
   "agentUsedTool": "Использовано: {tool}",
   "agentUsingTool": "Выполняется: {tool}",
   "agentSkillUsed": "Скилл",
-  "agentSkipLinuxCommandApproval": "Команды Linux без подтверждения",
+  "agentShellManualApproval": "Подтверждение каждой команды",
+  "agentRunLinuxCommand": "Выполнить команду Linux?",
+  "agentExecute": "Выполнить",
+  "agentCommandTimeout": "Время выполнения команды истекло.",
+  "agentOutputTruncated": "Вывод обрезан.",
   "@agentUsedTool": {
     "placeholders": {
       "tool": {

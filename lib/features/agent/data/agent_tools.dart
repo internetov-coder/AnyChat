@@ -24,7 +24,6 @@ class AgentTools {
     required this.approve,
     this.searchProvider = SearchProvider.brave,
     this.skills = const [],
-    this.skipLinuxCommandApproval = false,
     this.mcp,
     this.mcpServers = const [],
   });
@@ -37,7 +36,6 @@ class AgentTools {
   final ApproveAgentCall approve;
   final SearchProvider searchProvider;
   final List<AgentSkill> skills;
-  final bool skipLinuxCommandApproval;
 
   final McpClient? mcp;
   final List<McpServer> mcpServers;
@@ -66,7 +64,6 @@ class AgentTools {
       approve: approve,
       searchProvider: searchProvider,
       skills: skills,
-      skipLinuxCommandApproval: skipLinuxCommandApproval,
       mcp: client,
     );
     for (final entry in discovered.expand((tools) => tools).take(20)) {
@@ -287,9 +284,18 @@ class AgentTools {
     if (!linuxChecks.contains(call.argument)) {
       return AgentResult(call, AgentOutcome.failed);
     }
-    final approved =
-        skipLinuxCommandApproval ||
-        await approve(AgentApproval(call: call, distro: distro));
+    final command = await platform.describeLinuxCheck(distro, call.argument);
+    if (token.isCancelled) return AgentResult(call, AgentOutcome.declined);
+    if (command == null || command.isEmpty) {
+      return AgentResult(call, AgentOutcome.failed);
+    }
+    final approved = await approve(
+      AgentApproval(
+        call: call,
+        distro: distro,
+        command: List.unmodifiable(command),
+      ),
+    );
     if (!approved || token.isCancelled) {
       return AgentResult(call, AgentOutcome.declined);
     }
@@ -305,6 +311,8 @@ class AgentTools {
         'exitCode': result.exitCode,
         'stdout': result.stdout,
         'stderr': result.stderr,
+        if (result.timedOut) 'timedOut': true,
+        if (result.truncated) 'truncated': true,
       },
     );
   }

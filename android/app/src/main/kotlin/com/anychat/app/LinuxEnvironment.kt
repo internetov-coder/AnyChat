@@ -34,7 +34,7 @@ internal class LinuxEnvironment(private val context: Context) {
     private val loader = File(native, "libproot-loader.so")
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
-        if (call.method !in setOf("probe", "status", "info", "install", "reinstall", "remove", "package", "runShell")) {
+        if (call.method !in setOf("probe", "status", "info", "install", "reinstall", "remove", "package", "describeShell", "runShell")) {
             result.notImplemented()
             return
         }
@@ -44,6 +44,10 @@ internal class LinuxEnvironment(private val context: Context) {
             return
         }
         val argument = call.argument<String>("package").orEmpty()
+        if (call.method == "describeShell") {
+            result.success(linuxCheckArguments(argument))
+            return
+        }
         if (!busy.compareAndSet(false, true)) {
             result.error("busy", null, null)
             return
@@ -68,41 +72,43 @@ internal class LinuxEnvironment(private val context: Context) {
                             require(packageName.matches(argument)) { "Invalid package name" }
                             guest(listOf("/sbin/apk", "add", "--no-cache", argument), 180)
                         }
-                        "runShell" -> when (argument) {
-                            "uptime" -> guest(listOf("/bin/busybox", "uptime"), 12)
-                            "demo" -> guest(
-                                listOf("/bin/sh", "-c", "printf '%s\\n' 'AnyChat Alpine' && uname -m"),
-                                12,
-                            )
-                            "fastfetch" -> {
-                                if (!File(root, "usr/bin/fastfetch").isFile) {
+                        "runShell" -> {
+                            val argv = linuxCheckArguments(argument)
+                            when {
+                                argv == null -> CommandResult(2, stderr = "Unsupported command")
+                                argument == "fastfetch" && !File(root, "usr/bin/fastfetch").isFile ->
                                     CommandResult(127, stderr = "Install the Alpine package fastfetch first")
-                                } else {
-                                    guest(
-                                        listOf(
-                                            "/usr/bin/fastfetch", "--config", "none", "--pipe",
-                                            "--logo", "none", "--structure", "OS:Kernel:Uptime:Packages:Memory",
-                                        ),
-                                        12,
-                                    )
-                                }
+                                else -> guest(argv, timeout = 30, streamLimit = 10 * 1024)
                             }
-                            else -> CommandResult(2, stderr = "Unsupported command")
                         }
                         else -> error("Unknown action")
                     }
-                    handler.post { result.success(outcome.toMap()) }
+                    handler.post {
+                        busy.set(false)
+                        result.success(outcome.toMap())
+                    }
                 } catch (exception: Exception) {
                     val message = exception.message.orEmpty().take(2048)
-                    handler.post { result.error("linux_environment", message, null) }
-                } finally {
-                    busy.set(false)
+                    handler.post {
+                        busy.set(false)
+                        result.error("linux_environment", message, null)
+                    }
                 }
             }
         } catch (_: RejectedExecutionException) {
             busy.set(false)
             result.error("linux_environment", null, null)
         }
+    }
+
+    private fun linuxCheckArguments(name: String): List<String>? = when (name) {
+        "uptime" -> listOf("/bin/busybox", "uptime")
+        "demo" -> listOf("/bin/sh", "-c", "printf '%s\\n' 'AnyChat Alpine' && uname -m")
+        "fastfetch" -> listOf(
+            "/usr/bin/fastfetch", "--config", "none", "--pipe", "--logo", "none",
+            "--structure", "OS:Kernel:Uptime:Packages:Memory",
+        )
+        else -> null
     }
 
     private fun probe(): CommandResult =
@@ -206,6 +212,7 @@ internal class LinuxEnvironment(private val context: Context) {
         command: List<String>,
         timeout: Long,
         directory: File = root,
+        streamLimit: Int = 16 * 1024,
     ): CommandResult {
         if (directory == root && !installed) return CommandResult(2, stderr = "Alpine is not installed")
         val scratch = File(context.cacheDir, "linux").apply { mkdirs() }
@@ -240,10 +247,14 @@ internal class LinuxEnvironment(private val context: Context) {
         val options = listOf("-0", "--link2symlink", "--kill-on-exit", "-r", directory.path) +
             bindings.flatMap { (source, destination) -> listOf("-b", "$source:$destination") } +
             listOf("-w", "/workspace")
-        return run(options + command, timeout)
+        return run(options + command, timeout, streamLimit)
     }
 
-    private fun run(arguments: List<String>, timeout: Long): CommandResult {
+    private fun run(
+        arguments: List<String>,
+        timeout: Long,
+        streamLimit: Int = 16 * 1024,
+    ): CommandResult {
         check(proot.canExecute() && loader.isFile) { "Embedded ARM64 PRoot is missing" }
         val process = ProcessBuilder(listOf(proot.path) + arguments).apply {
             directory(context.cacheDir)
@@ -258,46 +269,55 @@ internal class LinuxEnvironment(private val context: Context) {
                 put("PROOT_NO_SECCOMP", "1")
             }
         }.start()
-        val stdout = ByteArrayOutputStream()
-        val stderr = ByteArrayOutputStream()
+        val stdout = CapturedOutput(streamLimit)
+        val stderr = CapturedOutput(streamLimit)
         val readers = listOf(
-            thread(isDaemon = true) { capture(process.inputStream, stdout) },
-            thread(isDaemon = true) { capture(process.errorStream, stderr) },
+            thread(isDaemon = true) { stdout.read(process.inputStream) },
+            thread(isDaemon = true) { stderr.read(process.errorStream) },
         )
         try {
             process.outputStream.close()
             val deadline = android.os.SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(timeout)
-            var exitCode = 124
-            while (android.os.SystemClock.elapsedRealtime() < deadline) {
-                val exited = runCatching { process.exitValue() }.getOrNull()
-                if (exited != null) {
-                    exitCode = exited
-                    break
-                }
+            var exitCode: Int?
+            do {
+                exitCode = runCatching { process.exitValue() }.getOrNull()
+                if (exitCode != null || android.os.SystemClock.elapsedRealtime() >= deadline) break
                 Thread.sleep(25)
-            }
-            if (exitCode == 124) process.destroy()
+            } while (true)
+            if (exitCode == null) process.destroy()
             readers.forEach { it.join(1000) }
-            val errors = stderr.toString("UTF-8")
             return CommandResult(
-                exitCode,
-                stdout.toString("UTF-8"),
-                if (exitCode == 124) "$errors\nCommand timed out".trim() else errors,
+                exitCode = exitCode ?: 124,
+                stdout = stdout.text(),
+                stderr = stderr.text(),
+                timedOut = exitCode == null,
+                truncated = stdout.truncated || stderr.truncated || readers.any { it.isAlive },
             )
         } finally {
             process.destroy()
         }
     }
 
-    private fun capture(input: InputStream, output: ByteArrayOutputStream) {
-        runCatching {
-            input.use {
-                val buffer = ByteArray(4096)
-                while (true) {
-                    val count = it.read(buffer)
-                    if (count == -1) break
-                    val remaining = 16384 - output.size()
-                    if (remaining > 0) output.write(buffer, 0, minOf(remaining, count))
+    private class CapturedOutput(private val limit: Int) {
+        private val bytes = ByteArrayOutputStream()
+        @Volatile var truncated = false
+            private set
+
+        fun text(): String = synchronized(bytes) { bytes.toString("UTF-8") }
+
+        fun read(input: InputStream) {
+            runCatching {
+                input.use {
+                    val buffer = ByteArray(4096)
+                    while (true) {
+                        val count = it.read(buffer)
+                        if (count == -1) break
+                        synchronized(bytes) {
+                            val copied = minOf(limit - bytes.size(), count)
+                            bytes.write(buffer, 0, copied)
+                            if (copied < count) truncated = true
+                        }
+                    }
                 }
             }
         }
@@ -312,14 +332,19 @@ internal class LinuxEnvironment(private val context: Context) {
         val stdout: String = "",
         val stderr: String = "",
         val sizeBytes: Long? = null,
+        val timedOut: Boolean = false,
+        val truncated: Boolean = false,
     ) {
         fun toMap() = mapOf(
             "ok" to (exitCode == 0),
-            "output" to listOf(stdout, stderr).filter { it.isNotBlank() }.joinToString("\n"),
+            "output" to listOf(stdout, stderr, if (timedOut) "Command timed out" else "")
+                .filter { it.isNotBlank() }.joinToString("\n"),
             "exitCode" to exitCode,
             "stdout" to stdout,
             "stderr" to stderr,
             "sizeBytes" to sizeBytes,
+            "timedOut" to timedOut,
+            "truncated" to truncated,
         )
     }
 

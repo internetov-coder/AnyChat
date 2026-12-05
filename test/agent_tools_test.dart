@@ -55,12 +55,24 @@ class _Platform extends AgentPlatform {
   }
 
   @override
-  Future<({int exitCode, String stdout, String stderr})> runLinuxCheck(
+  Future<List<String>?> describeLinuxCheck(
+    AgentDistro distro,
+    String name,
+  ) async => linuxChecks.contains(name) ? ['/bin/mock', name] : null;
+
+  @override
+  Future<LinuxCheckResult> runLinuxCheck(
     AgentDistro distro,
     String command,
   ) async {
     actions.add(command);
-    return (exitCode: 0, stdout: 'OS: Alpine Linux', stderr: '');
+    return (
+      exitCode: 0,
+      stdout: 'OS: Alpine Linux',
+      stderr: '',
+      timedOut: false,
+      truncated: false,
+    );
   }
 
   @override
@@ -181,63 +193,79 @@ void main() {
     ]);
   });
 
-  test('Linux setting skips approval for every supported command', () async {
-    final platform = _Platform();
-    final calls = <AgentTool>[];
-    final tools = AgentTools(
-      platform: platform,
-      search: _Search(),
-      keys: _Keys(),
-      workspace: _folder,
-      distro: AgentDistro.alpine,
-      skipLinuxCommandApproval: true,
-      approve: (request) async {
-        calls.add(request.call.tool);
-        return false;
-      },
-    );
-    final token = CancelToken();
-    final fetch = await tools.run(
-      const AgentCall(AgentTool.runShell, 'fastfetch'),
-      token,
-    );
-    expect(fetch.outcome, AgentOutcome.success);
-    expect(AgentResult.decode(fetch.stored)?.data, {
-      'exitCode': 0,
-      'stdout': 'OS: Alpine Linux',
-      'stderr': '',
-    });
-    for (final command in linuxChecks.where(
-      (command) => command != 'fastfetch',
-    )) {
-      final result = await tools.run(
-        AgentCall(AgentTool.runShell, command),
+  test(
+    'Linux checks require explicit approval of the native command',
+    () async {
+      final platform = _Platform();
+      final approvals = <AgentApproval>[];
+      var accept = false;
+      final tools = AgentTools(
+        platform: platform,
+        search: _Search(),
+        keys: _Keys(),
+        workspace: _folder,
+        distro: AgentDistro.alpine,
+        approve: (request) async {
+          approvals.add(request);
+          return accept;
+        },
+      );
+      final token = CancelToken();
+      for (final command in linuxChecks) {
+        final result = await tools.run(
+          AgentCall(AgentTool.runShell, command),
+          token,
+        );
+        expect(result.outcome, AgentOutcome.declined);
+        expect(approvals.last.command, ['/bin/mock', command]);
+      }
+      expect(platform.actions, isEmpty);
+
+      accept = true;
+      final fetch = await tools.run(
+        const AgentCall(AgentTool.runShell, 'fastfetch'),
         token,
       );
-      expect(result.outcome, AgentOutcome.success);
-    }
-    await tools.run(
-      const AgentCall(AgentTool.installPackage, 'fastfetch'),
-      token,
-    );
-    await tools.run(
-      const AgentCall(AgentTool.writeFile, 'note.txt', content: 'Test'),
-      token,
-    );
-    final invalid = await tools.run(
-      const AgentCall(AgentTool.runShell, 'fastfetch --help'),
-      token,
-    );
-    expect(invalid.outcome, AgentOutcome.failed);
-    expect(calls, [AgentTool.installPackage, AgentTool.writeFile]);
-    expect(platform.actions, [
-      'status:alpine',
-      'fastfetch',
-      for (final command in linuxChecks.where(
-        (command) => command != 'fastfetch',
-      )) ...['status:alpine', command],
-    ]);
-  });
+      expect(fetch.outcome, AgentOutcome.success);
+      expect(AgentResult.decode(fetch.stored)?.data, {
+        'exitCode': 0,
+        'stdout': 'OS: Alpine Linux',
+        'stderr': '',
+      });
+      final invalid = await tools.run(
+        const AgentCall(AgentTool.runShell, 'fastfetch --help'),
+        token,
+      );
+      expect(invalid.outcome, AgentOutcome.failed);
+      expect(approvals, hasLength(linuxChecks.length + 1));
+      expect(platform.actions, ['status:alpine', 'fastfetch']);
+    },
+  );
+
+  test(
+    'a cancelled Linux request cannot launch after the dialog closes',
+    () async {
+      final platform = _Platform();
+      final token = CancelToken();
+      final tools = AgentTools(
+        platform: platform,
+        search: _Search(),
+        keys: _Keys(),
+        workspace: _folder,
+        distro: AgentDistro.alpine,
+        approve: (_) async {
+          token.cancel();
+          return true;
+        },
+      );
+      final result = await tools.run(
+        const AgentCall(AgentTool.runShell, 'uptime'),
+        token,
+      );
+      expect(result.outcome, AgentOutcome.declined);
+      expect(platform.actions, isEmpty);
+    },
+  );
 
   test('cancellation after confirmation leaves the file intact', () async {
     final platform = _Platform()..files['notes.txt'] = 'Original';

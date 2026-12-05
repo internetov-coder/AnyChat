@@ -305,7 +305,11 @@
   "agentUsedTool": "Used: {tool}",
   "agentUsingTool": "Using: {tool}",
   "agentSkillUsed": "Skill",
-  "agentSkipLinuxCommandApproval": "Shell commands without confirmation",
+  "agentShellManualApproval": "Confirm each command",
+  "agentRunLinuxCommand": "Run Linux command?",
+  "agentExecute": "Run",
+  "agentCommandTimeout": "Command timed out.",
+  "agentOutputTruncated": "Output was truncated.",
   "@agentUsedTool": {
     "placeholders": {
       "tool": {

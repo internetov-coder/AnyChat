@@ -6,6 +6,13 @@ import '../domain/agent_models.dart';
 
 typedef Workspace = ({String id, String name});
 typedef EnvironmentResult = ({bool ok, String output});
+typedef LinuxCheckResult = ({
+  int exitCode,
+  String stdout,
+  String stderr,
+  bool timedOut,
+  bool truncated,
+});
 
 class AgentPlatform {
   const AgentPlatform();
@@ -88,7 +95,13 @@ class AgentPlatform {
     );
   }
 
-  Future<({int exitCode, String stdout, String stderr})> runLinuxCheck(
+  Future<List<String>?> describeLinuxCheck(AgentDistro distro, String name) =>
+      _environment.invokeListMethod<String>('describeShell', {
+        'distro': distro.name,
+        'package': name,
+      });
+
+  Future<LinuxCheckResult> runLinuxCheck(
     AgentDistro distro,
     String command,
   ) async {
@@ -100,6 +113,8 @@ class AgentPlatform {
       exitCode: data?['exitCode'] as int? ?? -1,
       stdout: data?['stdout'] as String? ?? '',
       stderr: data?['stderr'] as String? ?? '',
+      timedOut: data?['timedOut'] == true,
+      truncated: data?['truncated'] == true,
     );
   }
 }
