@@ -475,7 +475,7 @@ void main() {
     expect(
       find.descendant(
         of: indicator,
-        matching: find.byIcon(Icons.psychology_outlined),
+        matching: find.byType(CircularProgressIndicator),
       ),
       findsOneWidget,
     );

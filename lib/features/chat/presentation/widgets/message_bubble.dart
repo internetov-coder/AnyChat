@@ -316,67 +316,10 @@ class AgentThinkingStatus extends StatelessWidget {
   final int? tokens;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Semantics(
-        liveRegion: true,
-        child: Material(
-          color: colors.tertiaryContainer,
-          borderRadius: BorderRadius.circular(18),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.psychology_outlined,
-                  size: 20,
-                  color: colors.onTertiaryContainer,
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        AppLocalizations.of(context).reasoningInProgress,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: colors.onTertiaryContainer,
-                        ),
-                      ),
-                      if (tokens case final count? when count > 0)
-                        Text(
-                          AppLocalizations.of(context)
-                              .reasoningTokenCount(count),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.onTertiaryContainer,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                if (!reduceMotion) ...[
-                  const SizedBox(width: 12),
-                  SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.5,
-                      color: colors.onTertiaryContainer,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: ReasoningPanel(isThinking: true, tokens: tokens),
+  );
 }
 
 class MessageReasoning extends StatelessWidget {

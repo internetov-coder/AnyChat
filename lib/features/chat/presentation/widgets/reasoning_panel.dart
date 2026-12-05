@@ -53,6 +53,9 @@ class ReasoningPanel extends StatelessWidget {
         ? l10n.reasoningTokenCount(tokenCount)
         : null;
     final content = body;
+    final unavailable = !isThinking && content == null;
+    final detail = [?subtitle, if (unavailable) l10n.reasoningTextUnavailable]
+        .join(' · ');
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -65,9 +68,7 @@ class ReasoningPanel extends StatelessWidget {
                 minTileHeight: 48,
                 leading: leading,
                 title: title,
-                subtitle: Text(
-                  [?subtitle, l10n.reasoningTextUnavailable].join(' · '),
-                ),
+                subtitle: detail.isEmpty ? null : Text(detail),
               )
             : ExpansionTile(
                 shape: shape,
