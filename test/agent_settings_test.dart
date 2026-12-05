@@ -91,12 +91,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(environment.commands, ['probe', 'status:alpine']);
     expect(find.text('Install environment'), findsOneWidget);
-    final search = find.text('Web search');
+    final search = find.widgetWithText(ListTile, 'Web search').hitTestable();
     await tester.scrollUntilVisible(
       search,
       180,
       scrollable: find.byType(Scrollable),
     );
+    await tester.pumpAndSettle();
+    expect(search, findsOneWidget);
     await tester.tap(search);
     await tester.pumpAndSettle();
     expect(find.text('Brave Search API'), findsOneWidget);
