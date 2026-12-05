@@ -232,11 +232,7 @@ class AgentTools {
       return AgentResult(call, AgentOutcome.declined);
     }
     try {
-      final probe = await platform.environment(
-        'probe',
-        distro: distro,
-        backend: backend,
-      );
+      final probe = await platform.environment('probe', backend: backend);
       if (!probe.ok || token.isCancelled) {
         return AgentResult(call, AgentOutcome.needsEnvironment);
       }
