@@ -336,7 +336,7 @@ class AgentTools {
     if (token.isCancelled) return AgentResult(call, AgentOutcome.declined);
 
     final result = await platform.runShell(distro, command, backend);
-    return _shellResult(call, result);
+    return _shellResult(call, result, backend: backend);
   }
 
   Future<AgentResult> _runRootShell(AgentCall call, CancelToken token) async {
@@ -357,18 +357,22 @@ class AgentTools {
     return _shellResult(call, result);
   }
 
-  AgentResult _shellResult(AgentCall call, LinuxCheckResult result) =>
-      AgentResult(
-        call,
-        result.exitCode == 0 ? AgentOutcome.success : AgentOutcome.failed,
-        data: {
-          'exitCode': result.exitCode,
-          'stdout': result.stdout,
-          'stderr': result.stderr,
-          if (result.timedOut) 'timedOut': true,
-          if (result.truncated) 'truncated': true,
-        },
-      );
+  AgentResult _shellResult(
+    AgentCall call,
+    LinuxCheckResult result, {
+    LinuxBackend? backend,
+  }) => AgentResult(
+    call,
+    result.exitCode == 0 ? AgentOutcome.success : AgentOutcome.failed,
+    data: {
+      'exitCode': result.exitCode,
+      'stdout': result.stdout,
+      'stderr': result.stderr,
+      if (backend != null) 'backend': backend.name,
+      if (result.timedOut) 'timedOut': true,
+      if (result.truncated) 'truncated': true,
+    },
+  );
 
   Future<AgentResult> _workspaceCall(AgentCall call, CancelToken token) async {
     final folder = workspace;

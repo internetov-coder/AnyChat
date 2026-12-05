@@ -254,6 +254,7 @@ void main() {
         'exitCode': 0,
         'stdout': 'OS: Alpine Linux',
         'stderr': '',
+        'backend': 'proot',
       });
       final arbitrary = await tools.run(
         const AgentCall(AgentTool.runShell, 'cat /etc/os-release'),
