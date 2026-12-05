@@ -131,8 +131,9 @@ class _McpScreenState extends ConsumerState<McpScreen> {
     if (confirmed == true && mounted) {
       await _update(() async {
         await removeMcpServer(server.name);
-        if (mounted)
+        if (mounted) {
           ref.read(mcpCheckStatusProvider.notifier).clear(server.name);
+        }
       });
     }
   }

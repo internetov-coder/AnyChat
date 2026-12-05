@@ -1049,8 +1049,7 @@ class ChatSession extends _$ChatSession {
         for (final turn in turns) ...[
           turn.content,
           for (final call in turn.toolCalls) call.arguments,
-          for (final attachment in turn.attachments)
-            if (attachment.textContent case final content?) content,
+          for (final attachment in turn.attachments) ?attachment.textContent,
         ],
         if (tools.isNotEmpty)
           jsonEncode([for (final tool in tools) tool.function]),
