@@ -29,6 +29,7 @@ class AgentResult {
   Map<String, Object?> _encode({bool includeData = false}) => {
     'tool': call.tool.name,
     'argument': call.argument,
+    if (call.backend case final backend?) 'backend': backend.name,
     'outcome': outcome.name,
     if (call.tool == AgentTool.webSearch)
       'sources': hits.map((hit) => hit.toJson()).toList(),
@@ -55,8 +56,12 @@ class AgentResult {
         final tool = AgentTool.values.asNameMap()[toolName];
         final outcome = AgentOutcome.values.asNameMap()[outcomeName];
         if (tool == null || outcome == null) return null;
+        final backend = switch (data) {
+          {'backend': final String name} => LinuxBackend.values.asNameMap()[name],
+          _ => null,
+        };
         return AgentResult(
-          AgentCall(tool, argument),
+          AgentCall(tool, argument, backend: backend),
           outcome,
           data: tool == AgentTool.runShell || tool == AgentTool.runRootShell
               ? data['data']

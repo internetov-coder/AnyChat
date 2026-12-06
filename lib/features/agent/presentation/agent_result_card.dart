@@ -69,11 +69,10 @@ class AgentResultCard extends StatelessWidget {
     );
     final isRootShell = call.tool == AgentTool.runRootShell;
     final isShell = call.tool == AgentTool.runShell || isRootShell;
-    final shellBackend = call.backend ??
+    final LinuxBackend? shellBackend = call.backend ??
         switch (result?.data) {
-          {'backend': final String name} =>
-            LinuxBackend.values.asNameMap()[name] ?? LinuxBackend.proot,
-          _ => LinuxBackend.proot,
+          {'backend': final String name} => LinuxBackend.values.asNameMap()[name],
+          _ => null,
         };
     final arg = call.argument.isEmpty ? '/' : call.argument;
     final detail = Text(
@@ -112,6 +111,8 @@ class AgentResultCard extends StatelessWidget {
                   child: Text(
                     isRootShell
                         ? l10n.agentRootBadge
+                        : shellBackend == null
+                        ? AgentDistro.alpine.label
                         : '${AgentDistro.alpine.label} · ${shellBackend.label}',
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: isRootShell

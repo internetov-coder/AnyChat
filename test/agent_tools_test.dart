@@ -201,6 +201,17 @@ void main() {
     ]);
   });
 
+  test('shell results keep the selected Linux backend', () {
+    const call = AgentCall(
+      AgentTool.runShell,
+      'uname -a',
+      backend: LinuxBackend.chroot,
+    );
+    const result = AgentResult(call, AgentOutcome.declined);
+    final decoded = AgentResult.decode(result.stored)!;
+    expect(decoded.call.backend, LinuxBackend.chroot);
+  });
+
   test(
     'run_shell accepts arbitrary commands behind approval and the enable switch',
     () async {
