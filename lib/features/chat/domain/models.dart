@@ -223,3 +223,13 @@ String deriveChatTitle(String text) {
   if (lastSpace > 10) return cut.substring(0, lastSpace).trimRight();
   return cut.trimRight();
 }
+
+String deriveShortChatTitle(String text) {
+  final normalized = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (normalized.isEmpty) return 'New chat';
+  final words = normalized.split(' ').take(6).join(' ');
+  if (words.length <= 48) return words;
+  final cut = words.substring(0, 48);
+  final lastSpace = cut.lastIndexOf(' ');
+  return (lastSpace > 12 ? cut.substring(0, lastSpace) : cut).trimRight();
+}

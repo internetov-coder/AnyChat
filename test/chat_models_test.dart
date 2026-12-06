@@ -54,6 +54,19 @@ void main() {
     });
   });
 
+  group('deriveShortChatTitle', () {
+    test('keeps only the first few words', () {
+      expect(
+        deriveShortChatTitle('Explain how to make pasta in three easy steps'),
+        'Explain how to make pasta in',
+      );
+    });
+
+    test('falls back for empty input', () {
+      expect(deriveShortChatTitle(''), 'New chat');
+    });
+  });
+
   group('ChatAttachment', () {
     test('json round trip', () {
       const attachment = ChatAttachment(

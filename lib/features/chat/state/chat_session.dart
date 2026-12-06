@@ -208,7 +208,7 @@ class ChatSession extends _$ChatSession {
       final titleSeed = trimmed.isNotEmpty
           ? trimmed
           : attachments.map((attachment) => attachment.name).join(', ');
-      final provisionalTitle = deriveChatTitle(titleSeed);
+      final provisionalTitle = deriveShortChatTitle(titleSeed);
       await repo.insertMessage(
         chatId: chatId,
         branchId: session.branchId,
@@ -472,8 +472,8 @@ class ChatSession extends _$ChatSession {
           ),
           ChatTurn(role: 'user', content: firstMessage),
         ],
-        maxTokens: 32,
-        timeout: const Duration(seconds: 20),
+        maxTokens: 128,
+        timeout: const Duration(seconds: 30),
       );
       await for (final delta in session.adapter.streamChat(
         params,
