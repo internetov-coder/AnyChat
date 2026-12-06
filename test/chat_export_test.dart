@@ -38,6 +38,7 @@ class _SavePicker extends FilePickerPlatform {
     required String fileName,
     required Uint8List bytes,
     required String mimeType,
+    List<String>? allowedExtensions,
     String? dialogTitle,
     String? initialDirectory,
     Function(FilePickerStatus)? onFileSaving,
