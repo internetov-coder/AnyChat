@@ -176,6 +176,7 @@ internal class LinuxEnvironment(private val context: Context) {
         var size = 0L
         while (pending.isNotEmpty()) {
             val file = pending.removeLast()
+            if (file.parentFile == root && file.name in guestMountDirs) continue
             val stat = Os.lstat(file.path)
             when {
                 OsConstants.S_ISDIR(stat.st_mode) -> file.listFiles()?.forEach { pending.add(it) }
@@ -559,6 +560,7 @@ internal class LinuxEnvironment(private val context: Context) {
         private const val mountOutputLimit = 8 * 1024
         private const val unmountTimeoutSeconds = 12L
         private const val defaultStreamLimit = 16 * 1024
+        private val guestMountDirs = setOf("proc", "sys", "dev", "workspace")
         private val suPaths = listOf(
             "/system/bin/su",
             "/system/xbin/su",
