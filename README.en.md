@@ -4,7 +4,7 @@
 
 AnyChat is an Android client for talking to AI models with your own API key. It is built with Flutter and follows the Material 3 Expressive style. Light and dark themes, system colors, and English, Russian, and Ukrainian interfaces are available.
 
-**[Download the APK from alpha releases](https://github.com/internetov-coder/AnyChat/releases)**
+**[Download the APK from releases](https://github.com/internetov-coder/AnyChat/releases)**
 
 Android 7.0 and newer is supported. AnyChat is currently distributed as test alpha builds.
 

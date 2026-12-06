@@ -4,7 +4,7 @@
 
 AnyChat — Android-клієнт для спілкування зі штучним інтелектом через власний API-ключ. Застосунок написано на Flutter у стилі Material 3 Expressive. Доступні світла й темна теми, системні кольори та інтерфейс українською, російською й англійською.
 
-**[Завантажити APK з альфа-релізів](https://github.com/internetov-coder/AnyChat/releases)**
+**[Завантажити APK з релізів](https://github.com/internetov-coder/AnyChat/releases)**
 
 Підтримується Android 7.0 і новіший. Зараз AnyChat поширюється як тестові альфа-збірки.
 
