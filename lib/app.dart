@@ -32,11 +32,9 @@ class AnyChatApp extends ConsumerWidget {
 
   Widget _buildApp(AppSettings settings, Color? lightSeed, Color? darkSeed) {
     final accentSeed = kAccentColors[settings.accentColor];
-    final variant = switch (settings.accentColor) {
-      'black' => DynamicSchemeVariant.monochrome,
-      'system' => DynamicSchemeVariant.expressive,
-      _ => DynamicSchemeVariant.fidelity,
-    };
+    final variant = settings.accentColor == 'black'
+        ? DynamicSchemeVariant.monochrome
+        : DynamicSchemeVariant.fidelity;
     final lightScheme = ColorScheme.fromSeed(
       dynamicSchemeVariant: variant,
       seedColor: accentSeed ?? lightSeed ?? _seed,

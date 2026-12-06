@@ -136,17 +136,8 @@ class ChatWelcome extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
+              Padding(
                 padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: scheme.primaryContainer,
-                  borderRadius: const BorderRadiusDirectional.only(
-                    topStart: Radius.circular(32),
-                    topEnd: Radius.circular(32),
-                    bottomStart: Radius.circular(32),
-                    bottomEnd: Radius.circular(10),
-                  ),
-                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -156,7 +147,7 @@ class ChatWelcome extends StatelessWidget {
                     Text(
                       l10n.startWith,
                       style: theme.textTheme.headlineMedium?.copyWith(
-                        color: scheme.onPrimaryContainer,
+                        color: scheme.onSurface,
                         fontWeight: FontWeight.w800,
                         height: 1.08,
                       ),
@@ -165,7 +156,7 @@ class ChatWelcome extends StatelessWidget {
                     Text(
                       l10n.emptyChatHint,
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        color: scheme.onPrimaryContainer,
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
                   ],
