@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -22,6 +23,22 @@ import '../domain/agent_tool_turn.dart';
 import '../domain/models.dart';
 
 part 'chat_session.g.dart';
+
+String _cleanGeneratedTitle(String raw) {
+  var title = raw.trim().split('\n').first.trim();
+  title = title.replaceFirst(
+    RegExp(r'^(title|заголовок|назва)\s*[:\-]\s*', caseSensitive: false),
+    '',
+  );
+  title = title
+      .replaceAll(RegExp(r'''^["'«»“”]+|["'«»“”]+$'''), '')
+      .trim();
+  title = title.replaceAll(RegExp(r'\s+'), ' ');
+  if (title.runes.length > 64) {
+    title = String.fromCharCodes(title.runes.take(64)).trim();
+  }
+  return title;
+}
 
 enum ChatIssue {
   noKey,
@@ -188,6 +205,10 @@ class ChatSession extends _$ChatSession {
       final repo = ref.read(messageRepositoryProvider);
       final history = await repo.messagesInBranch(session.branchId);
       final isFirstUserMessage = !history.any((m) => m.role == 'user');
+      final titleSeed = trimmed.isNotEmpty
+          ? trimmed
+          : attachments.map((attachment) => attachment.name).join(', ');
+      final provisionalTitle = deriveChatTitle(titleSeed);
       await repo.insertMessage(
         chatId: chatId,
         branchId: session.branchId,
@@ -200,11 +221,16 @@ class ChatSession extends _$ChatSession {
       if (isFirstUserMessage) {
         await ref
             .read(chatRepositoryProvider)
-            .renameChat(chatId, deriveChatTitle(trimmed));
+            .renameChat(chatId, provisionalTitle);
       }
 
       final fresh = await repo.messagesInBranch(session.branchId);
       await _generateReply(session, fresh, tools: tools);
+      if (isFirstUserMessage && titleSeed.isNotEmpty) {
+        unawaited(
+          _generateTitle(session, chatId, titleSeed, provisionalTitle),
+        );
+      }
       return true;
     });
     return saved;
@@ -421,6 +447,50 @@ class ChatSession extends _$ChatSession {
         _token = null;
       }
     });
+  }
+
+  Future<void> _generateTitle(
+    _Session session,
+    int chatId,
+    String firstMessage,
+    String expectedTitle,
+  ) async {
+    try {
+      final buffer = StringBuffer();
+      final params = ChatParams(
+        apiKey: session.apiKey,
+        baseUrl: session.baseUrl,
+        model: session.model,
+        userAgent: session.userAgent,
+        turns: <ChatTurn>[
+          const ChatTurn(
+            role: 'system',
+            content:
+                'Create a very short chat title (2 to 5 words) in the same '
+                'language as the user message. Reply with the title only, '
+                'without quotes or punctuation around it.',
+          ),
+          ChatTurn(role: 'user', content: firstMessage),
+        ],
+        maxTokens: 32,
+        timeout: const Duration(seconds: 20),
+      );
+      await for (final delta in session.adapter.streamChat(
+        params,
+        cancelToken: CancelToken(),
+      )) {
+        buffer.write(delta);
+        if (buffer.length > 200) break;
+      }
+      final title = _cleanGeneratedTitle(buffer.toString());
+      if (title.isEmpty) return;
+      final repo = ref.read(chatRepositoryProvider);
+      final chat = await repo.getChat(chatId);
+      if (chat == null || chat.title != expectedTitle) return;
+      await repo.renameChat(chatId, title);
+    } catch (_) {
+      // Keep the provisional title when the title request fails.
+    }
   }
 
   Future<_Session?> _openSession(int chatId) async {

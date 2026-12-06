@@ -25,12 +25,15 @@ class ChatDrawer extends ConsumerStatefulWidget {
 
 class _ChatDrawerState extends ConsumerState<ChatDrawer> {
   bool _exporting = false;
+  bool _selecting = false;
+  final Set<int> _selectedChats = {};
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final chatsAsync = ref.watch(chatListProvider);
+    final chats = chatsAsync.value ?? const <Chat>[];
     final currentId = ref
         .watch(currentChatProvider)
         .when(
@@ -50,21 +53,46 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
               padding: const EdgeInsets.fromLTRB(14, 4, 8, 6),
               child: Row(
                 children: [
-                  const AnyChatMark(size: 26),
+                  if (_selecting)
+                    IconButton(
+                      onPressed: _exitSelection,
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      tooltip: l10n.cancel,
+                    )
+                  else
+                    const AnyChatMark(size: 26),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      l10n.recentChats,
+                      _selecting
+                          ? l10n.chatsSelected(_selectedChats.length)
+                          : l10n.recentChats,
                       style: theme.textTheme.titleMedium,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  IconButton.filled(
-                    onPressed: () => _startNewChat(context, ref, l10n),
-                    icon: const Icon(Icons.add_rounded, size: 20),
-                    tooltip: l10n.newChat,
-                  ),
+                  if (_selecting) ...[
+                    IconButton(
+                      onPressed: chats.isEmpty
+                          ? null
+                          : () => _selectAll(chats),
+                      icon: const Icon(Icons.select_all_rounded, size: 20),
+                      tooltip: l10n.selectAll,
+                    ),
+                    IconButton(
+                      onPressed: _selectedChats.isEmpty
+                          ? null
+                          : () => _deleteSelected(context, l10n, currentId),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                      tooltip: l10n.deleteChats,
+                    ),
+                  ] else
+                    IconButton.filled(
+                      onPressed: () => _startNewChat(context, ref, l10n),
+                      icon: const Icon(Icons.add_rounded, size: 20),
+                      tooltip: l10n.newChat,
+                    ),
                 ],
               ),
             ),
@@ -102,10 +130,13 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                     itemCount: chats.length,
                     itemBuilder: (BuildContext ctx, int index) {
                       final chat = chats[index];
+                      final selected = _selectedChats.contains(chat.id);
                       return SegmentedSurface(
                         first: index == 0,
                         last: index == chats.length - 1,
-                        selected: chat.id == currentId,
+                        selected: _selecting
+                            ? selected
+                            : chat.id == currentId,
                         child: ListTile(
                           shape: const RoundedRectangleBorder(),
                           selectedTileColor: Colors.transparent,
@@ -117,18 +148,31 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                           ),
                           minTileHeight: 46,
                           titleTextStyle: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: chat.id == currentId
+                            fontWeight:
+                                (_selecting ? selected : chat.id == currentId)
                                 ? FontWeight.w700
                                 : FontWeight.w500,
                           ),
-                          selected: chat.id == currentId,
+                          selected: _selecting
+                              ? selected
+                              : chat.id == currentId,
                           title: Text(
                             chat.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          onTap: () => _openChat(context, ref, chat.id),
-                          trailing: PopupMenuButton<String>(
+                          onTap: _selecting
+                              ? () => _toggleSelection(chat)
+                              : () => _openChat(context, ref, chat.id),
+                          onLongPress: _selecting
+                              ? null
+                              : () => _toggleSelection(chat),
+                          trailing: _selecting
+                              ? Checkbox(
+                                  value: selected,
+                                  onChanged: (_) => _toggleSelection(chat),
+                                )
+                              : PopupMenuButton<String>(
                             icon: const Icon(
                               Icons.more_horiz_rounded,
                               size: 18,
@@ -222,8 +266,78 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
     WidgetRef ref,
     AppLocalizations l10n,
   ) async {
+    final result = await ref.read(currentChatProvider.notifier).startNewChat();
+    if (!context.mounted) return;
+    if (result == NewChatResult.alreadyNew) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.alreadyNewChat)),
+      );
+    }
     Navigator.of(context).pop();
-    await ref.read(currentChatProvider.notifier).startNewChat(l10n.newChat);
+  }
+
+  void _exitSelection() {
+    setState(() {
+      _selecting = false;
+      _selectedChats.clear();
+    });
+  }
+
+  void _toggleSelection(Chat chat) {
+    setState(() {
+      _selecting = true;
+      if (!_selectedChats.add(chat.id)) _selectedChats.remove(chat.id);
+      if (_selectedChats.isEmpty) _selecting = false;
+    });
+  }
+
+  void _selectAll(List<Chat> chats) {
+    setState(() {
+      _selecting = true;
+      _selectedChats
+        ..clear()
+        ..addAll(chats.map((chat) => chat.id));
+    });
+  }
+
+  Future<void> _deleteSelected(
+    BuildContext context,
+    AppLocalizations l10n,
+    int? currentId,
+  ) async {
+    final ids = _selectedChats.toSet();
+    if (ids.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final dialogL10n = AppLocalizations.of(dialogContext);
+        return AlertDialog(
+          scrollable: true,
+          title: Text(dialogL10n.deleteChats),
+          content: Text(dialogL10n.chatsSelected(ids.length)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(dialogL10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(dialogL10n.delete),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !context.mounted) return;
+    await ref.read(chatRepositoryProvider).deleteChats(ids);
+    if (!context.mounted) return;
+    if (currentId != null && ids.contains(currentId)) {
+      ref.read(currentChatProvider.notifier).closeChat();
+    }
+    setState(() {
+      _selectedChats.clear();
+      _selecting = false;
+    });
   }
 
   Future<void> _renameChat(

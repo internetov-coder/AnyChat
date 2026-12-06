@@ -357,7 +357,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   Future<void> _startNewChat() async {
     final l10n = AppLocalizations.of(context);
-    await ref.read(currentChatProvider.notifier).startNewChat(l10n.newChat);
+    final result = await ref.read(currentChatProvider.notifier).startNewChat();
+    if (!mounted || result != NewChatResult.alreadyNew) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(l10n.alreadyNewChat)),
+    );
   }
 
   @override

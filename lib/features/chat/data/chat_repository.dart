@@ -155,15 +155,30 @@ class ChatRepository {
     );
   }
 
-  Future<void> deleteChat(int chatId) {
-    return _db.transaction(() async {
+  Future<bool> isChatEmpty(int chatId) async {
+    final row = await _db
+        .customSelect(
+          'SELECT COUNT(*) AS total FROM messages WHERE chat_id = ?',
+          variables: [Variable<int>(chatId)],
+          readsFrom: {_db.messages},
+        )
+        .getSingle();
+    return row.read<int>('total') == 0;
+  }
+
+  Future<void> deleteChat(int chatId) => deleteChats([chatId]);
+
+  Future<void> deleteChats(Iterable<int> chatIds) async {
+    final ids = chatIds.toSet().toList();
+    if (ids.isEmpty) return;
+    await _db.transaction(() async {
       await (_db.delete(
         _db.messages,
-      )..where((t) => t.chatId.equals(chatId))).go();
+      )..where((t) => t.chatId.isIn(ids))).go();
       await (_db.delete(
         _db.branches,
-      )..where((t) => t.chatId.equals(chatId))).go();
-      await (_db.delete(_db.chats)..where((t) => t.id.equals(chatId))).go();
+      )..where((t) => t.chatId.isIn(ids))).go();
+      await (_db.delete(_db.chats)..where((t) => t.id.isIn(ids))).go();
     });
   }
 

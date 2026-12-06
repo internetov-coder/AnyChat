@@ -4,6 +4,8 @@ import '../../../app_providers.dart';
 
 part 'current_chat.g.dart';
 
+enum NewChatResult { created, alreadyNew }
+
 @Riverpod(keepAlive: true)
 class CurrentChat extends _$CurrentChat {
   @override
@@ -19,12 +21,13 @@ class CurrentChat extends _$CurrentChat {
     state = AsyncData(chatId);
   }
 
-  Future<int> startNewChat(String title) async {
-    final created = await ref
-        .read(chatRepositoryProvider)
-        .createChat(title: title);
-    state = AsyncData(created.chatId);
-    return created.chatId;
+  Future<NewChatResult> startNewChat() async {
+    final current = state.value;
+    if (current == null) return NewChatResult.alreadyNew;
+    final repo = ref.read(chatRepositoryProvider);
+    if (await repo.isChatEmpty(current)) return NewChatResult.alreadyNew;
+    state = const AsyncData(null);
+    return NewChatResult.created;
   }
 
   void closeChat() {

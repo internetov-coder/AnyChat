@@ -189,6 +189,7 @@ class ProvidersScreen extends ConsumerWidget {
     if (settings.selectedProviderId == provider.id) {
       model = settings.selectedModelId;
     }
+    Object? catalogError;
     if (model == null || model.trim().isEmpty) {
       try {
         final models =
@@ -202,13 +203,21 @@ class ProvidersScreen extends ConsumerWidget {
               userAgent: provider.userAgent,
             );
         model = models.isEmpty ? null : models.first.id;
-      } catch (_) {
+      } catch (error) {
+        catalogError = error;
         model = null;
       }
     }
     if (model == null || model.trim().isEmpty) {
       if (!context.mounted) return;
-      _snack(context, l10n.errNoModel);
+      if (catalogError is ApiError) {
+        ref.read(debugLogProvider.notifier).add(catalogError);
+        _snack(context, localizeApiError(l10n, catalogError));
+      } else if (catalogError != null) {
+        _snack(context, l10n.errUnknown('$catalogError'));
+      } else {
+        _snack(context, l10n.errNoModel);
+      }
       return;
     }
 
