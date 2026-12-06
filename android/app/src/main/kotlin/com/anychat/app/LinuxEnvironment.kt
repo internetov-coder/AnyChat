@@ -687,9 +687,10 @@ private object LinuxArchive {
                 }
             }
         }
+        val canonicalRoot = root.canonicalFile.path
         for ((file, target) in hardLinks) {
             check(target.isFile && !isSymbolicLink(target))
-            check(file.parentFile?.canonicalFile?.path?.startsWith(root.path) == true)
+            check(file.parentFile?.canonicalFile?.path?.startsWith(canonicalRoot) == true)
             Os.link(target.path, file.path)
         }
         for ((file, mode) in directoryModes.asReversed()) Os.chmod(file.path, mode)
