@@ -651,14 +651,6 @@ private fun isSymbolicLink(file: File): Boolean =
     runCatching { OsConstants.S_ISLNK(Os.lstat(file.path).st_mode) }.getOrDefault(false)
 
 private fun deleteTree(file: File) {
-    val stat = runCatching { Os.lstat(file.path) }.getOrNull() ?: return
-    if (OsConstants.S_ISDIR(stat.st_mode)) {
-        file.listFiles()?.forEach(::deleteTree)
-        runCatching { Os.rmdir(file.path) }
-    } else {
-        runCatching { Os.unlink(file.path) }
-    }
-    check(runCatching { Os.lstat(file.path) }.isFailure) {
-        "Could not remove ${file.name}"
-    }
+    if (!isSymbolicLink(file)) file.listFiles()?.forEach(::deleteTree)
+    check(file.delete() || !file.exists()) { "Could not remove ${file.name}" }
 }
