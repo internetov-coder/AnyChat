@@ -420,7 +420,7 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                           label: Text(option.label),
                         ),
                     ],
-                    selected: {if (distro != null) distro},
+                    selected: {?distro},
                     onSelectionChanged: _busy || distro == null
                         ? null
                         : (selection) => _selectDistro(selection.first),
