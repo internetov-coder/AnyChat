@@ -206,7 +206,7 @@ internal class LinuxEnvironment(private val context: Context) {
             }
             if (check.exitCode != 0) return check
             unmountRootfs(root, backup, staging)
-            deleteTree(backup)
+            discardBackup()
             if (root.isDirectory) Os.rename(root.path, backup.path)
             try {
                 Os.rename(staging.path, root.path)
@@ -216,7 +216,7 @@ internal class LinuxEnvironment(private val context: Context) {
                 restorePreviousRoot()
                 throw exception
             }
-            deleteTree(backup)
+            discardBackup()
             return CommandResult(0)
         } finally {
             archive.delete()
@@ -230,6 +230,17 @@ internal class LinuxEnvironment(private val context: Context) {
         deleteTree(backup)
         deleteTree(root)
         return CommandResult(0)
+    }
+
+    private fun discardBackup() {
+        if (!backup.exists()) return
+        try {
+            deleteTree(backup)
+        } catch (_: Exception) {
+            val trash = File(base, "alpine.trash-${System.currentTimeMillis()}")
+            Os.rename(backup.path, trash.path)
+            runCatching { deleteTree(trash) }
+        }
     }
 
     private fun download(archive: File) {
@@ -640,6 +651,14 @@ private fun isSymbolicLink(file: File): Boolean =
     runCatching { OsConstants.S_ISLNK(Os.lstat(file.path).st_mode) }.getOrDefault(false)
 
 private fun deleteTree(file: File) {
-    if (!isSymbolicLink(file)) file.listFiles()?.forEach(::deleteTree)
-    check(file.delete() || !file.exists()) { "Could not remove ${file.name}" }
+    val stat = runCatching { Os.lstat(file.path) }.getOrNull() ?: return
+    if (OsConstants.S_ISDIR(stat.st_mode)) {
+        file.listFiles()?.forEach(::deleteTree)
+        runCatching { Os.rmdir(file.path) }
+    } else {
+        runCatching { Os.unlink(file.path) }
+    }
+    check(runCatching { Os.lstat(file.path) }.isFailure) {
+        "Could not remove ${file.name}"
+    }
 }
