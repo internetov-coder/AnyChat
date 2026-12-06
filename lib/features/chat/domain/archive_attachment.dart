@@ -93,7 +93,7 @@ String? _zipTextFromBytes(String name, Uint8List bytes) {
   final buffer = StringBuffer()
     ..writeln('Archive: $name')
     ..writeln('Files: ${files.length}');
-  if (files.isEmpty) return buffer.toString();
+  if (files.isEmpty) return null;
   buffer.writeln('Entries:');
   for (final file in files.take(_maxListingEntries)) {
     buffer.writeln('- ${file.name} (${file.size} bytes)');
