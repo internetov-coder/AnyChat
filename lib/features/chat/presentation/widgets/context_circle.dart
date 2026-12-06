@@ -19,9 +19,12 @@ import '../../domain/models.dart';
 }) {
   final override = settings.contextLimit;
   final window = settings.modelContextWindow;
-  final limit = (override != null && override > 0)
-      ? override
-      : (window ?? 128000);
+  final hardLimit = override != null && override > 0 ? override : null;
+  final limit = hardLimit == null
+      ? (window ?? 128000)
+      : (window != null && window > 0 && window < hardLimit
+            ? window
+            : hardLimit);
   final approximate =
       override == null && (window == null || settings.modelContextApproximate);
   final requestInput = requestUsage?.input ?? requestInputEstimate;

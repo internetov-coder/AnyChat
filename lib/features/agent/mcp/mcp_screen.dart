@@ -38,39 +38,19 @@ class _McpScreenState extends ConsumerState<McpScreen> {
   }
 
   Future<void> _edit([McpServer? server]) async {
-    final l10n = _l10n;
     final draft = server == null
         ? McpServer.template
         : const JsonEncoder.withIndent('  ').convert(server.toJson());
-    final raw = await showTextEntryDialog(
-      context,
-      draft,
-      (dialog, controller) => AlertDialog(
-        scrollable: true,
-        title: Text(l10n.agentMcpConfig),
-        content: TextField(
-          controller: controller,
-          maxLines: 12,
-          minLines: 5,
-          autocorrect: false,
-          style: const TextStyle(fontFamily: 'monospace'),
-          decoration: const InputDecoration(labelText: 'JSON / Markdown'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, controller.text),
-            child: Text(l10n.save),
-          ),
-        ],
+    final parsed = await showDialog<McpServer>(
+      context: context,
+      builder: (dialog) => _McpEditorDialog(
+        title: _l10n.agentMcpConfig,
+        draft: draft,
       ),
     );
-    if (raw == null || !mounted) return;
+    if (parsed == null || !mounted) return;
     await _update(() async {
-      await saveMcpServer(McpServer.parse(raw), previousName: server?.name);
+      await saveMcpServer(parsed, previousName: server?.name);
       if (mounted && server != null) {
         ref.read(mcpCheckStatusProvider.notifier).clear(server.name);
       }
@@ -258,6 +238,66 @@ class _McpScreenState extends ConsumerState<McpScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _McpEditorDialog extends StatefulWidget {
+  const _McpEditorDialog({required this.title, required this.draft});
+
+  final String title;
+  final String draft;
+
+  @override
+  State<_McpEditorDialog> createState() => _McpEditorDialogState();
+}
+
+class _McpEditorDialogState extends State<_McpEditorDialog> {
+  late final _controller = TextEditingController(text: widget.draft);
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    try {
+      final parsed = McpServer.parse(_controller.text);
+      Navigator.pop(context, parsed);
+    } on FormatException {
+      setState(() {
+        _error = AppLocalizations.of(context).agentInvalidMcp;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      scrollable: true,
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        maxLines: 12,
+        minLines: 5,
+        autocorrect: false,
+        style: const TextStyle(fontFamily: 'monospace'),
+        decoration: InputDecoration(
+          labelText: 'JSON / Markdown',
+          errorText: _error,
+          errorMaxLines: 3,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(onPressed: _save, child: Text(l10n.save)),
+      ],
     );
   }
 }

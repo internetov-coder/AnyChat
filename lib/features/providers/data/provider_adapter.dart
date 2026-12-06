@@ -231,24 +231,38 @@ abstract class ProviderAdapter {
     lastUsage = null;
     final request = buildChatRequest(params);
     final client = dio ?? DioClient.instance;
-    final Response<ResponseBody> response;
-    try {
-      response = await client.post<ResponseBody>(
-        request.url,
-        options: Options(
-          headers: _requestHeaders(request, params.userAgent),
-          responseType: ResponseType.stream,
-          validateStatus: (_) => true,
-          connectTimeout: params.timeout,
-          sendTimeout: params.timeout,
-          receiveTimeout: params.timeout,
-        ),
-        data: request.body,
-        cancelToken: cancelToken,
-      );
-    } on DioException catch (e) {
-      if (e.type == DioExceptionType.cancel) rethrow;
-      throw ApiError.fromDio(e, format).withoutCredential(params.apiKey);
+    late Response<ResponseBody> response;
+    var attempts = 0;
+    while (true) {
+      try {
+        response = await client.post<ResponseBody>(
+          request.url,
+          options: Options(
+            headers: _requestHeaders(request, params.userAgent),
+            responseType: ResponseType.stream,
+            validateStatus: (_) => true,
+            connectTimeout: params.timeout,
+            sendTimeout: params.timeout,
+            receiveTimeout: params.timeout,
+          ),
+          data: request.body,
+          cancelToken: cancelToken,
+        );
+        break;
+      } on DioException catch (e) {
+        if (e.type == DioExceptionType.cancel) rethrow;
+        final retryable =
+            e.type == DioExceptionType.connectionError ||
+            e.type == DioExceptionType.connectionTimeout ||
+            e.type == DioExceptionType.unknown;
+        if (!retryable ||
+            attempts >= 1 ||
+            (cancelToken?.isCancelled ?? false)) {
+          throw ApiError.fromDio(e, format).withoutCredential(params.apiKey);
+        }
+        attempts++;
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
     }
 
     final status = response.statusCode ?? 0;

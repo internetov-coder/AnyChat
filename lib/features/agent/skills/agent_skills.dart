@@ -17,6 +17,7 @@ class AgentSkill {
     required this.triggers,
     required this.markdown,
     this.enabled = true,
+    this.sourcePath,
   });
 
   static const template = '''
@@ -34,6 +35,7 @@ Write the Markdown instructions here.
   final List<String> triggers;
   final String markdown;
   final bool enabled;
+  final String? sourcePath;
 
   factory AgentSkill.parse(String markdown, {bool enabled = true}) {
     final source = markdown.replaceAll('\r\n', '\n').trim();
@@ -116,15 +118,28 @@ class AgentSkillStore {
         (await SharedPreferences.getInstance()).getStringList(_disabledKey) ??
         const [];
     final skills = <AgentSkill>[];
-    await for (final file in directory.list(followLinks: false)) {
-      if (file is! File ||
-          !file.path.endsWith('.md') ||
-          await file.length() > _maxBytes) {
+    final seen = <String>{};
+    var scanned = 0;
+    final files = <File>[];
+    await for (final entity in directory.list(
+      recursive: true,
+      followLinks: false,
+    )) {
+      if (scanned++ >= 1000) break;
+      if (entity is! File || !entity.path.toLowerCase().endsWith('.md')) {
         continue;
       }
+      final relative = entity.path.substring(directory.path.length + 1);
+      if (relative.split('/').any((part) => part.startsWith('.draft-'))) {
+        continue;
+      }
+      files.add(entity);
+    }
+    for (final file in files) {
+      if (await file.length() > _maxBytes) continue;
       try {
         final parsed = AgentSkill.parse(await file.readAsString());
-        if (file.uri.pathSegments.last != '${parsed.name}.md') continue;
+        if (!seen.add(parsed.name)) continue;
         skills.add(
           AgentSkill(
             name: parsed.name,
@@ -132,6 +147,7 @@ class AgentSkillStore {
             triggers: parsed.triggers,
             markdown: parsed.markdown,
             enabled: !disabled.contains(parsed.name),
+            sourcePath: file.path,
           ),
         );
       } on FormatException {
@@ -142,9 +158,15 @@ class AgentSkillStore {
     return skills;
   }
 
-  Future<void> save(AgentSkill skill, {String? previousName}) async {
+  Future<void> save(
+    AgentSkill skill, {
+    String? previousName,
+    String? sourcePath,
+  }) async {
     final directory = await _directory();
-    final target = File('${directory.path}/${skill.name}.md');
+    final target = sourcePath != null && previousName == skill.name
+        ? File(sourcePath)
+        : File('${directory.path}/${skill.name}.md');
     if (previousName != skill.name && await target.exists()) {
       throw const FormatException('A skill with this name already exists.');
     }
@@ -154,7 +176,10 @@ class AgentSkillStore {
       await draft.writeAsString('${skill.markdown}\n', flush: true);
       await draft.rename(target.path);
       if (previousName != null && previousName != skill.name) {
-        await File('${directory.path}/$previousName.md').delete();
+        final old = sourcePath != null
+            ? File(sourcePath)
+            : File('${directory.path}/$previousName.md');
+        if (await old.exists()) await old.delete();
         await enable(previousName, true);
         await enable(skill.name, skill.enabled);
       }

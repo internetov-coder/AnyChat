@@ -175,7 +175,11 @@ class _SkillEditorState extends ConsumerState<_SkillEditor> {
       );
       await ref
           .read(agentSkillStoreProvider)
-          .save(skill, previousName: widget.existing?.name);
+          .save(
+            skill,
+            previousName: widget.existing?.name,
+            sourcePath: widget.existing?.sourcePath,
+          );
       if (!mounted) return;
       ref.invalidate(agentSkillsProvider);
       Navigator.pop(context);

@@ -307,6 +307,7 @@
   "agentMcpConnected": "Connected",
   "agentMcpNoTools": "This server returned no tools.",
   "agentMcpEmpty": "Add an HTTPS MCP server to list its tools.",
+  "agentInvalidMcp": "Use a valid HTTPS MCP configuration.",
   "agentMcpApproval": "Send MCP tool request",
   "@agentExitCode": {
     "placeholders": {

@@ -39,39 +39,64 @@ class McpServer {
       raw = raw.substring(8, raw.length - 3).trim();
     }
     final decoded = jsonDecode(raw);
-    if (decoded case {'name': final String name, 'url': final String address}
-        when RegExp(r'^[a-zA-Z0-9_-]{1,40}$').hasMatch(name)) {
-      final uri = Uri.tryParse(address);
-      if (uri != null &&
-          uri.scheme == 'https' &&
-          uri.host.isNotEmpty &&
-          uri.userInfo.isEmpty &&
-          !uri.hasFragment &&
-          !uri.hasQuery) {
-        final data = decoded as Map<String, dynamic>;
-        final transport = switch (data['transport']) {
-          null || 'http' => McpTransport.http,
-          'sse' => McpTransport.sse,
-          _ => throw const FormatException('Unknown MCP transport'),
-        };
-        final description = switch (data['description']) {
-          final String value => value,
-          null => '',
-          _ => throw const FormatException('Invalid MCP description'),
-        };
-        if (description.length > 256) {
-          throw const FormatException('MCP description too long');
-        }
-        return McpServer(
-          name: name,
-          description: description,
-          url: uri,
-          transport: transport,
-          enabled: data['enabled'] == true,
-        );
+    if (decoded is! Map) throw const FormatException('Invalid MCP server');
+    var data = <String, dynamic>{...decoded.cast<String, dynamic>()};
+    String? wrapperName;
+    if (data['mcpServers'] case final Map<String, dynamic> servers) {
+      if (servers.length != 1) {
+        throw const FormatException('Add MCP servers one at a time');
       }
+      final entry = servers.entries.first;
+      wrapperName = entry.key;
+      if (entry.value is! Map) {
+        throw const FormatException('Invalid MCP server');
+      }
+      data = {
+        ...data,
+        ...(entry.value as Map).cast<String, dynamic>(),
+      };
     }
-    throw const FormatException('Invalid MCP server');
+    final name = data['name'] is String
+        ? data['name'] as String
+        : wrapperName;
+    final address = switch (data['url'] ?? data['endpoint']) {
+      final String value => value,
+      _ => null,
+    };
+    if (name == null ||
+        address == null ||
+        !RegExp(r'^[a-zA-Z0-9_.-]{1,40}$').hasMatch(name)) {
+      throw const FormatException('Invalid MCP server');
+    }
+    final uri = Uri.tryParse(address);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasFragment) {
+      throw const FormatException('Invalid MCP server URL');
+    }
+    final transport = switch (data['transport'] ?? data['type']) {
+      null || 'http' || 'streamable-http' || 'streamable_http' =>
+        McpTransport.http,
+      'sse' => McpTransport.sse,
+      _ => throw const FormatException('Unknown MCP transport'),
+    };
+    final description = switch (data['description']) {
+      final String value => value,
+      null => '',
+      _ => throw const FormatException('Invalid MCP description'),
+    };
+    if (description.length > 256) {
+      throw const FormatException('MCP description too long');
+    }
+    return McpServer(
+      name: name,
+      description: description,
+      url: uri,
+      transport: transport,
+      enabled: data['enabled'] == true,
+    );
   }
 
   Map<String, Object?> toJson() => {

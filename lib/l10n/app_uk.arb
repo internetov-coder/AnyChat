@@ -302,6 +302,7 @@
   "agentMcpConnected": "Підключено",
   "agentMcpNoTools": "Сервер не повернув інструменти.",
   "agentMcpEmpty": "Додайте MCP-сервер через HTTPS, щоб побачити його інструменти.",
+  "agentInvalidMcp": "Вкажіть коректну HTTPS-конфігурацію MCP.",
   "agentMcpApproval": "Надіслати запит інструменту MCP",
   "@agentExitCode": {
     "placeholders": {
