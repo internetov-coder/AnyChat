@@ -471,7 +471,8 @@ void main() {
     expect(find.byType(ExpansionTile), findsOneWidget);
     expect(find.text('first delta'), findsNothing);
     await tester.tap(status);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('first delta'), findsOneWidget);
     reasoning.value = 'more reasoning from the provider';
     await tester.pump();
