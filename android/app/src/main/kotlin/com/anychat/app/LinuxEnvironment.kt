@@ -206,7 +206,7 @@ internal class LinuxEnvironment(private val context: Context) {
         while (pending.isNotEmpty()) {
             val file = pending.removeLast()
             if (file.parentFile == root && file.name in guestMountDirs) continue
-            val stat = Os.lstat(file.path)
+            val stat = runCatching { Os.lstat(file.path) }.getOrNull() ?: continue
             when {
                 OsConstants.S_ISDIR(stat.st_mode) -> file.listFiles()?.forEach { pending.add(it) }
                 OsConstants.S_ISREG(stat.st_mode) -> size += stat.st_size
