@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:dio/dio.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -145,6 +147,7 @@ class _Session {
 @Riverpod(keepAlive: true)
 class ChatSession extends _$ChatSession {
   CancelToken? _token;
+  final ValueNotifier<String> liveReasoning = ValueNotifier<String>('');
 
   bool _operationActive = false;
 
@@ -164,7 +167,10 @@ class ChatSession extends _$ChatSession {
   }
 
   @override
-  ChatSessionState build() => const ChatSessionState();
+  ChatSessionState build() {
+    ref.onDispose(liveReasoning.dispose);
+    return const ChatSessionState();
+  }
 
   Future<bool> send(
     int chatId,
@@ -693,6 +699,7 @@ class ChatSession extends _$ChatSession {
         );
     _token = token;
     var reasoning = StringBuffer();
+    liveReasoning.value = '';
     var visibleAnswer = '';
     UsageSnapshot? requestUsage;
     int? requestInputEstimate;
@@ -815,6 +822,7 @@ class ChatSession extends _$ChatSession {
               },
               onReasoning: (delta) {
                 reasoning.write(delta);
+                liveReasoning.value = reasoning.toString();
                 publish();
               },
             )) {
@@ -1043,6 +1051,7 @@ class ChatSession extends _$ChatSession {
     _token = token;
     final buffer = StringBuffer();
     final reasoning = StringBuffer();
+    liveReasoning.value = '';
     void publishDelta() {
       state = ChatSessionState(
         isStreaming: true,
@@ -1063,6 +1072,7 @@ class ChatSession extends _$ChatSession {
         cancelToken: token,
         onReasoning: (delta) {
           reasoning.write(delta);
+          liveReasoning.value = reasoning.toString();
           publishDelta();
         },
       )) {

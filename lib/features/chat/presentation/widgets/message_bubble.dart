@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
@@ -33,6 +34,7 @@ class MessageBubble extends StatelessWidget {
     this.requestError,
     required this.streamingText,
     this.streamingReasoning,
+    this.liveReasoning,
     this.reasoningTokens,
     required this.isStreaming,
     required this.isLast,
@@ -50,6 +52,7 @@ class MessageBubble extends StatelessWidget {
   final ApiError? requestError;
   final String streamingText;
   final String? streamingReasoning;
+  final ValueListenable<String>? liveReasoning;
   final int? reasoningTokens;
   final bool isStreaming;
   final bool isLast;
@@ -122,22 +125,15 @@ class MessageBubble extends StatelessWidget {
           ),
         ),
       for (final step in agentSteps) ..._buildAgentStep(context, step),
-      if (showReasoning)
-        MessageReasoning(
-          key: PageStorageKey(('reasoning', message.id)),
-          isThinking:
-              generating && text.trim().isEmpty && pendingAgentCalls.isEmpty,
-          tokens: tokens,
-          text: reasoning,
-        )
-      else if (pendingAgentCalls.isNotEmpty)
-        MessageReasoning(
-          key: PageStorageKey(('reasoning', message.id)),
-          tokens: tokens,
-          text: '',
-        )
-      else if (agentThinking)
-        AgentThinkingStatus(tokens: tokens),
+      if (_reasoningSection(
+        text: reasoning,
+        isThinking:
+            generating && text.trim().isEmpty && pendingAgentCalls.isEmpty,
+        agentThinking: agentThinking,
+        tokens: tokens,
+      )
+          case final section?)
+        section,
       if (pendingAgentCalls.isNotEmpty) ...[
         if (text.isNotEmpty)
           Padding(
@@ -265,6 +261,43 @@ class MessageBubble extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  Widget? _reasoningSection({
+    required String text,
+    required bool isThinking,
+    required bool agentThinking,
+    required int? tokens,
+  }) {
+    Widget? build(String current) {
+      if (current.isNotEmpty || (tokens ?? 0) > 0) {
+        return MessageReasoning(
+          key: PageStorageKey(('reasoning', message.id)),
+          isThinking: isThinking,
+          tokens: tokens,
+          text: current,
+        );
+      }
+      if (pendingAgentCalls.isNotEmpty) {
+        return MessageReasoning(
+          key: PageStorageKey(('reasoning', message.id)),
+          tokens: tokens,
+          text: '',
+        );
+      }
+      if (agentThinking) return AgentThinkingStatus(tokens: tokens);
+      return null;
+    }
+
+    final live = liveReasoning;
+    if (live == null) return build(text);
+    return ValueListenableBuilder<String>(
+      valueListenable: live,
+      builder: (context, value, _) {
+        final current = value.trim().isNotEmpty ? value.trim() : text;
+        return build(current) ?? const SizedBox.shrink();
+      },
     );
   }
 

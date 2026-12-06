@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app_providers.dart';
 import '../../../core/widgets/text_entry_dialog.dart';
+import '../../../core/errors/api_error.dart';
 import '../../../core/errors/error_localizer.dart';
 import '../../../core/widgets/screen_notice.dart';
 import '../../../core/storage/token_estimator.dart';
@@ -18,6 +19,7 @@ import '../../agent/skills/agent_skills.dart';
 import '../../agent/mcp/mcp_client.dart';
 import '../../agent/mcp/mcp_state.dart';
 import '../../home/chat_drawer.dart';
+import '../../providers/data/provider_adapter.dart';
 import '../../settings/app_settings.dart';
 import '../../settings/state/settings_controller.dart';
 import '../domain/answer_variants.dart';
@@ -32,6 +34,24 @@ import 'widgets/chat_timeline.dart';
 import 'widgets/context_circle.dart';
 import 'widgets/chat_header.dart';
 import 'widgets/message_bubble.dart';
+
+typedef _SessionView = ({
+  bool isStreaming,
+  int? streamingChatId,
+  int? streamingMessageId,
+  String streamText,
+  bool hasReasoning,
+  int? reasoningTokens,
+  UsageSnapshot? requestUsage,
+  int? requestInputEstimate,
+  bool busy,
+  bool cancellable,
+  ApiError? lastError,
+  int? failedMessageId,
+  ChatIssue? lastIssue,
+  List<AgentCall> pendingAgentCalls,
+  bool agentReply,
+});
 
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key, required this.chatId});
@@ -368,7 +388,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final chatId = widget.chatId;
-    final session = ref.watch(chatSessionProvider);
+    final session = ref.watch(
+      chatSessionProvider.select(
+        (s) => (
+          isStreaming: s.isStreaming,
+          streamingChatId: s.streamingChatId,
+          streamingMessageId: s.streamingMessageId,
+          streamText: s.streamText,
+          hasReasoning: s.streamReasoning.isNotEmpty,
+          reasoningTokens: s.reasoningTokens,
+          requestUsage: s.requestUsage,
+          requestInputEstimate: s.requestInputEstimate,
+          busy: s.busy,
+          cancellable: s.cancellable,
+          lastError: s.lastError,
+          failedMessageId: s.failedMessageId,
+          lastIssue: s.lastIssue,
+          pendingAgentCalls: s.pendingAgentCalls,
+          agentReply: s.agentReply,
+        ),
+      ),
+    );
     ref.listen(chatSessionProvider, (previous, next) {
       if (!next.hasFailure || next.failedMessageId != null) return;
       if (identical(previous?.lastError, next.lastError) &&
@@ -574,7 +614,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     List<Message> messages,
     List<Message> allMessages,
     List<Branch> branches,
-    ChatSessionState session,
+    _SessionView session,
   ) {
     final branchId = chat.activeBranchId;
     final agentSteps = agentStepsByReply(messages);
@@ -690,7 +730,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               ? session.lastError
               : null,
           streamingText: session.streamText,
-          streamingReasoning: hasLiveReasoning ? session.streamReasoning : null,
+          streamingReasoning: hasLiveReasoning
+              ? ref.read(chatSessionProvider).streamReasoning
+              : null,
+          liveReasoning: hasLiveReasoning
+              ? ref.read(chatSessionProvider.notifier).liveReasoning
+              : null,
           reasoningTokens: hasLiveReasoning ? session.reasoningTokens : null,
           isStreaming: isStreaming,
           isLast: isLast,
