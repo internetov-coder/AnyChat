@@ -14,6 +14,7 @@ ImageProvider? _imageFor(ChatAttachment attachment) {
 }
 
 IconData iconForAttachment(ChatAttachment attachment) {
+  if (attachment.name.toLowerCase().endsWith('.zip')) return Icons.folder_zip;
   if (attachment.isVideo) return Icons.videocam;
   if (attachment.isAudio) return Icons.music_note;
   if (attachment.isImage) return Icons.image;

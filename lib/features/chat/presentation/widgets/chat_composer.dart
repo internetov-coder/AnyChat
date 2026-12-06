@@ -9,6 +9,7 @@ import '../../../providers/domain/model_info.dart';
 import '../../../providers/state/providers_state.dart';
 import '../../../settings/app_settings.dart';
 import '../../../settings/state/settings_controller.dart';
+import '../../domain/archive_attachment.dart';
 import '../../domain/models.dart';
 import 'chat_error.dart';
 import 'input_bar.dart';
@@ -152,10 +153,21 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
         bytes.add(chunk);
       }
       if (!mounted) return;
+      final payload = bytes.takeBytes();
+      if (extension == 'zip') {
+        final attachment = await zipAttachmentFromBytesAsync(file.name, payload);
+        if (!mounted) return;
+        if (attachment == null) {
+          _snack(l10n.unsupportedArchive);
+          return;
+        }
+        setState(() => _pending.add(attachment));
+        return;
+      }
       final attachment = ChatAttachment.fromBytes(
         mimeType: mime,
         name: file.name,
-        bytes: bytes.takeBytes(),
+        bytes: payload,
       );
       if (!attachment.isText &&
           !_supportedNow().any(

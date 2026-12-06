@@ -179,6 +179,7 @@
   "removeAttachment": "Remove attachment",
   "unsupportedFileType": "Choose a UTF-8 text file or a supported media file.",
   "attachmentTooBig": "File is too large (max 20 MB).",
+  "unsupportedArchive": "Could not read this ZIP archive.",
   "unsupportedForModel": "The selected model doesn't support attachments.",
   "copy": "Copy",
   "copied": "Copied",

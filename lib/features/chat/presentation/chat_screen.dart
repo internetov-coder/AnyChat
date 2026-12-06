@@ -47,8 +47,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _focus = FocusNode();
   Key _composerKey = UniqueKey();
   int? _firstSendChatId;
-  bool _agentEnabled = false;
   bool _menuOperation = false;
+
+  bool get _agentEnabled =>
+      ref.read(settingsControllerProvider).value?.agentModeEnabled ?? false;
 
   @override
   void didUpdateWidget(covariant ChatScreen oldWidget) {
@@ -56,7 +58,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (oldWidget.chatId == widget.chatId) return;
     if (widget.chatId != null && widget.chatId == _firstSendChatId) return;
     _firstSendChatId = null;
-    _agentEnabled = false;
     _composerKey = UniqueKey();
     _draft.clear();
     _focus.unfocus();
@@ -243,7 +244,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (!mounted || choice == null) return;
     switch (choice) {
       case 'toggle':
-        setState(() => _agentEnabled = !_agentEnabled);
+        await ref
+            .read(settingsControllerProvider.notifier)
+            .setAgentModeEnabled(!_agentEnabled);
       case 'settings':
         await Navigator.push<void>(
           context,

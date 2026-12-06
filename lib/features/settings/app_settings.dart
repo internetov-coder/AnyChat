@@ -19,6 +19,7 @@ class AppSettings {
     this.allowShellCommands = false,
     this.confirmShellCommands = true,
     this.runRootShell = false,
+    this.agentModeEnabled = false,
     this.selectedProviderId = '',
     this.selectedModelId,
     this.modelContextWindow,
@@ -48,6 +49,7 @@ class AppSettings {
   final bool allowShellCommands;
   final bool confirmShellCommands;
   final bool runRootShell;
+  final bool agentModeEnabled;
   final String selectedProviderId;
   final String? selectedModelId;
   final int? modelContextWindow;
@@ -92,6 +94,7 @@ class AppSettings {
       allowShellCommands: read<bool>('allow_shell_commands') ?? false,
       confirmShellCommands: read<bool>('confirm_shell_commands') ?? true,
       runRootShell: read<bool>('run_root_shell') ?? false,
+      agentModeEnabled: read<bool>('agent_mode_enabled') ?? false,
       selectedProviderId: read<String>('selected_provider') ?? '',
       selectedModelId: read<String>('selected_model'),
       modelContextWindow: read<int>('model_context_window'),
@@ -135,6 +138,7 @@ class AppSettings {
     bool? allowShellCommands,
     bool? confirmShellCommands,
     bool? runRootShell,
+    bool? agentModeEnabled,
     String? selectedProviderId,
     Object? selectedModelId = _unspecified,
     Object? modelContextWindow = _unspecified,
@@ -166,6 +170,7 @@ class AppSettings {
       allowShellCommands: allowShellCommands ?? this.allowShellCommands,
       confirmShellCommands: confirmShellCommands ?? this.confirmShellCommands,
       runRootShell: runRootShell ?? this.runRootShell,
+      agentModeEnabled: agentModeEnabled ?? this.agentModeEnabled,
       selectedProviderId: selectedProviderId ?? this.selectedProviderId,
       selectedModelId: identical(selectedModelId, _unspecified)
           ? this.selectedModelId
@@ -217,6 +222,7 @@ class AppSettings {
         'allow_shell_commands': allowShellCommands,
         'confirm_shell_commands': confirmShellCommands,
         'run_root_shell': runRootShell,
+        'agent_mode_enabled': agentModeEnabled,
         'selected_provider': selectedProviderId,
         'selected_model': selectedModelId,
         'model_context_window': modelContextWindow,
