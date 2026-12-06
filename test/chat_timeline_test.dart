@@ -42,19 +42,15 @@ void main() {
     final position = tester
         .state<ScrollableState>(find.byType(Scrollable))
         .position;
-    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    await tester.drag(find.byType(ListView), const Offset(0, 500));
     await tester.pumpAndSettle();
-    if (position.pixels == 0) {
-      await tester.drag(find.byType(ListView), const Offset(0, 500));
-      await tester.pumpAndSettle();
-    }
-    expect(position.pixels, greaterThan(32));
+    expect(position.pixels, lessThan(position.maxScrollExtent - 32));
     final before = position.pixels;
 
     height.value = 300;
     await tester.pump();
     await tester.pump();
 
-    expect(position.pixels, closeTo(before + 200, 2));
+    expect(position.pixels, closeTo(before, 1));
   });
 }
