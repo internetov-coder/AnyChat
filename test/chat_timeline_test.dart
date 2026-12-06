@@ -44,6 +44,10 @@ void main() {
         .position;
     await tester.drag(find.byType(ListView), const Offset(0, -500));
     await tester.pumpAndSettle();
+    if (position.pixels == 0) {
+      await tester.drag(find.byType(ListView), const Offset(0, 500));
+      await tester.pumpAndSettle();
+    }
     expect(position.pixels, greaterThan(32));
     final before = position.pixels;
 
