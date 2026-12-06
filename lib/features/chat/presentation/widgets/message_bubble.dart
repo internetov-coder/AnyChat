@@ -125,15 +125,13 @@ class MessageBubble extends StatelessWidget {
           ),
         ),
       for (final step in agentSteps) ..._buildAgentStep(context, step),
-      if (_reasoningSection(
+      ?_reasoningSection(
         text: reasoning,
         isThinking:
             generating && text.trim().isEmpty && pendingAgentCalls.isEmpty,
         agentThinking: agentThinking,
         tokens: tokens,
-      )
-          case final section?)
-        section,
+      ),
       if (pendingAgentCalls.isNotEmpty) ...[
         if (text.isNotEmpty)
           Padding(
