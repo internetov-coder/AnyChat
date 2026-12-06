@@ -113,7 +113,7 @@ internal class LinuxEnvironment(private val context: Context) {
                                 CommandResult(2, stderr = "Command is empty")
                             } else {
                                 runHost(
-                                    listOf("su", "-c", argument),
+                                    listOf(suExecutable(), "-c", argument),
                                     timeout = rootShellTimeoutSeconds,
                                     outputLimit = rootShellOutputLimit,
                                 )
@@ -140,10 +140,9 @@ internal class LinuxEnvironment(private val context: Context) {
     }
 
     private fun checkRoot(): CommandResult {
-        if (findSu() == null) {
-            return CommandResult(1, stderr = "su is not available on this device")
-        }
-        val result = runHost(listOf("su", "-c", "id"), 12, 4096)
+        val su = findSu()
+            ?: return CommandResult(1, stderr = "su is not available on this device")
+        val result = runHost(listOf(su.path, "-c", "id"), 12, 4096)
         return if (result.exitCode == 0 && result.stdout.contains("uid=0")) {
             CommandResult(0, stdout = result.stdout)
         } else {
@@ -158,6 +157,8 @@ internal class LinuxEnvironment(private val context: Context) {
 
     private fun findSu(): File? =
         suPaths.firstOrNull { path -> File(path).let { it.isFile && it.canExecute() } }?.let(::File)
+
+    private fun suExecutable(): String = findSu()?.path ?: "su"
 
     private fun probe(): CommandResult =
         run(listOf("-r", "/", "/system/bin/true"), 12)
@@ -223,8 +224,8 @@ internal class LinuxEnvironment(private val context: Context) {
     }
 
     private fun remove(): CommandResult {
-        File(base, "alpine.ready").delete()
         unmountRootfs(root, backup, File(base, "alpine.staging"))
+        File(base, "alpine.ready").delete()
         deleteTree(backup)
         deleteTree(root)
         return CommandResult(0)
@@ -358,9 +359,10 @@ internal class LinuxEnvironment(private val context: Context) {
         timeout: Long,
         outputLimit: Int,
     ): CommandResult {
-        val master = runHost(listOf("su", "-M", "-c", command), timeout, outputLimit)
+        val su = suExecutable()
+        val master = runHost(listOf(su, "-M", "-c", command), timeout, outputLimit)
         if (master.exitCode == 0) return master
-        return runHost(listOf("su", "-c", command), timeout, outputLimit)
+        return runHost(listOf(su, "-c", command), timeout, outputLimit)
     }
 
     private fun runHost(
@@ -372,7 +374,11 @@ internal class LinuxEnvironment(private val context: Context) {
             directory(context.cacheDir)
             environment().apply {
                 val inherited = get("PATH").orEmpty()
-                put("PATH", suPaths.joinToString(":") + if (inherited.isEmpty()) "" else ":$inherited")
+                val dirs = suPaths.mapNotNull { File(it).parent }.distinct()
+                put(
+                    "PATH",
+                    dirs.joinToString(":") + if (inherited.isEmpty()) "" else ":$inherited",
+                )
             }
         }.start()
         val capture = OutputCapture(outputLimit)
@@ -499,7 +505,7 @@ internal class LinuxEnvironment(private val context: Context) {
         }
 
         fun read(input: InputStream, target: ByteArrayOutputStream) {
-            runCatching {
+            try {
                 input.use {
                     val buffer = ByteArray(4096)
                     while (true) {
@@ -513,6 +519,8 @@ internal class LinuxEnvironment(private val context: Context) {
                         }
                     }
                 }
+            } catch (_: Exception) {
+                synchronized(lock) { truncated = true }
             }
         }
     }

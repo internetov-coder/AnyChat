@@ -266,16 +266,19 @@ class ProvidersScreen extends ConsumerWidget {
       ),
     );
     if (confirmed != true || !context.mounted) return;
-    await ref.read(keyStoreProvider).deleteKey(provider.id);
-    await ref
-        .read(providerConfigRepositoryProvider)
-        .deleteProvider(provider.id);
-    ref.invalidate(hasApiKeyProvider(provider.id));
-    ref.invalidate(providerModelsProvider(provider.id));
-    if (!context.mounted) return;
-    final settings = await ref.read(settingsControllerProvider.future);
+    final keys = ref.read(keyStoreProvider);
+    final repo = ref.read(providerConfigRepositoryProvider);
+    final settingsFuture = ref.read(settingsControllerProvider.future);
+    final settingsController = ref.read(settingsControllerProvider.notifier);
+    await keys.deleteKey(provider.id);
+    await repo.deleteProvider(provider.id);
+    if (context.mounted) {
+      ref.invalidate(hasApiKeyProvider(provider.id));
+      ref.invalidate(providerModelsProvider(provider.id));
+    }
+    final settings = await settingsFuture;
     if (settings.selectedProviderId == provider.id) {
-      await ref.read(settingsControllerProvider.notifier).selectProvider('');
+      await settingsController.selectProvider('');
     }
   }
 }
@@ -297,6 +300,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
   final TextEditingController _keyController = TextEditingController();
   ApiFormat _format = ApiFormat.openai;
   bool _hasKey = false;
+  bool _saving = false;
   String? _keyMask;
   bool _usesApiKeyHeader = false;
   bool _usesResponsesApi = false;
@@ -350,51 +354,66 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     final formState = _formKey.currentState;
     if (formState == null || !formState.validate()) return;
+    final l10n = AppLocalizations.of(context);
     final existing = widget.existing;
     final name = _nameController.text.trim();
     final url = _urlController.text.trim();
     final key = _keyController.text.trim();
     final userAgent = _userAgentController.text.trim();
     final repo = ref.read(providerConfigRepositoryProvider);
-
-    if (existing == null) {
-      final created = await repo.create(
-        name: name,
-        baseUrl: url,
-        format: _format,
-        usesApiKeyHeader: _format == ApiFormat.openai && _usesApiKeyHeader,
-        usesResponsesApi: _format == ApiFormat.openai && _usesResponsesApi,
-        userAgent: userAgent,
-      );
-      if (key.isNotEmpty) {
-        await ref.read(keyStoreProvider).writeKey(created.id, key);
+    final keys = ref.read(keyStoreProvider);
+    final settingsController = ref.read(settingsControllerProvider.notifier);
+    setState(() => _saving = true);
+    var closed = false;
+    try {
+      if (existing == null) {
+        final created = await repo.create(
+          name: name,
+          baseUrl: url,
+          format: _format,
+          usesApiKeyHeader: _format == ApiFormat.openai && _usesApiKeyHeader,
+          usesResponsesApi: _format == ApiFormat.openai && _usesResponsesApi,
+          userAgent: userAgent,
+        );
+        if (key.isNotEmpty) {
+          await keys.writeKey(created.id, key);
+        }
+        if (mounted) {
+          ref.invalidate(hasApiKeyProvider(created.id));
+          ref.invalidate(providerModelsProvider(created.id));
+        }
+        await settingsController.selectProvider(created.id);
+      } else {
+        await repo.updateProvider(
+          existing.id,
+          name: name,
+          baseUrl: url,
+          format: _format,
+          usesApiKeyHeader: _format == ApiFormat.openai && _usesApiKeyHeader,
+          usesResponsesApi: _format == ApiFormat.openai && _usesResponsesApi,
+          userAgent: userAgent,
+        );
+        if (key.isNotEmpty) {
+          await keys.writeKey(existing.id, key);
+          if (mounted) ref.invalidate(hasApiKeyProvider(existing.id));
+        }
+        if (mounted) ref.invalidate(providerModelsProvider(existing.id));
       }
-      ref.invalidate(hasApiKeyProvider(created.id));
-      ref.invalidate(providerModelsProvider(created.id));
       if (!mounted) return;
-      await ref
-          .read(settingsControllerProvider.notifier)
-          .selectProvider(created.id);
-    } else {
-      await repo.updateProvider(
-        existing.id,
-        name: name,
-        baseUrl: url,
-        format: _format,
-        usesApiKeyHeader: _format == ApiFormat.openai && _usesApiKeyHeader,
-        usesResponsesApi: _format == ApiFormat.openai && _usesResponsesApi,
-        userAgent: userAgent,
-      );
-      if (key.isNotEmpty) {
-        await ref.read(keyStoreProvider).writeKey(existing.id, key);
-        ref.invalidate(hasApiKeyProvider(existing.id));
+      closed = true;
+      Navigator.of(context).pop();
+    } on Exception {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.agentOperationFailed)),
+        );
       }
-      ref.invalidate(providerModelsProvider(existing.id));
+    } finally {
+      if (mounted && !closed) setState(() => _saving = false);
     }
-    if (!mounted) return;
-    Navigator.of(context).pop();
   }
 
   @override
@@ -516,7 +535,10 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
           onPressed: () => Navigator.of(context).pop(),
           child: Text(l10n.cancel),
         ),
-        FilledButton(onPressed: _save, child: Text(l10n.save)),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: Text(l10n.save),
+        ),
       ],
     );
   }

@@ -86,25 +86,33 @@ class _McpScreenState extends ConsumerState<McpScreen> {
       tools = await ref.read(mcpClientProvider).list(server);
     } on Exception {
       status.set(server.name, McpCheckStatus.failed);
-      return;
+      rethrow;
     }
     status.set(server.name, McpCheckStatus.reachable);
     if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
+      isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text(
-            l10n.agentMcpTools,
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          if (tools.isEmpty) ListTile(title: Text(l10n.agentMcpNoTools)),
-          for (final tool in tools)
-            ListTile(title: Text(tool.name), subtitle: Text(tool.description)),
-        ],
+      builder: (context) => SafeArea(
+        top: false,
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          children: [
+            Text(
+              l10n.agentMcpTools,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            if (tools.isEmpty) ListTile(title: Text(l10n.agentMcpNoTools)),
+            for (final tool in tools)
+              ListTile(
+                title: Text(tool.name),
+                subtitle: Text(tool.description),
+              ),
+          ],
+        ),
       ),
     );
   });
@@ -165,6 +173,7 @@ class _McpScreenState extends ConsumerState<McpScreen> {
                 ScreenNotice(
                   icon: Icons.error_outline_rounded,
                   message: l10n.agentOperationFailed,
+                  isError: true,
                 ),
               ],
               data: (entries) => [
@@ -195,6 +204,11 @@ class _McpScreenState extends ConsumerState<McpScreen> {
                                     updated,
                                     previousName: server.name,
                                   );
+                                  if (mounted) {
+                                    ref
+                                        .read(mcpCheckStatusProvider.notifier)
+                                        .clear(server.name);
+                                  }
                                 }),
                           title: Text(server.name),
                           subtitle: Text(

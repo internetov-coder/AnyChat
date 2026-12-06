@@ -233,7 +233,10 @@ class AgentTools {
     }
     try {
       final probe = await platform.environment('probe', backend: backend);
-      if (!probe.ok || token.isCancelled) {
+      if (token.isCancelled) {
+        return AgentResult(call, AgentOutcome.declined);
+      }
+      if (!probe.ok) {
         return AgentResult(call, AgentOutcome.needsEnvironment);
       }
       final status = await platform.environment(
@@ -241,7 +244,10 @@ class AgentTools {
         distro: distro,
         backend: backend,
       );
-      if (!status.ok || token.isCancelled) {
+      if (token.isCancelled) {
+        return AgentResult(call, AgentOutcome.declined);
+      }
+      if (!status.ok) {
         return AgentResult(call, AgentOutcome.needsEnvironment);
       }
       final result = await platform.environment(
@@ -332,8 +338,8 @@ class AgentTools {
       distro: distro,
       backend: backend,
     );
-    if (!status.ok) return AgentResult(call, AgentOutcome.needsEnvironment);
     if (token.isCancelled) return AgentResult(call, AgentOutcome.declined);
+    if (!status.ok) return AgentResult(call, AgentOutcome.needsEnvironment);
 
     final result = await platform.runShell(distro, command, backend);
     return _shellResult(call, result, backend: backend);

@@ -66,22 +66,27 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
   }
 
   Future<void> _check(AgentDistro distro, LinuxBackend backend) =>
-      _working(_l10n.agentChecking, () async {
-        final tested = backend == LinuxBackend.chroot
-            ? await _platform.environment('checkRoot')
-            : await _platform.environment('probe');
-        if (!mounted) return;
-        _verified = tested.ok;
-        if (!tested.ok) {
-          _failed = true;
-          _status = backend == LinuxBackend.chroot
-              ? _l10n.agentRootUnavailable
-              : _l10n.agentProbeRequired;
-          _diagnostic = tested.output;
-          return;
-        }
-        await _refresh(distro, backend);
-      });
+      _working(
+        backend == LinuxBackend.chroot
+            ? _l10n.agentCheckingRoot
+            : _l10n.agentChecking,
+        () async {
+          final tested = backend == LinuxBackend.chroot
+              ? await _platform.environment('checkRoot')
+              : await _platform.environment('probe');
+          if (!mounted) return;
+          _verified = tested.ok;
+          if (!tested.ok) {
+            _failed = true;
+            _status = backend == LinuxBackend.chroot
+                ? _l10n.agentRootUnavailable
+                : _l10n.agentProbeRequired;
+            _diagnostic = tested.output;
+            return;
+          }
+          await _refresh(distro, backend);
+        },
+      );
 
   Future<void> _refresh(AgentDistro distro, LinuxBackend backend) async {
     final status = await _platform.environment(
@@ -90,7 +95,11 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
       backend: backend,
     );
     if (!mounted) return;
-    _status = status.ok ? null : _l10n.agentReady;
+    _status = status.ok
+        ? null
+        : (backend == LinuxBackend.chroot
+              ? _l10n.agentReadyRoot
+              : _l10n.agentReady);
     ref.invalidate(agentEnvironmentInfoProvider);
   }
 
@@ -188,12 +197,14 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
 
   void _notice(String message, {bool error = true}) {
     if (!mounted) return;
+    final colors = Theme.of(context).colorScheme;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
-        backgroundColor: error
-            ? Theme.of(context).colorScheme.errorContainer
-            : null,
+        content: Text(
+          message,
+          style: error ? TextStyle(color: colors.onError) : null,
+        ),
+        backgroundColor: error ? colors.error : null,
       ),
     );
   }
@@ -202,14 +213,21 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
     if (_busy) return;
     final controller = ref.read(settingsControllerProvider.notifier);
     if (next != LinuxBackend.chroot) {
-      await controller.setLinuxBackend(next.name);
+      await _working(_l10n.loading, () async {
+        await controller.setLinuxBackend(next.name);
+        _verified = false;
+        _failed = false;
+        _status = null;
+        _diagnostic = null;
+      });
       return;
     }
-    await _working(_l10n.agentChecking, () async {
+    await _working(_l10n.agentCheckingRoot, () async {
       final root = await _platform.environment('checkRoot');
       if (!mounted) return;
       if (!root.ok) {
         await controller.setLinuxBackend(LinuxBackend.proot.name);
+        _verified = false;
         _failed = true;
         _status = _l10n.agentRootUnavailable;
         _diagnostic = root.output;
@@ -217,6 +235,7 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
         return;
       }
       await controller.setLinuxBackend(next.name);
+      _verified = true;
       _failed = false;
       _status = null;
       _diagnostic = null;
@@ -247,7 +266,7 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    await _working(l10n.agentChecking, () async {
+    await _working(l10n.agentCheckingRoot, () async {
       final root = await _platform.environment('checkRoot');
       if (!mounted) return;
       if (!root.ok) {

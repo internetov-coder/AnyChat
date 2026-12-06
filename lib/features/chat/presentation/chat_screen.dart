@@ -83,29 +83,34 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final platform = ref.read(agentPlatformProvider);
     final keys = ref.read(keyStoreProvider);
     final search = ref.read(webSearchProvider);
-    final distro = await ref.read(agentDistroProvider.future);
-    final settings = await ref.read(settingsControllerProvider.future);
-    final searchProvider = await ref.read(agentSearchProvider.future);
-    final folder = workspace ? await platform.workspace() : null;
-    final skills = workspace
-        ? await ref
+    final distroFuture = ref.read(agentDistroProvider.future);
+    final settingsFuture = ref.read(settingsControllerProvider.future);
+    final searchProviderFuture = ref.read(agentSearchProvider.future);
+    final skillsFuture = workspace
+        ? ref
               .read(agentSkillsProvider.future)
               .then(
                 (values) =>
                     values.where((skill) => skill.enabled).take(32).toList(),
                 onError: (Object _, StackTrace _) => <AgentSkill>[],
               )
-        : const <AgentSkill>[];
+        : Future.value(const <AgentSkill>[]);
     final mcp = workspace ? ref.read(mcpClientProvider) : null;
-    final mcpServers = workspace
-        ? await ref
+    final mcpServersFuture = workspace
+        ? ref
               .read(mcpServersProvider.future)
               .then(
                 (values) => values.where((server) => server.enabled).toList(),
                 onError: (Object _, StackTrace _) => <McpServer>[],
               )
-        : const <McpServer>[];
+        : Future.value(const <McpServer>[]);
     final composer = _composerKey;
+    final distro = await distroFuture;
+    final settings = await settingsFuture;
+    final searchProvider = await searchProviderFuture;
+    final folder = workspace ? await platform.workspace() : null;
+    final skills = await skillsFuture;
+    final mcpServers = await mcpServersFuture;
     return AgentTools(
       platform: platform,
       search: search,
@@ -173,8 +178,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   ) async {
     final session = ref.read(chatSessionProvider.notifier);
     final title = AppLocalizations.of(context).newChat;
+    final chatId = widget.chatId;
+    final composerKey = _composerKey;
     final tools = await _currentAgentTools();
-    if (!mounted) return false;
+    if (!mounted ||
+        widget.chatId != chatId ||
+        _composerKey != composerKey) {
+      return false;
+    }
     return _withChat(
       (id, accepted) => tools == null
           ? session.send(
@@ -268,11 +279,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       );
     });
     if (!mounted || query == null || query.isEmpty || _menuOperation) return;
+    final chatId = widget.chatId;
+    final composerKey = _composerKey;
     setState(() => _menuOperation = true);
     try {
       final session = ref.read(chatSessionProvider.notifier);
       final tools = await _tools(workspace: false);
-      if (!mounted) return;
+      if (!mounted ||
+          widget.chatId != chatId ||
+          _composerKey != composerKey) {
+        return;
+      }
       await _withChat(
         (id, _) => session.searchWeb(id, query, tools),
         title: deriveChatTitle(query),
@@ -390,22 +407,25 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final systemPrompt = (chatPrompt != null && chatPrompt.trim().isNotEmpty)
         ? chatPrompt
         : settings.systemPrompt;
-    final agentStreaming =
-        chatId != null &&
-        session.streamingChatId == chatId &&
-        session.agentReply;
+    final currentStreaming =
+        chatId != null && session.streamingChatId == chatId;
     final usage = computeContextUsage(
       settings,
       messages,
       systemPrompt,
       includeAgentTools: _agentEnabled,
-      requestUsage: agentStreaming ? session.requestUsage : null,
-      requestInputEstimate: agentStreaming
+      requestUsage: currentStreaming ? session.requestUsage : null,
+      requestInputEstimate: currentStreaming
           ? session.requestInputEstimate
           : null,
-      liveReply: agentStreaming ? session.streamText : '',
+      liveReply: currentStreaming ? session.streamText : '',
     );
     final busy = session.isStreaming || session.busy;
+    final canStop =
+        session.isStreaming && session.streamingChatId == chatId ||
+        (session.cancellable &&
+            (session.streamingChatId == null ||
+                session.streamingChatId == chatId));
 
     final Widget conversation;
     if (chatAsync?.error != null || messagesAsync?.error != null) {
@@ -519,7 +539,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   keyboardVisible: keyboardVisible,
                   isBusy:
                       busy || _menuOperation || chatId != null && chat == null,
-                  canStop: session.isStreaming || session.cancellable,
+                  canStop: canStop,
                   onStop: () => ref.read(chatSessionProvider.notifier).stop(),
                   onSend: _send,
                   contextUsed: chat == null ? null : usage.used,
@@ -617,6 +637,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           return result == null
               ? const SizedBox.shrink()
               : AgentResultCard(call: result.call, result: result);
+        }
+        if (message.role == 'system') {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: ScreenNotice(
+              icon: Icons.summarize_outlined,
+              message: message.content,
+            ),
+          );
         }
         final isLast = message.id == lastMessageId;
         final isAssistant = message.role == 'assistant';

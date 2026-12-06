@@ -128,7 +128,10 @@ class McpClient {
               entries.map(McpTool.parse).nonNulls.take(32 - tools.length),
             );
           }
-          cursor = result['nextCursor'] as String?;
+          cursor = switch (result) {
+            {'nextCursor': final String value} => value,
+            _ => null,
+          };
         } while (cursor != null &&
             cursors.add(cursor) &&
             cursors.length < 3 &&

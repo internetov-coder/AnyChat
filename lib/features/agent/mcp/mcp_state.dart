@@ -48,11 +48,18 @@ Future<void> saveMcpServer(McpServer server, {String? previousName}) async {
   if (previousName == null && existing.length >= 12) {
     throw const FormatException('MCP server limit reached');
   }
-  await prefs.setStringList(_key, [
-    for (final entry in existing)
-      if (entry.name != previousName) jsonEncode(entry.toJson()),
-    jsonEncode(server.toJson()),
-  ]);
+  final updated = <String>[];
+  var replaced = false;
+  for (final entry in existing) {
+    if (entry.name == previousName) {
+      updated.add(jsonEncode(server.toJson()));
+      replaced = true;
+    } else {
+      updated.add(jsonEncode(entry.toJson()));
+    }
+  }
+  if (!replaced) updated.add(jsonEncode(server.toJson()));
+  await prefs.setStringList(_key, updated);
 }
 
 Future<void> removeMcpServer(String name) async {

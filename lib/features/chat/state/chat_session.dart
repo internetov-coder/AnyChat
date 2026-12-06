@@ -1020,13 +1020,21 @@ class ChatSession extends _$ChatSession {
     final savedReasoning = reasoningText.isEmpty ? null : reasoningText;
     final reasoningTokens = session.adapter.lastUsage?.thinkingTokens;
     if (failure == null) {
-      await repo.setContent(
-        assistantId,
-        content,
-        reasoningText: savedReasoning,
-        reasoningTokens: reasoningTokens,
-        model: session.model,
-      );
+      if (token.isCancelled &&
+          content.isEmpty &&
+          savedReasoning == null &&
+          (reasoningTokens ?? 0) == 0 &&
+          retryMessageId == null) {
+        await repo.deleteMessage(assistantId);
+      } else {
+        await repo.setContent(
+          assistantId,
+          content,
+          reasoningText: savedReasoning,
+          reasoningTokens: reasoningTokens,
+          model: session.model,
+        );
+      }
     } else {
       await repo.setError(
         assistantId,

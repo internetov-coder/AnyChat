@@ -217,8 +217,7 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
                         trailing: [
                           if (_searchController.text.isNotEmpty)
                             IconButton(
-                              tooltip: MaterialLocalizations.of(context)
-                                  .deleteButtonTooltip,
+                              tooltip: l10n.clearSearch,
                               onPressed: () {
                                 _searchController.clear();
                                 setState(() => _query = '');

@@ -55,7 +55,7 @@ class AgentResultCard extends StatelessWidget {
       AgentOutcome.declined => l10n.agentDeclined,
       AgentOutcome.failed => l10n.agentOperationFailed,
       AgentOutcome.needsWorkspace => l10n.agentNoWorkspace,
-      AgentOutcome.needsEnvironment => l10n.agentProbeRequired,
+      AgentOutcome.needsEnvironment => l10n.agentEnvironmentRequired,
       AgentOutcome.needsSearchKey => l10n.agentSearchKeyHint,
       null => null,
     };
@@ -150,6 +150,9 @@ class AgentResultCard extends StatelessWidget {
           if (stderr.trim().isNotEmpty) stderr.trimRight(),
           if (result?.data case {'truncated': true}) l10n.agentOutputTruncated,
         ].join('\n'),
+      final String text
+          when call.tool == AgentTool.installPackage && text.trim().isNotEmpty =>
+        text.trimRight(),
       _ => null,
     };
     final expandable = hits.isNotEmpty || output != null;

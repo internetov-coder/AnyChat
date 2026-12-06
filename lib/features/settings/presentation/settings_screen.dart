@@ -135,7 +135,31 @@ class _SettingsSectionScreenState
     final parsed = int.tryParse(value.trim());
     if (parsed == null || parsed <= 0) return;
     final clamped = parsed < 1 ? 1 : (parsed > 600 ? 600 : parsed);
+    if (clamped != parsed) {
+      final text = clamped.toString();
+      _timeoutController.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
     _controller.setTimeoutSeconds(clamped);
+  }
+
+  void _restoreNumericFields() {
+    final settings = ref.read(settingsControllerProvider).value;
+    if (settings == null) return;
+    void restore(TextEditingController field, String value) {
+      if (field.text == value) return;
+      field.value = TextEditingValue(
+        text: value,
+        selection: TextSelection.collapsed(offset: value.length),
+      );
+    }
+
+    restore(_maxTokensController, settings.maxTokens?.toString() ?? '');
+    restore(_timeoutController, settings.timeoutSeconds.toString());
+    restore(_contextLimitController, settings.contextLimit?.toString() ?? '');
+    restore(_historyDepthController, settings.historyDepth?.toString() ?? '');
   }
 
   String _accentLabel(AppLocalizations l10n, String key) {
@@ -337,6 +361,7 @@ class _SettingsSectionScreenState
                     controller: _maxTokensController,
                     keyboardType: TextInputType.number,
                     onChanged: _onMaxTokensChanged,
+                    onTapOutside: (_) => _restoreNumericFields(),
                     decoration: InputDecoration(
                       labelText: 'max_tokens',
                       isDense: true,
@@ -350,6 +375,7 @@ class _SettingsSectionScreenState
                     controller: _timeoutController,
                     keyboardType: TextInputType.number,
                     onChanged: _onTimeoutChanged,
+                    onTapOutside: (_) => _restoreNumericFields(),
                     decoration: InputDecoration(
                       labelText: l10n.timeoutLabel,
                       isDense: true,
@@ -388,6 +414,7 @@ class _SettingsSectionScreenState
                     controller: _contextLimitController,
                     keyboardType: TextInputType.number,
                     onChanged: _onContextLimitChanged,
+                    onTapOutside: (_) => _restoreNumericFields(),
                     decoration: InputDecoration(
                       labelText: l10n.contextLimitLabel,
                       helperText: l10n.contextLimitHint,
@@ -402,6 +429,7 @@ class _SettingsSectionScreenState
                     controller: _historyDepthController,
                     keyboardType: TextInputType.number,
                     onChanged: _onHistoryDepthChanged,
+                    onTapOutside: (_) => _restoreNumericFields(),
                     decoration: InputDecoration(
                       labelText: l10n.historyDepthLabel,
                       helperText: l10n.historyDepthHint,
