@@ -397,35 +397,37 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                     ].join(' · '),
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      l10n.agentDistribution,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                if (distro != null) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        l10n.agentDistribution,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: SegmentedButton<AgentDistro>(
-                    showSelectedIcon: false,
-                    segments: [
-                      for (final option in AgentDistro.values)
-                        ButtonSegment(
-                          value: option,
-                          label: Text(option.label),
-                        ),
-                    ],
-                    selected: {?distro},
-                    onSelectionChanged: _busy || distro == null
-                        ? null
-                        : (selection) => _selectDistro(selection.first),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: SegmentedButton<AgentDistro>(
+                      showSelectedIcon: false,
+                      segments: [
+                        for (final option in AgentDistro.values)
+                          ButtonSegment(
+                            value: option,
+                            label: Text(option.label),
+                          ),
+                      ],
+                      selected: {distro},
+                      onSelectionChanged: _busy
+                          ? null
+                          : (selection) => _selectDistro(selection.first),
+                    ),
                   ),
-                ),
+                ],
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                   child: SegmentedButton<LinuxBackend>(
