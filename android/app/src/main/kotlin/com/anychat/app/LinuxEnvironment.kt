@@ -691,7 +691,11 @@ private object LinuxArchive {
         for ((file, target) in hardLinks) {
             check(target.isFile && !isSymbolicLink(target))
             check(file.parentFile?.canonicalFile?.path?.startsWith(canonicalRoot) == true)
-            Os.link(target.path, file.path)
+            check(file.parentFile?.let { it.mkdirs() || it.isDirectory } == true)
+            target.inputStream().use { input ->
+                file.outputStream().use { output -> input.copyTo(output) }
+            }
+            Os.chmod(file.path, Os.lstat(target.path).st_mode and 511)
         }
         for ((file, mode) in directoryModes.asReversed()) Os.chmod(file.path, mode)
     }
