@@ -27,6 +27,7 @@ class _ChatTimelineState extends State<ChatTimeline> {
   final _scroll = ScrollController();
   final _appearing = <int>{};
   bool _preservingViewport = false;
+  bool _followBottom = true;
 
   @override
   void initState() {
@@ -58,6 +59,7 @@ class _ChatTimelineState extends State<ChatTimeline> {
     if (added.any((message) => message.role == 'user') &&
         _scroll.hasClients &&
         _scroll.offset > 0) {
+      _followBottom = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_scroll.hasClients) return;
         final duration = chatMotionDuration(context);
@@ -67,13 +69,18 @@ class _ChatTimelineState extends State<ChatTimeline> {
           _scroll.animateTo(0, duration: duration, curve: Curves.easeOutCubic);
         }
       });
+    } else if (!_followBottom) {
+      _preserveViewportDuringGrowth();
     }
   }
 
   /// Reverse lists are anchored at the bottom, so growing the newest item
   /// shifts older visible content. Compensate unless the user is at the bottom.
   void _preserveViewportDuringGrowth() {
-    if (_preservingViewport || !_scroll.hasClients || _scroll.offset <= 32) {
+    if (_preservingViewport ||
+        !_scroll.hasClients ||
+        _followBottom ||
+        _scroll.offset <= 0) {
       return;
     }
     final before = _scroll.position.maxScrollExtent;
@@ -101,13 +108,15 @@ class _ChatTimelineState extends State<ChatTimeline> {
     final indices = {
       for (final (index, message) in messages.indexed) message.id: index,
     };
-    return ListView.builder(
-      controller: _scroll,
-      reverse: true,
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: messages.length,
-      findChildIndexCallback: (key) => indices[(key as ValueKey<int>).value],
-      itemBuilder: (context, index) {
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: ListView.builder(
+        controller: _scroll,
+        reverse: true,
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        itemCount: messages.length,
+        findChildIndexCallback: (key) => indices[(key as ValueKey<int>).value],
+        itemBuilder: (context, index) {
         final message = messages[index];
         return TweenAnimationBuilder<double>(
           key: ValueKey(message.id),
@@ -129,7 +138,22 @@ class _ChatTimelineState extends State<ChatTimeline> {
             ),
           ),
         );
-      },
+        },
+      ),
     );
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.depth != 0 || !_scroll.hasClients) return false;
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null) {
+      if (_scroll.offset > 4) _followBottom = false;
+    } else if (notification is ScrollUpdateNotification &&
+        notification.dragDetails != null) {
+      if (_scroll.offset > 4) _followBottom = false;
+    } else if (notification is ScrollEndNotification) {
+      _followBottom = _scroll.offset <= 24;
+    }
+    return false;
   }
 }
