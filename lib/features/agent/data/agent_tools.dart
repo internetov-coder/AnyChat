@@ -342,7 +342,7 @@ class AgentTools {
     if (!status.ok) return AgentResult(call, AgentOutcome.needsEnvironment);
 
     final result = await platform.runShell(distro, command, backend);
-    return _shellResult(call, result, backend: backend);
+    return _shellResult(call, result, backend: backend, distro: distro);
   }
 
   Future<AgentResult> _runRootShell(AgentCall call, CancelToken token) async {
@@ -367,6 +367,7 @@ class AgentTools {
     AgentCall call,
     LinuxCheckResult result, {
     LinuxBackend? backend,
+    AgentDistro? distro,
   }) => AgentResult(
     call,
     result.exitCode == 0 ? AgentOutcome.success : AgentOutcome.failed,
@@ -375,6 +376,7 @@ class AgentTools {
       'stdout': result.stdout,
       'stderr': result.stderr,
       if (backend != null) 'backend': backend.name,
+      if (distro != null) 'distro': distro.name,
       if (result.timedOut) 'timedOut': true,
       if (result.truncated) 'truncated': true,
     },

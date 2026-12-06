@@ -40,12 +40,19 @@ enum AgentTool {
 }
 
 class AgentCall {
-  const AgentCall(this.tool, this.argument, {this.content, this.backend});
+  const AgentCall(
+    this.tool,
+    this.argument, {
+    this.content,
+    this.backend,
+    this.distro,
+  });
 
   final AgentTool tool;
   final String argument;
   final String? content;
   final LinuxBackend? backend;
+  final AgentDistro? distro;
 }
 
 class SearchHit {

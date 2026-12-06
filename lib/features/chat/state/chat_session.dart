@@ -826,6 +826,7 @@ class ChatSession extends _$ChatSession {
                 call.argument,
                 content: call.content,
                 backend: activeTools.backend,
+                distro: activeTools.distro,
               )
             else
               call,

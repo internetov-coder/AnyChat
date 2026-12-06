@@ -74,6 +74,11 @@ class AgentResultCard extends StatelessWidget {
           {'backend': final String name} => LinuxBackend.values.asNameMap()[name],
           _ => null,
         };
+    final AgentDistro? shellDistro = call.distro ??
+        switch (result?.data) {
+          {'distro': final String name} => AgentDistro.values.asNameMap()[name],
+          _ => null,
+        };
     final arg = call.argument.isEmpty ? '/' : call.argument;
     final detail = Text(
       [?status, arg].join(' · '),
@@ -112,8 +117,8 @@ class AgentResultCard extends StatelessWidget {
                     isRootShell
                         ? l10n.agentRootBadge
                         : shellBackend == null
-                        ? AgentDistro.alpine.label
-                        : '${AgentDistro.alpine.label} · ${shellBackend.label}',
+                        ? shellDistro?.label ?? AgentDistro.alpine.label
+                        : '${shellDistro?.label ?? AgentDistro.alpine.label} · ${shellBackend.label}',
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: isRootShell
                           ? colors.onErrorContainer

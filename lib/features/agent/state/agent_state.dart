@@ -9,15 +9,26 @@ import '../domain/agent_models.dart';
 const agentSearchKey = 'anychat_brave_search';
 const _exaKey = 'anychat_exa_search';
 const _searchProviderKey = 'agent_search_provider';
+const _agentDistroKey = 'agent_distro';
 final agentPlatformProvider = Provider((ref) => const AgentPlatform());
 final webSearchProvider = Provider((ref) => const WebSearch());
 
 final agentWorkspaceProvider = FutureProvider<Workspace?>(
   (ref) => ref.watch(agentPlatformProvider).workspace(),
 );
-final agentDistroProvider = FutureProvider<AgentDistro>(
-  (ref) async => AgentDistro.alpine,
-);
+final agentDistroProvider = FutureProvider<AgentDistro>((ref) async {
+  final raw = (await SharedPreferences.getInstance()).getString(
+    _agentDistroKey,
+  );
+  return AgentDistro.values.asNameMap()[raw] ?? AgentDistro.alpine;
+});
+
+Future<void> saveAgentDistro(AgentDistro distro) async {
+  await (await SharedPreferences.getInstance()).setString(
+    _agentDistroKey,
+    distro.name,
+  );
+}
 
 final agentEnvironmentInfoProvider =
     FutureProvider<({bool installed, int? sizeBytes})>((ref) async {

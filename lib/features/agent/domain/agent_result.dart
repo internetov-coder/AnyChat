@@ -30,6 +30,7 @@ class AgentResult {
     'tool': call.tool.name,
     'argument': call.argument,
     if (call.backend case final backend?) 'backend': backend.name,
+    if (call.distro case final distro?) 'distro': distro.name,
     'outcome': outcome.name,
     if (call.tool == AgentTool.webSearch)
       'sources': hits.map((hit) => hit.toJson()).toList(),
@@ -60,8 +61,12 @@ class AgentResult {
           {'backend': final String name} => LinuxBackend.values.asNameMap()[name],
           _ => null,
         };
+        final distro = switch (data) {
+          {'distro': final String name} => AgentDistro.values.asNameMap()[name],
+          _ => null,
+        };
         return AgentResult(
-          AgentCall(tool, argument, backend: backend),
+          AgentCall(tool, argument, backend: backend, distro: distro),
           outcome,
           data: tool == AgentTool.runShell || tool == AgentTool.runRootShell
               ? data['data']

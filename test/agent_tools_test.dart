@@ -206,10 +206,12 @@ void main() {
       AgentTool.runShell,
       'uname -a',
       backend: LinuxBackend.chroot,
+      distro: AgentDistro.debian,
     );
     const result = AgentResult(call, AgentOutcome.declined);
     final decoded = AgentResult.decode(result.stored)!;
     expect(decoded.call.backend, LinuxBackend.chroot);
+    expect(decoded.call.distro, AgentDistro.debian);
   });
 
   test(
@@ -266,6 +268,7 @@ void main() {
         'stdout': 'OS: Alpine Linux',
         'stderr': '',
         'backend': 'proot',
+        'distro': 'alpine',
       });
       final arbitrary = await tools.run(
         const AgentCall(AgentTool.runShell, 'cat /etc/os-release'),

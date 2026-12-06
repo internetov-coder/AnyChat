@@ -86,7 +86,7 @@ void main() {
       scrollable: find.byType(Scrollable),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Alpine'), findsOneWidget);
+    expect(find.text('Alpine'), findsWidgets);
     expect(check, findsOneWidget);
     await tester.tap(check);
     await tester.pumpAndSettle();

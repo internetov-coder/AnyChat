@@ -27,8 +27,6 @@ internal class LinuxEnvironment(private val context: Context) {
     private val busy = AtomicBoolean()
     private val handler = Handler(Looper.getMainLooper())
     private val base = File(context.filesDir, "linux")
-    private val root = File(base, "alpine")
-    private val installed get() = File(base, "alpine.ready").isFile && root.isDirectory
     private val native = File(context.applicationInfo.nativeLibraryDir)
     private val proot = File(native, "libproot.so")
     private val loader = File(native, "libproot-loader.so")
@@ -42,8 +40,8 @@ internal class LinuxEnvironment(private val context: Context) {
             result.notImplemented()
             return
         }
-        val distro = call.argument<String>("distro")
-        if (distro != null && distro != "alpine") {
+        val distro = call.argument<String>("distro") ?: "alpine"
+        if (distro !in distros) {
             result.error("distro", null, null)
             return
         }
@@ -68,26 +66,42 @@ internal class LinuxEnvironment(private val context: Context) {
                         "probe" -> if (backend == "chroot") checkRoot() else probe()
                         "checkRoot" -> checkRoot()
                         "status" -> {
-                            restorePreviousRoot()
-                            CommandResult(if (installed) 0 else 1)
+                            restorePreviousRoot(distro)
+                            CommandResult(if (installed(distro)) 0 else 1)
                         }
                         "info" -> {
-                            restorePreviousRoot()
-                            if (installed) CommandResult(0, sizeBytes = installedSize()) else CommandResult(1)
+                            restorePreviousRoot(distro)
+                            if (installed(distro)) {
+                                CommandResult(0, sizeBytes = installedSize(distro))
+                            } else {
+                                CommandResult(1)
+                            }
                         }
-                        "install" -> install(backend, replace = false)
-                        "reinstall" -> install(backend, replace = true)
-                        "remove" -> remove()
+                        "install" -> install(distro, backend, replace = false)
+                        "reinstall" -> install(distro, backend, replace = true)
+                        "remove" -> remove(distro)
                         "package" -> {
                             require(packageName.matches(argument)) { "Invalid package name" }
+                            val command = if (distro == "debian") {
+                                "apt-get update && DEBIAN_FRONTEND=noninteractive " +
+                                    "apt-get install -y --no-install-recommends $argument"
+                            } else {
+                                "/sbin/apk add --no-cache $argument"
+                            }
                             if (backend == "chroot") {
-                                runChroot(
-                                    root,
-                                    "/sbin/apk add --no-cache $argument",
-                                    timeout = 180,
+                                runChroot(root(distro), command, timeout = 300)
+                            } else if (distro == "debian") {
+                                guest(
+                                    distro,
+                                    listOf("/bin/sh", "-c", command),
+                                    timeout = 300,
                                 )
                             } else {
-                                guest(listOf("/sbin/apk", "add", "--no-cache", argument), 180)
+                                guest(
+                                    distro,
+                                    listOf("/sbin/apk", "add", "--no-cache", argument),
+                                    timeout = 180,
+                                )
                             }
                         }
                         "runShell" -> {
@@ -95,13 +109,14 @@ internal class LinuxEnvironment(private val context: Context) {
                                 CommandResult(2, stderr = "Command is empty")
                             } else if (backend == "chroot") {
                                 runChroot(
-                                    root,
+                                    root(distro),
                                     argument,
                                     timeout = shellTimeoutSeconds,
                                     outputLimit = shellOutputLimit,
                                 )
                             } else {
                                 guest(
+                                    distro,
                                     listOf("/bin/sh", "-c", argument),
                                     timeout = shellTimeoutSeconds,
                                     outputLimit = shellOutputLimit,
@@ -163,15 +178,29 @@ internal class LinuxEnvironment(private val context: Context) {
     private fun probe(): CommandResult =
         run(listOf("-r", "/", "/system/bin/true"), 12)
 
-    private val backup get() = File(base, "alpine.previous")
+    private fun root(distro: String) = File(base, distro)
 
-    private fun restorePreviousRoot() {
-        if (!root.exists() && backup.isDirectory && File(base, "alpine.ready").isFile) {
+    private fun ready(distro: String) = File(base, "$distro.ready")
+
+    private fun backup(distro: String) = File(base, "$distro.previous")
+
+    private fun staging(distro: String) = File(base, "$distro.staging")
+
+    private fun installed(distro: String) =
+        ready(distro).isFile && root(distro).isDirectory
+
+    private fun distroLabel(distro: String) = if (distro == "debian") "Debian" else "Alpine"
+
+    private fun restorePreviousRoot(distro: String) {
+        val root = root(distro)
+        val backup = backup(distro)
+        if (!root.exists() && backup.isDirectory && ready(distro).isFile) {
             Os.rename(backup.path, root.path)
         }
     }
 
-    private fun installedSize(): Long {
+    private fun installedSize(distro: String): Long {
+        val root = root(distro)
         val pending = ArrayDeque<File>().apply { add(root) }
         var size = 0L
         while (pending.isNotEmpty()) {
@@ -186,37 +215,39 @@ internal class LinuxEnvironment(private val context: Context) {
         return size
     }
 
-    private fun install(backend: String, replace: Boolean = false): CommandResult {
-        restorePreviousRoot()
-        if (installed && !replace) return CommandResult(0)
+    private fun install(distro: String, backend: String, replace: Boolean = false): CommandResult {
+        restorePreviousRoot(distro)
+        if (installed(distro) && !replace) return CommandResult(0)
         val probe = if (backend == "chroot") checkRoot() else probe()
         if (probe.exitCode != 0) return probe
         check(base.mkdirs() || base.isDirectory)
-        val staging = File(base, "alpine.staging")
-        val archive = File.createTempFile("alpine-", ".tar.gz", context.cacheDir)
+        val root = root(distro)
+        val backup = backup(distro)
+        val staging = staging(distro)
+        val archive = File.createTempFile("linux-$distro-", ".tar.gz", context.cacheDir)
         try {
             deleteTree(staging)
             check(staging.mkdir())
-            download(archive)
-            AlpineArchive.extract(archive, staging)
+            download(archive, distro)
+            LinuxArchive.extract(archive, staging)
             val check = if (backend == "chroot") {
-                runChroot(staging, "/bin/busybox true", timeout = 15, mount = false)
+                runChroot(staging, "/bin/sh -c true", timeout = 15, mount = false)
             } else {
-                guest(listOf("/bin/busybox", "true"), 15, staging)
+                guest(distro, listOf("/bin/sh", "-c", "true"), 15, staging)
             }
             if (check.exitCode != 0) return check
             unmountRootfs(root, backup, staging)
-            discardBackup()
+            discardBackup(distro)
             if (root.isDirectory) Os.rename(root.path, backup.path)
             try {
                 Os.rename(staging.path, root.path)
-                File(base, "alpine.ready").writeText("3.25.0\n")
+                ready(distro).writeText(if (distro == "debian") "bookworm\n" else "3.25.0\n")
             } catch (exception: Exception) {
                 deleteTree(root)
-                restorePreviousRoot()
+                restorePreviousRoot(distro)
                 throw exception
             }
-            discardBackup()
+            discardBackup(distro)
             return CommandResult(0)
         } finally {
             archive.delete()
@@ -224,33 +255,53 @@ internal class LinuxEnvironment(private val context: Context) {
         }
     }
 
-    private fun remove(): CommandResult {
-        unmountRootfs(root, backup, File(base, "alpine.staging"))
-        File(base, "alpine.ready").delete()
+    private fun remove(distro: String): CommandResult {
+        val root = root(distro)
+        val backup = backup(distro)
+        val staging = staging(distro)
+        unmountRootfs(root, backup, staging)
+        ready(distro).delete()
         deleteTree(backup)
         deleteTree(root)
+        deleteTree(staging)
         return CommandResult(0)
     }
 
-    private fun discardBackup() {
+    private fun discardBackup(distro: String) {
+        val backup = backup(distro)
         if (!backup.exists()) return
         try {
             deleteTree(backup)
         } catch (_: Exception) {
-            val trash = File(base, "alpine.trash-${System.currentTimeMillis()}")
+            val trash = File(base, "$distro.trash-${System.currentTimeMillis()}")
             Os.rename(backup.path, trash.path)
             runCatching { deleteTree(trash) }
         }
     }
 
-    private fun download(archive: File) {
-        val connection = URL(alpineUrl).openConnection() as HttpsURLConnection
+    private fun download(archive: File, distro: String) {
+        val label = distroLabel(distro)
+        val source = when (distro) {
+            "debian" -> debianUrl
+            else -> alpineUrl
+        }
+        val digestValue = when (distro) {
+            "debian" -> debianSha256
+            else -> alpineSha256
+        }
+        val downloadLimit = when (distro) {
+            "debian" -> 64L * 1024 * 1024
+            else -> 32L * 1024 * 1024
+        }
+        val connection = URL(source).openConnection() as HttpsURLConnection
         connection.connectTimeout = 15000
         connection.readTimeout = 15000
         connection.instanceFollowRedirects = false
         val digest = MessageDigest.getInstance("SHA-256")
         try {
-            check(connection.responseCode == 200) { "Alpine mirror returned HTTP ${connection.responseCode}" }
+            check(connection.responseCode == 200) {
+                "$label mirror returned HTTP ${connection.responseCode}"
+            }
             val started = android.os.SystemClock.elapsedRealtime()
             var total = 0L
             DigestInputStream(connection.inputStream, digest).use { input ->
@@ -260,16 +311,16 @@ internal class LinuxEnvironment(private val context: Context) {
                         val count = input.read(buffer)
                         if (count < 0) break
                         total += count
-                        check(total <= 32L * 1024 * 1024) { "Alpine download exceeded size limit" }
-                        check(android.os.SystemClock.elapsedRealtime() - started < 120000) {
-                            "Alpine download timed out"
+                        check(total <= downloadLimit) { "$label download exceeded size limit" }
+                        check(android.os.SystemClock.elapsedRealtime() - started < 180000) {
+                            "$label download timed out"
                         }
                         output.write(buffer, 0, count)
                     }
                 }
             }
             val checksum = digest.digest().joinToString("") { "%02x".format(it) }
-            check(checksum == alpineSha256) { "Alpine archive checksum mismatch" }
+            check(checksum == digestValue) { "$label archive checksum mismatch" }
         } finally {
             connection.disconnect()
         }
@@ -416,12 +467,15 @@ internal class LinuxEnvironment(private val context: Context) {
     }
 
     private fun guest(
+        distro: String,
         command: List<String>,
         timeout: Long,
-        directory: File = root,
+        directory: File = root(distro),
         outputLimit: Int? = null,
     ): CommandResult {
-        if (directory == root && !installed) return CommandResult(2, stderr = "Alpine is not installed")
+        if (directory == root(distro) && !installed(distro)) {
+            return CommandResult(2, stderr = "${distroLabel(distro)} is not installed")
+        }
         val scratch = File(context.cacheDir, "linux").apply { mkdirs() }
         val temp = File(scratch, "tmp").apply { mkdirs() }
         val shared = File(scratch, "shm").apply { mkdirs() }
@@ -571,6 +625,7 @@ internal class LinuxEnvironment(private val context: Context) {
         private const val mountOutputLimit = 8 * 1024
         private const val unmountTimeoutSeconds = 12L
         private const val defaultStreamLimit = 16 * 1024
+        private val distros = setOf("alpine", "debian")
         private val guestMountDirs = setOf("proc", "sys", "dev", "workspace")
         private val suPaths = listOf(
             "/system/bin/su",
@@ -589,10 +644,15 @@ internal class LinuxEnvironment(private val context: Context) {
             "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.0-aarch64.tar.gz"
         private const val alpineSha256 =
             "d5b86450b26f7c28fd3a9384615e5b7054d1fb16addcabd8444478598dfb7672"
+        private const val debianUrl =
+            "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/" +
+                "dist-arm64v8/bookworm/slim/oci/blobs/rootfs.tar.gz"
+        private const val debianSha256 =
+            "7f1aa0b5c351d0542b2066749ed47608e5873bcdd1fd14f4df6f0a05cac02f8e"
     }
 }
 
-private object AlpineArchive {
+private object LinuxArchive {
     fun extract(archive: File, root: File) {
         val directoryModes = mutableListOf<Pair<File, Int>>()
         val hardLinks = mutableListOf<Pair<File, File>>()
@@ -601,9 +661,9 @@ private object AlpineArchive {
         TarArchiveInputStream(GZIPInputStream(archive.inputStream().buffered())).use { tar ->
             while (true) {
                 val entry = tar.nextEntry ?: break
-                check(++entries <= 30000 && entry.size in 0L..(96L * 1024 * 1024))
+                check(++entries <= 100000 && entry.size in 0L..(128L * 1024 * 1024))
                 expanded += entry.size
-                check(expanded <= 96L * 1024 * 1024) { "Alpine image exceeds unpacked size limit" }
+                check(expanded <= 256L * 1024 * 1024) { "Linux image exceeds unpacked size limit" }
                 val file = path(root, entry.name)
                 if (file == root) continue
                 check(file.parentFile?.let { it.mkdirs() || it.isDirectory } == true)

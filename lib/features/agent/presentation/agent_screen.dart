@@ -242,6 +242,22 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
     });
   }
 
+  Future<void> _selectDistro(AgentDistro next) async {
+    if (_busy) return;
+    final current = ref.read(agentDistroProvider).value;
+    if (current == next) return;
+    await _working(_l10n.loading, () async {
+      await saveAgentDistro(next);
+      if (!mounted) return;
+      ref.invalidate(agentDistroProvider);
+      ref.invalidate(agentEnvironmentInfoProvider);
+      _verified = false;
+      _failed = false;
+      _status = null;
+      _diagnostic = null;
+    });
+  }
+
   Future<void> _enableRootShell() async {
     final l10n = _l10n;
     final confirmed = await showDialog<bool>(
@@ -379,6 +395,35 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                           ).format(size / (1024 * 1024)),
                         ),
                     ].join(' · '),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      l10n.agentDistribution,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: SegmentedButton<AgentDistro>(
+                    showSelectedIcon: false,
+                    segments: [
+                      for (final option in AgentDistro.values)
+                        ButtonSegment(
+                          value: option,
+                          label: Text(option.label),
+                        ),
+                    ],
+                    selected: {if (distro != null) distro},
+                    onSelectionChanged: _busy || distro == null
+                        ? null
+                        : (selection) => _selectDistro(selection.first),
                   ),
                 ),
                 Padding(
