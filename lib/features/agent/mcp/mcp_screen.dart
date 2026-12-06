@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/segmented_surface.dart';
 import '../../../core/widgets/screen_notice.dart';
-import '../../../core/widgets/text_entry_dialog.dart';
 import '../../../l10n/app_localizations.dart';
 import 'mcp_client.dart';
 import 'mcp_state.dart';
