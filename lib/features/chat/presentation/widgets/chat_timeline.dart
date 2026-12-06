@@ -26,6 +26,7 @@ class ChatTimeline extends StatefulWidget {
 class _ChatTimelineState extends State<ChatTimeline> {
   final _scroll = ScrollController();
   final _appearing = <int>{};
+  bool _preservingViewport = false;
 
   @override
   void initState() {
@@ -38,8 +39,13 @@ class _ChatTimelineState extends State<ChatTimeline> {
   @override
   void didUpdateWidget(covariant ChatTimeline oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final oldLast = oldWidget.messages.lastOrNull?.id;
-    if (oldLast == widget.messages.lastOrNull?.id) return;
+    final oldLastMessage = oldWidget.messages.lastOrNull;
+    final newLastMessage = widget.messages.lastOrNull;
+    if (oldLastMessage?.id == newLastMessage?.id) {
+      _preserveViewportDuringGrowth();
+      return;
+    }
+    final oldLast = oldLastMessage?.id;
 
     final added = widget.messages.reversed
         .takeWhile((message) => oldLast == null || message.id > oldLast)
@@ -62,6 +68,24 @@ class _ChatTimelineState extends State<ChatTimeline> {
         }
       });
     }
+  }
+
+  /// Reverse lists are anchored at the bottom, so growing the newest item
+  /// shifts older visible content. Compensate unless the user is at the bottom.
+  void _preserveViewportDuringGrowth() {
+    if (_preservingViewport || !_scroll.hasClients || _scroll.offset <= 32) {
+      return;
+    }
+    final before = _scroll.position.maxScrollExtent;
+    _preservingViewport = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _preservingViewport = false;
+      if (!mounted || !_scroll.hasClients) return;
+      final after = _scroll.position.maxScrollExtent;
+      final delta = after - before;
+      if (delta == 0) return;
+      _scroll.jumpTo((_scroll.offset + delta).clamp(0.0, after));
+    });
   }
 
   @override

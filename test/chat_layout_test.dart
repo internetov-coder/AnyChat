@@ -467,24 +467,15 @@ void main() {
     await tester.pump();
     final status = find.text('Thinking…');
     expect(status, findsOneWidget);
-    final indicator = find.byType(AgentThinkingStatus);
-    expect(
-      find.descendant(of: indicator, matching: find.byType(Material)),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: indicator,
-        matching: find.byType(CircularProgressIndicator),
-      ),
-      findsOneWidget,
-    );
-    final position = tester.getTopLeft(status);
-    expect(find.byType(ExpansionTile), findsNothing);
+    expect(find.byType(MessageReasoning), findsOneWidget);
+    expect(find.byType(ExpansionTile), findsOneWidget);
+    expect(find.text('first delta'), findsNothing);
+    await tester.tap(status);
+    await tester.pumpAndSettle();
+    expect(find.text('first delta'), findsOneWidget);
     reasoning.value = 'more reasoning from the provider';
     await tester.pump();
-    expect(tester.getTopLeft(status), position);
-    expect(find.text(reasoning.value), findsNothing);
+    expect(find.text('more reasoning from the provider'), findsOneWidget);
     pendingCall = call;
     reasoning.value = '';
     await tester.pump();
