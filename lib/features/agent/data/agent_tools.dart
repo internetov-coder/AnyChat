@@ -26,6 +26,7 @@ class AgentTools {
     this.allowShellCommands = false,
     this.confirmShellCommands = true,
     this.runRootShell = false,
+    this.confirmRootShellCommands = true,
     this.searchProvider = SearchProvider.brave,
     this.skills = const [],
     this.mcp,
@@ -41,6 +42,7 @@ class AgentTools {
   final bool allowShellCommands;
   final bool confirmShellCommands;
   final bool runRootShell;
+  final bool confirmRootShellCommands;
   final ApproveAgentCall approve;
   final SearchProvider searchProvider;
   final List<AgentSkill> skills;
@@ -74,6 +76,7 @@ class AgentTools {
       allowShellCommands: allowShellCommands,
       confirmShellCommands: confirmShellCommands,
       runRootShell: runRootShell,
+      confirmRootShellCommands: confirmRootShellCommands,
       searchProvider: searchProvider,
       skills: skills,
       mcp: client,
@@ -353,10 +356,14 @@ class AgentTools {
         command.contains('\u0000')) {
       return AgentResult(call, AgentOutcome.failed);
     }
-    final approved = await approve(
-      AgentApproval(call: call, command: command),
-    );
-    if (!approved || token.isCancelled) {
+    if (confirmRootShellCommands) {
+      final approved = await approve(
+        AgentApproval(call: call, command: command),
+      );
+      if (!approved || token.isCancelled) {
+        return AgentResult(call, AgentOutcome.declined);
+      }
+    } else if (token.isCancelled) {
       return AgentResult(call, AgentOutcome.declined);
     }
     final result = await platform.runRootShell(command);

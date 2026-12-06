@@ -148,6 +148,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       allowShellCommands: settings.allowShellCommands,
       confirmShellCommands: settings.confirmShellCommands,
       runRootShell: settings.runRootShell,
+      confirmRootShellCommands: settings.confirmRootShellCommands,
       approve: (request) async {
         if (!mounted || _composerKey != composer) return false;
         final approved = await showAgentApproval(context, request);

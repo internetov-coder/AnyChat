@@ -334,6 +334,20 @@ void main() {
       approve: (_) async => true,
     ).run(const AgentCall(AgentTool.runRootShell, 'id'), token);
     expect(disabled.outcome, AgentOutcome.failed);
+
+    final autoPlatform = _Platform();
+    final automatic = await AgentTools(
+      platform: autoPlatform,
+      search: _Search(),
+      keys: _Keys(),
+      workspace: _folder,
+      distro: AgentDistro.alpine,
+      runRootShell: true,
+      confirmRootShellCommands: false,
+      approve: (_) async => false,
+    ).run(const AgentCall(AgentTool.runRootShell, 'id'), CancelToken());
+    expect(automatic.outcome, AgentOutcome.success);
+    expect(autoPlatform.actions, ['root:id']);
   });
 
   test(

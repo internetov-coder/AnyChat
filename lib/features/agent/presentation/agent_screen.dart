@@ -591,6 +591,17 @@ class _AgentScreenState extends ConsumerState<AgentScreen> {
                           }
                         },
                 ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.lock_open_rounded),
+                  title: Text(l10n.agentRootAlwaysAllow),
+                  subtitle: Text(l10n.agentRootAlwaysAllowHint),
+                  value: !settings.confirmRootShellCommands,
+                  onChanged: _busy || !settings.runRootShell
+                      ? null
+                      : (value) => ref
+                            .read(settingsControllerProvider.notifier)
+                            .setConfirmRootShellCommands(!value),
+                ),
               ],
             ),
             _AgentSection(

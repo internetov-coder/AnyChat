@@ -78,6 +78,9 @@ class SettingsController extends _$SettingsController {
   Future<void> setRunRootShell(bool value) =>
       _update((s) => s.copyWith(runRootShell: value));
 
+  Future<void> setConfirmRootShellCommands(bool value) =>
+      _update((s) => s.copyWith(confirmRootShellCommands: value));
+
   Future<void> setAgentModeEnabled(bool value) =>
       _update((s) => s.copyWith(agentModeEnabled: value));
 

@@ -19,6 +19,7 @@ class AppSettings {
     this.allowShellCommands = false,
     this.confirmShellCommands = true,
     this.runRootShell = false,
+    this.confirmRootShellCommands = true,
     this.agentModeEnabled = false,
     this.selectedProviderId = '',
     this.selectedModelId,
@@ -49,6 +50,7 @@ class AppSettings {
   final bool allowShellCommands;
   final bool confirmShellCommands;
   final bool runRootShell;
+  final bool confirmRootShellCommands;
   final bool agentModeEnabled;
   final String selectedProviderId;
   final String? selectedModelId;
@@ -94,6 +96,8 @@ class AppSettings {
       allowShellCommands: read<bool>('allow_shell_commands') ?? false,
       confirmShellCommands: read<bool>('confirm_shell_commands') ?? true,
       runRootShell: read<bool>('run_root_shell') ?? false,
+      confirmRootShellCommands:
+          read<bool>('confirm_root_shell_commands') ?? true,
       agentModeEnabled: read<bool>('agent_mode_enabled') ?? false,
       selectedProviderId: read<String>('selected_provider') ?? '',
       selectedModelId: read<String>('selected_model'),
@@ -138,6 +142,7 @@ class AppSettings {
     bool? allowShellCommands,
     bool? confirmShellCommands,
     bool? runRootShell,
+    bool? confirmRootShellCommands,
     bool? agentModeEnabled,
     String? selectedProviderId,
     Object? selectedModelId = _unspecified,
@@ -170,6 +175,8 @@ class AppSettings {
       allowShellCommands: allowShellCommands ?? this.allowShellCommands,
       confirmShellCommands: confirmShellCommands ?? this.confirmShellCommands,
       runRootShell: runRootShell ?? this.runRootShell,
+      confirmRootShellCommands:
+          confirmRootShellCommands ?? this.confirmRootShellCommands,
       agentModeEnabled: agentModeEnabled ?? this.agentModeEnabled,
       selectedProviderId: selectedProviderId ?? this.selectedProviderId,
       selectedModelId: identical(selectedModelId, _unspecified)
@@ -222,6 +229,7 @@ class AppSettings {
         'allow_shell_commands': allowShellCommands,
         'confirm_shell_commands': confirmShellCommands,
         'run_root_shell': runRootShell,
+        'confirm_root_shell_commands': confirmRootShellCommands,
         'agent_mode_enabled': agentModeEnabled,
         'selected_provider': selectedProviderId,
         'selected_model': selectedModelId,

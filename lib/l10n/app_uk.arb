@@ -319,6 +319,8 @@
   "agentShellAllowCommandsHint": "Виконувати будь-які команди в середовищі Linux через /bin/sh -c.",
   "agentRootShell": "run_root_shell (хост Android)",
   "agentRootShellHint": "Дозволити агенту виконувати команди su -c напряму на Android. Кожна команда потребує підтвердження.",
+  "agentRootAlwaysAllow": "Завжди дозволяти root-команди",
+  "agentRootAlwaysAllowHint": "Не показувати підтвердження перед кожною root-командою.",
   "agentRootShellWarningTitle": "Увімкнути root-shell?",
   "agentRootShellWarning": "AnyChat виконуватиме команди з правами root на вашому пристрої Android. Увімкнюйте, лише якщо довіряєте агенту. Кожна root-команда все одно вимагатиме підтвердження.",
   "agentEnable": "Увімкнути",
