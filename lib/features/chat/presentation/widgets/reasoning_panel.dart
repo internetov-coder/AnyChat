@@ -21,10 +21,11 @@ class ReasoningPanel extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(18),
+      side: BorderSide(color: colors.outlineVariant),
     );
     final leading = DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.tertiaryContainer,
+        color: colors.onSurface.withValues(alpha: .08),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Padding(
@@ -34,19 +35,19 @@ class ReasoningPanel extends StatelessWidget {
                 dimension: 18,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: colors.onTertiaryContainer,
+                  color: colors.onSurface,
                 ),
               )
             : Icon(
                 Icons.psychology_outlined,
                 size: 18,
-                color: colors.onTertiaryContainer,
+                color: colors.onSurface,
               ),
       ),
     );
     final title = Text(
       isThinking ? l10n.reasoningInProgress : l10n.reasoningDetails,
-      style: theme.textTheme.labelLarge,
+      style: theme.textTheme.labelLarge?.copyWith(color: colors.onSurface),
     );
     final tokenCount = tokens;
     final subtitle = tokenCount != null && tokenCount > 0
@@ -62,7 +63,7 @@ class ReasoningPanel extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: colors.surfaceContainerHigh,
+        color: colors.surface,
         shape: shape,
         clipBehavior: Clip.antiAlias,
         child: content == null
@@ -70,13 +71,20 @@ class ReasoningPanel extends StatelessWidget {
                 minTileHeight: 48,
                 leading: leading,
                 title: title,
-                subtitle: detail.isEmpty ? null : Text(detail),
+                subtitle: detail.isEmpty
+                    ? null
+                    : Text(
+                        detail,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
               )
             : ExpansionTile(
                 shape: shape,
                 collapsedShape: shape,
-                collapsedBackgroundColor: colors.surfaceContainerHigh,
-                backgroundColor: colors.surfaceContainerHigh,
+                collapsedBackgroundColor: colors.surface,
+                backgroundColor: colors.surface,
                 expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
                     ? AnimationStyle.noAnimation
                     : null,
