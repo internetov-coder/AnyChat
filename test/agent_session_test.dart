@@ -136,6 +136,14 @@ void main() {
     });
     model.listen((request) async {
       final payload = await utf8.decoder.bind(request).join();
+      if (payload.contains('Create a very short chat title')) {
+        request.response
+          ..bufferOutput = false
+          ..headers.contentType = ContentType('text', 'event-stream');
+        request.response.write(event({'content': 'Short title'}));
+        await request.response.close();
+        return;
+      }
       final answer = replies[requests.length];
       requests.add(payload);
       if (answer == '429 fixture') {
