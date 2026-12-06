@@ -53,8 +53,10 @@ class ReasoningPanel extends StatelessWidget {
         ? l10n.reasoningTokenCount(tokenCount)
         : null;
     final content = body;
+    final tokenLine =
+        subtitle ?? (isThinking ? l10n.reasoningTokensPending : null);
     final unavailable = !isThinking && content == null;
-    final detail = [?subtitle, if (unavailable) l10n.reasoningTextUnavailable]
+    final detail = [?tokenLine, if (unavailable) l10n.reasoningTextUnavailable]
         .join(' · ');
 
     return Padding(
@@ -84,7 +86,7 @@ class ReasoningPanel extends StatelessWidget {
                 expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
                 leading: leading,
                 title: title,
-                subtitle: subtitle == null ? null : Text(subtitle),
+                subtitle: Text(subtitle ?? ''),
                 children: [content],
               ),
       ),

@@ -816,9 +816,23 @@ class ChatSession extends _$ChatSession {
           break;
         }
 
-        publish(pending: calls.nonNulls.toList());
+        final pending = [
+          for (final call in calls)
+            if (call == null)
+              null
+            else if (call.tool == AgentTool.runShell && call.backend == null)
+              AgentCall(
+                call.tool,
+                call.argument,
+                content: call.content,
+                backend: activeTools.backend,
+              )
+            else
+              call,
+        ];
+        publish(pending: pending.nonNulls.toList());
         final results = await activeTools.runBatch(
-          calls,
+          pending,
           token,
           loadedSkills: loadedSkills,
           declinedCalls: declinedCalls,

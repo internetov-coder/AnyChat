@@ -205,6 +205,7 @@
   "reasoningInProgress": "Модель размышляет…",
   "reasoningTextUnavailable": "Провайдер не передал текст размышлений.",
   "reasoningTokenCount": "Токены размышлений: {count}",
+  "reasoningTokensPending": "Токены размышлений: …",
   "@reasoningTokenCount": {
     "placeholders": {
       "count": {

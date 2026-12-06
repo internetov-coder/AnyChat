@@ -205,6 +205,7 @@
   "reasoningInProgress": "Thinking…",
   "reasoningTextUnavailable": "The provider did not return reasoning text.",
   "reasoningTokenCount": "Reasoning tokens: {count}",
+  "reasoningTokensPending": "Reasoning tokens: …",
   "@reasoningTokenCount": {
     "placeholders": {
       "count": {

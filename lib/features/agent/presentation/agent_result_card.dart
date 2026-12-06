@@ -69,11 +69,12 @@ class AgentResultCard extends StatelessWidget {
     );
     final isRootShell = call.tool == AgentTool.runRootShell;
     final isShell = call.tool == AgentTool.runShell || isRootShell;
-    final shellBackend = switch (result?.data) {
-      {'backend': final String name} =>
-        LinuxBackend.values.asNameMap()[name] ?? LinuxBackend.proot,
-      _ => LinuxBackend.proot,
-    };
+    final shellBackend = call.backend ??
+        switch (result?.data) {
+          {'backend': final String name} =>
+            LinuxBackend.values.asNameMap()[name] ?? LinuxBackend.proot,
+          _ => LinuxBackend.proot,
+        };
     final arg = call.argument.isEmpty ? '/' : call.argument;
     final detail = Text(
       [?status, arg].join(' · '),
