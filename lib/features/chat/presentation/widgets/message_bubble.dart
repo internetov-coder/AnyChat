@@ -46,6 +46,7 @@ class MessageBubble extends StatelessWidget {
     this.agentSteps = const [],
     this.pendingAgentCalls = const [],
     this.isAgentReply = false,
+    this.actionsEnabled = true,
   });
 
   final Message message;
@@ -64,6 +65,7 @@ class MessageBubble extends StatelessWidget {
   final List<Message> agentSteps;
   final List<AgentCall> pendingAgentCalls;
   final bool isAgentReply;
+  final bool actionsEnabled;
 
   @override
   Widget build(BuildContext context) {
@@ -236,19 +238,19 @@ class MessageBubble extends StatelessWidget {
                         ),
                       if (onEdit != null)
                         _MessageAction(
-                          onPressed: onEdit,
+                          onPressed: actionsEnabled ? onEdit : null,
                           tooltip: l10n.editMessage,
                           icon: Icons.edit_outlined,
                         ),
                       if (showBranch)
                         _MessageAction(
-                          onPressed: onBranch,
+                          onPressed: actionsEnabled ? onBranch : null,
                           tooltip: l10n.branchFromHere,
                           icon: Icons.account_tree_outlined,
                         ),
                       if (onRegenerate != null && error == null)
                         _MessageAction(
-                          onPressed: onRegenerate,
+                          onPressed: actionsEnabled ? onRegenerate : null,
                           tooltip: l10n.regenerate,
                           icon: Icons.refresh_rounded,
                         ),

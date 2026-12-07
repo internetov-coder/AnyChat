@@ -90,16 +90,13 @@ class AgentResultCard extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (isRootShell) ...[
-                if (status != null) Text(status),
-                Text(
-                  arg,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontFamily: 'monospace',
-                  ),
+              if (status != null) Text(status),
+              SelectableText(
+                arg,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontFamily: 'monospace',
                 ),
-              ] else
-                detail,
+              ),
               const SizedBox(height: 4),
               DecoratedBox(
                 decoration: BoxDecoration(

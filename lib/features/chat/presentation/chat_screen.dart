@@ -741,11 +741,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           isStreaming: isStreaming,
           isLast: isLast,
           showRegenerate: canRegenerate,
-          onEdit: actionsEnabled && message.role == 'user'
+          onEdit: message.role == 'user'
               ? () => _editMessage(chat.id, message)
               : null,
-          onBranch: actionsEnabled ? () => _branchFrom(chat.id, message) : null,
-          onRegenerate: actionsEnabled && canRegenerate
+          onBranch: () => _branchFrom(chat.id, message),
+          onRegenerate: canRegenerate
               ? () => ref
                     .read(chatSessionProvider.notifier)
                     .regenerate(
@@ -754,6 +754,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       loadAgentTools: _currentAgentTools,
                     )
               : null,
+          actionsEnabled: actionsEnabled,
           branchPager: branchPager,
           isAgentReply: session.agentReply,
           agentSteps: agentSteps[message.id] ?? const [],

@@ -256,12 +256,14 @@ abstract class ProviderAdapter {
             e.type == DioExceptionType.connectionTimeout ||
             e.type == DioExceptionType.unknown;
         if (!retryable ||
-            attempts >= 1 ||
+            attempts >= 2 ||
             (cancelToken?.isCancelled ?? false)) {
           throw ApiError.fromDio(e, format).withoutCredential(params.apiKey);
         }
         attempts++;
-        await Future<void>.delayed(const Duration(milliseconds: 250));
+        await Future<void>.delayed(
+          Duration(milliseconds: attempts == 1 ? 300 : 800),
+        );
       }
     }
 

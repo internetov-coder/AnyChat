@@ -1104,9 +1104,8 @@ class ChatSession extends _$ChatSession {
       if (token.isCancelled &&
           content.isEmpty &&
           savedReasoning == null &&
-          (reasoningTokens ?? 0) == 0 &&
-          retryMessageId == null) {
-        await repo.deleteMessage(assistantId);
+          (reasoningTokens ?? 0) == 0) {
+        if (retryMessageId == null) await repo.deleteMessage(assistantId);
       } else {
         await repo.setContent(
           assistantId,

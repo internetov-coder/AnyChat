@@ -226,7 +226,7 @@ internal class LinuxEnvironment(private val context: Context) {
         val staging = staging(distro)
         val archive = File.createTempFile("linux-$distro-", ".tar.gz", context.cacheDir)
         try {
-            deleteTree(staging)
+            deleteEnvironment(staging)
             check(staging.mkdir())
             download(archive, distro)
             LinuxArchive.extract(archive, staging)
@@ -241,9 +241,9 @@ internal class LinuxEnvironment(private val context: Context) {
             if (root.isDirectory) Os.rename(root.path, backup.path)
             try {
                 Os.rename(staging.path, root.path)
-                ready(distro).writeText(if (distro == "debian") "bookworm\n" else "3.25.0\n")
+                ready(distro).writeText(if (distro == "debian") "13\n" else "3.25.0\n")
             } catch (exception: Exception) {
-                deleteTree(root)
+                deleteEnvironment(root)
                 restorePreviousRoot(distro)
                 throw exception
             }
@@ -251,7 +251,7 @@ internal class LinuxEnvironment(private val context: Context) {
             return CommandResult(0)
         } finally {
             archive.delete()
-            deleteTree(staging)
+            deleteEnvironment(staging)
         }
     }
 
@@ -261,9 +261,9 @@ internal class LinuxEnvironment(private val context: Context) {
         val staging = staging(distro)
         unmountRootfs(root, backup, staging)
         ready(distro).delete()
-        deleteTree(backup)
-        deleteTree(root)
-        deleteTree(staging)
+        deleteEnvironment(backup)
+        deleteEnvironment(root)
+        deleteEnvironment(staging)
         return CommandResult(0)
     }
 
@@ -271,12 +271,35 @@ internal class LinuxEnvironment(private val context: Context) {
         val backup = backup(distro)
         if (!backup.exists()) return
         try {
-            deleteTree(backup)
+            deleteEnvironment(backup)
         } catch (_: Exception) {
             val trash = File(base, "$distro.trash-${System.currentTimeMillis()}")
             Os.rename(backup.path, trash.path)
-            runCatching { deleteTree(trash) }
+            runCatching { deleteEnvironment(trash) }
         }
+    }
+
+    private fun deleteEnvironment(file: File) {
+        if (!file.exists()) return
+        try {
+            deleteTree(file)
+            if (!file.exists()) return
+        } catch (_: Exception) {
+            // Chroot package managers can leave root-owned files behind.
+        }
+        val su = findSu() ?: throw IllegalStateException("Could not remove ${file.name}")
+        val basePath = base.canonicalFile.path + File.separator
+        val target = file.canonicalFile.path
+        check(target.startsWith(basePath)) { "Refusing to remove outside the Linux folder" }
+        val result = runHost(
+            listOf(su, "-M", "-c", "rm -rf -- ${shellQuote(target)}"),
+            60,
+            4096,
+        )
+        check(result.exitCode == 0 || !file.exists()) {
+            result.stderr.ifBlank { "Could not remove ${file.name}" }
+        }
+        check(!file.exists()) { "Could not remove ${file.name}" }
     }
 
     private fun download(archive: File, distro: String) {
@@ -646,9 +669,9 @@ internal class LinuxEnvironment(private val context: Context) {
             "d5b86450b26f7c28fd3a9384615e5b7054d1fb16addcabd8444478598dfb7672"
         private const val debianUrl =
             "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/" +
-                "dist-arm64v8/bookworm/slim/oci/blobs/rootfs.tar.gz"
+                "dist-arm64v8/trixie/slim/oci/blobs/rootfs.tar.gz"
         private const val debianSha256 =
-            "7f1aa0b5c351d0542b2066749ed47608e5873bcdd1fd14f4df6f0a05cac02f8e"
+            "48fb00926fe468d83ca04ee6775f36350d17e0f328dfcb03aadb5de0c52ae3f6"
     }
 }
 
