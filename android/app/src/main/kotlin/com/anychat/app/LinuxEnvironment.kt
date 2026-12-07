@@ -292,7 +292,7 @@ internal class LinuxEnvironment(private val context: Context) {
         val target = file.canonicalFile.path
         check(target.startsWith(basePath)) { "Refusing to remove outside the Linux folder" }
         val result = runHost(
-            listOf(su, "-M", "-c", "rm -rf -- ${shellQuote(target)}"),
+            listOf(su.path, "-M", "-c", "rm -rf -- ${shellQuote(target)}"),
             60,
             4096,
         )
