@@ -1,7 +1,7 @@
 name: anychat
 description: AnyChat - a personal LLM chat client with transparent context control.
 publish_to: "none"
-version: 1.0.3+6
+version: 1.0.3+7
 
 environment:
   sdk: ^3.13.0

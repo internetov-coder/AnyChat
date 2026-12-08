@@ -20,3 +20,11 @@ Stream<List<Branch>> chatBranches(Ref ref, int chatId) =>
 @riverpod
 Stream<List<Message>> chatMessages(Ref ref, int chatId) =>
     ref.watch(messageRepositoryProvider).watchMessages(chatId);
+
+@riverpod
+Stream<List<Message>> chatBranchMessages(Ref ref, int chatId, int branchId) =>
+    ref.watch(messageRepositoryProvider).watchBranchMessages(branchId);
+
+@riverpod
+Stream<List<Message>> chatMessageIndex(Ref ref, int chatId) =>
+    ref.watch(messageRepositoryProvider).watchMessageIndex(chatId);

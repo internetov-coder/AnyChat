@@ -87,7 +87,13 @@ void main() {
             chatRepositoryProvider.overrideWithValue(_ChatRepositoryFake()),
             customProvidersProvider.overrideWith((ref) => Stream.value([])),
             chatByIdProvider(1).overrideWith((ref) => chat.stream),
-            chatMessagesProvider(1).overrideWith((ref) => messages.stream),
+            chatBranchMessagesProvider(
+              1,
+              1,
+            ).overrideWith((ref) => messages.stream),
+            chatMessageIndexProvider(
+              1,
+            ).overrideWith((ref) => messages.stream),
             chatBranchesProvider(1).overrideWith((ref) => Stream.value([])),
           ],
           child: MaterialApp(
@@ -121,6 +127,7 @@ void main() {
       chat.add(
         Chat(id: 1, title: 'First message', activeBranchId: 1, createdAt: now),
       );
+      await tester.pump();
       messages.add([
         Message(
           id: 1,

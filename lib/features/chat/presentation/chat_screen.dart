@@ -438,9 +438,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final chatAsync = chatId == null
         ? null
         : ref.watch(chatByIdProvider(chatId));
-    final messagesAsync = chatId == null
-        ? null
-        : ref.watch(chatMessagesProvider(chatId));
     final branches = chatId == null
         ? const <Branch>[]
         : ref.watch(chatBranchesProvider(chatId)).value ?? const <Branch>[];
@@ -453,23 +450,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       });
     }
     final branchId = chat?.activeBranchId;
-    final allMessages = messagesAsync?.value ?? const <Message>[];
-    final messages = branchId == null
-        ? const <Message>[]
-        : allMessages
-              .where((message) => message.branchId == branchId)
-              .toList();
-    final operationActive = session.isStreaming || session.busy;
+    final branchMessagesAsync = chatId != null && branchId != null
+        ? ref.watch(chatBranchMessagesProvider(chatId, branchId))
+        : null;
+    final indexAsync = chatId == null
+        ? null
+        : ref.watch(chatMessageIndexProvider(chatId));
+    final indexMessages = indexAsync?.value ?? const <Message>[];
     var viewBranchId = branchId;
-    var viewMessages = messages;
-    if (operationActive && viewMessages.isEmpty && allMessages.isNotEmpty) {
-      final fallback = _displayBranchId ?? allMessages.last.branchId;
-      final fallbackMessages = allMessages
-          .where((message) => message.branchId == fallback)
-          .toList();
-      if (fallbackMessages.isNotEmpty) {
-        viewBranchId = fallback;
-        viewMessages = fallbackMessages;
+    var viewMessages = branchMessagesAsync?.value ?? const <Message>[];
+    if (session.isStreaming || session.busy) {
+      if (viewMessages.isEmpty && indexMessages.isNotEmpty) {
+        final fallback = _displayBranchId ?? indexMessages.last.branchId;
+        if (fallback != branchId) {
+          final fallbackMessages =
+              ref
+                  .watch(chatBranchMessagesProvider(chatId!, fallback))
+                  .value ??
+              const <Message>[];
+          if (fallbackMessages.isNotEmpty) {
+            viewBranchId = fallback;
+            viewMessages = fallbackMessages;
+          }
+        }
       }
     }
     if (viewMessages.isNotEmpty) _displayBranchId = viewBranchId;
@@ -502,8 +505,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 session.streamingChatId == chatId));
 
     final Widget conversation;
-    if (chatAsync?.error != null || messagesAsync?.error != null) {
-      final error = chatAsync?.error ?? messagesAsync?.error;
+    if (chatAsync?.error != null || branchMessagesAsync?.error != null) {
+      final error = chatAsync?.error ?? branchMessagesAsync?.error;
       conversation = Center(
         key: const ValueKey('chat-error'),
         child: SingleChildScrollView(
@@ -518,8 +521,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 if (chatAsync?.error != null) {
                   ref.invalidate(chatByIdProvider(chatId));
                 }
-                if (messagesAsync?.error != null) {
-                  ref.invalidate(chatMessagesProvider(chatId));
+                if (branchMessagesAsync?.error != null && branchId != null) {
+                  ref.invalidate(
+                    chatBranchMessagesProvider(chatId, branchId),
+                  );
                 }
               },
               child: Text(l10n.retry),
@@ -529,7 +534,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       );
     } else if (chatId != null &&
         _firstSendChatId != chatId &&
-        (chat == null || messagesAsync?.hasValue != true)) {
+        (chat == null || branchMessagesAsync?.hasValue != true)) {
       conversation = const Center(
         key: ValueKey('chat-loading'),
         child: CircularProgressIndicator(),
@@ -543,7 +548,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       conversation = _buildTimeline(
         chat,
         viewMessages,
-        messagesAsync!.value!,
+        indexMessages,
         branches,
         session,
         viewBranchId,
@@ -640,7 +645,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Widget _buildTimeline(
     Chat chat,
     List<Message> messages,
-    List<Message> allMessages,
+    List<Message> indexMessages,
     List<Branch> branches,
     _SessionView session,
     int? branchId,
@@ -656,7 +661,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ?.id;
     final replyVariants = answerVariants(
       branches: branches,
-      messages: allMessages,
+      messages: indexMessages,
       activeBranchId: branchId,
     );
 
@@ -665,15 +670,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       search:
       for (final sibling in branches) {
         if (sibling.id == branchId) continue;
-        final other = allMessages
+        final other = indexMessages
             .where((Message m) => m.branchId == sibling.id)
             .toList();
         final n = messages.length < other.length
             ? messages.length
             : other.length;
         for (var i = 0; i < n; i++) {
-          if (messages[i].role != other[i].role ||
-              messages[i].content != other[i].content) {
+          if (messages[i].role != other[i].role) {
             anchor = messages[i];
             break search;
           }

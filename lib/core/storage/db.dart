@@ -74,11 +74,14 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.memory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) async => m.createAll(),
+    onCreate: (m) async {
+      await m.createAll();
+      await _ensureIndexes();
+    },
     onUpgrade: (m, from, to) async {
       if (from < 2) {
         await m.addColumn(messages, messages.attachments);
@@ -110,8 +113,25 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(providersConfig, providersConfig.format);
         await _backfillCustomProviders();
       }
+      if (from < 10) {
+        await _ensureIndexes();
+      }
     },
   );
+
+  /// Speeds up the per-chat and per-branch lookups used while opening a chat
+  /// and streaming replies. Safe to call repeatedly.
+  Future<void> _ensureIndexes() async {
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_messages_chat_id ON messages (chat_id)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_messages_branch_id ON messages (branch_id)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_branches_chat_id ON branches (chat_id)',
+    );
+  }
 
   /// Fills the new custom-provider columns for rows created while presets
   /// still existed (keeps the stored API keys working under the same id).
