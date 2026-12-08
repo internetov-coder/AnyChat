@@ -67,6 +67,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _focus = FocusNode();
   Key _composerKey = UniqueKey();
   int? _firstSendChatId;
+  int? _displayBranchId;
   bool _menuOperation = false;
 
   bool get _agentEnabled =>
@@ -76,6 +77,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void didUpdateWidget(covariant ChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.chatId == widget.chatId) return;
+    _displayBranchId = null;
     if (widget.chatId != null && widget.chatId == _firstSendChatId) return;
     _firstSendChatId = null;
     _composerKey = UniqueKey();
@@ -444,11 +446,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       });
     }
     final branchId = chat?.activeBranchId;
+    final allMessages = messagesAsync?.value ?? const <Message>[];
     final messages = branchId == null
         ? const <Message>[]
-        : (messagesAsync?.value ?? const <Message>[])
+        : allMessages
               .where((message) => message.branchId == branchId)
               .toList();
+    final operationActive = session.isStreaming || session.busy;
+    var viewBranchId = branchId;
+    var viewMessages = messages;
+    if (operationActive && viewMessages.isEmpty && allMessages.isNotEmpty) {
+      final fallback = _displayBranchId ?? allMessages.last.branchId;
+      final fallbackMessages = allMessages
+          .where((message) => message.branchId == fallback)
+          .toList();
+      if (fallbackMessages.isNotEmpty) {
+        viewBranchId = fallback;
+        viewMessages = fallbackMessages;
+      }
+    }
+    if (viewMessages.isNotEmpty) _displayBranchId = viewBranchId;
     final settings =
         ref.watch(settingsControllerProvider).value ?? const AppSettings();
     final chatPrompt = chat?.systemPrompt;
@@ -459,7 +476,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         chatId != null && session.streamingChatId == chatId;
     final usage = computeContextUsage(
       settings,
-      messages,
+      viewMessages,
       systemPrompt,
       includeAgentTools: _agentEnabled,
       requestUsage: currentStreaming ? session.requestUsage : null,
@@ -508,7 +525,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         key: ValueKey('chat-loading'),
         child: CircularProgressIndicator(),
       );
-    } else if (chat == null || messages.isEmpty) {
+    } else if (chat == null || viewMessages.isEmpty) {
       conversation = ChatWelcome(
         key: const ValueKey('chat-welcome'),
         onPrompt: chatId == null && !keyboardVisible ? _insertPrompt : null,
@@ -516,10 +533,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     } else {
       conversation = _buildTimeline(
         chat,
-        messages,
+        viewMessages,
         messagesAsync!.value!,
         branches,
         session,
+        viewBranchId,
       );
     }
 
@@ -616,8 +634,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     List<Message> allMessages,
     List<Branch> branches,
     _SessionView session,
+    int? branchId,
   ) {
-    final branchId = chat.activeBranchId;
     final agentSteps = agentStepsByReply(messages);
     final nestedTools = {
       for (final steps in agentSteps.values)
@@ -673,7 +691,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final animateInitialMessages = _firstSendChatId == chat.id;
     _firstSendChatId = null;
     return ChatTimeline(
-      key: ValueKey((chat.id, branchId)),
+      key: ValueKey(('chat-timeline', chat.id)),
+      branchId: branchId,
       messages: [
         for (final message in messages)
           if (!nestedTools.contains(message.id)) message,
@@ -697,14 +716,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         }
         final isLast = message.id == lastMessageId;
         final isAssistant = message.role == 'assistant';
+        final completing =
+            !session.isStreaming &&
+            message.id == session.streamingMessageId &&
+            message.content.isEmpty &&
+            session.streamText.isNotEmpty;
         final isStreaming =
-            session.isStreaming && session.streamingMessageId == message.id;
+            (session.isStreaming && session.streamingMessageId == message.id) ||
+            completing;
         final variants =
             replyVariants[message.id] ??
             (message.id == anchorId
                 ? branches.map((branch) => branch.id).toList()
                 : null);
         final actionsEnabled = !session.isStreaming && !session.busy;
+        final awaitingReply =
+            session.busy && !session.isStreaming && isAssistant && isLast;
         final canRegenerate = isAssistant;
         BranchPager? branchPager;
         if (variants != null) {
@@ -755,6 +782,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     )
               : null,
           actionsEnabled: actionsEnabled,
+          awaitingReply: awaitingReply,
           branchPager: branchPager,
           isAgentReply: session.agentReply,
           agentSteps: agentSteps[message.id] ?? const [],

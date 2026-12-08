@@ -12,11 +12,13 @@ class ChatTimeline extends StatefulWidget {
     super.key,
     required this.messages,
     required this.itemBuilder,
+    this.branchId,
     this.animateInitialMessages = false,
   });
 
   final List<Message> messages;
   final Widget Function(Message message, int index) itemBuilder;
+  final int? branchId;
   final bool animateInitialMessages;
 
   @override
@@ -43,6 +45,12 @@ class _ChatTimelineState extends State<ChatTimeline> {
   @override
   void didUpdateWidget(covariant ChatTimeline oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.branchId != oldWidget.branchId) {
+      _appearing.clear();
+      _followBottom = true;
+      _scrollToBottom(immediate: true);
+      return;
+    }
     final oldLast = oldWidget.messages.lastOrNull?.id;
     final newLast = widget.messages.lastOrNull?.id;
     if (oldLast == newLast) {

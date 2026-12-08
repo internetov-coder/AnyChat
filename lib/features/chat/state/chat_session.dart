@@ -1014,7 +1014,14 @@ class ChatSession extends _$ChatSession {
             model: session.model,
           );
         }
-        if (state.lastIssue == null) state = const ChatSessionState();
+        if (state.lastIssue == null) {
+          // Keep the final text attached to the row until the stored content
+          // reaches the UI, so an empty bubble never flashes after streaming.
+          state = ChatSessionState(
+            streamingMessageId: id,
+            streamText: visibleAnswer,
+          );
+        }
       }
     }
   }
@@ -1136,7 +1143,12 @@ class ChatSession extends _$ChatSession {
       );
     }
     state = failure == null
-        ? const ChatSessionState()
+        ? ChatSessionState(
+            streamingMessageId: assistantId,
+            streamText: content,
+            streamReasoning: reasoningText,
+            reasoningTokens: reasoningTokens,
+          )
         : ChatSessionState(
             lastError: failure,
             failedMessageId: assistantId,

@@ -649,4 +649,44 @@ void main() {
       );
     }
   }
+
+  testWidgets('an empty reply shows generating instead of no reply text', (
+    tester,
+  ) async {
+    Widget bubble({required bool awaitingReply}) => MaterialApp(
+      locale: const Locale('en'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: Scaffold(
+        body: MessageBubble(
+          message: Message(
+            id: 1,
+            chatId: 1,
+            branchId: 1,
+            role: 'assistant',
+            content: '',
+            createdAt: DateTime.utc(2026),
+          ),
+          streamingText: '',
+          isStreaming: false,
+          isLast: true,
+          showRegenerate: false,
+          awaitingReply: awaitingReply,
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(bubble(awaitingReply: true));
+    await tester.pumpAndSettle();
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(MessageBubble)),
+    );
+    expect(find.text(l10n.generating), findsOneWidget);
+    expect(find.text(l10n.emptyReply), findsNothing);
+
+    await tester.pumpWidget(bubble(awaitingReply: false));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.emptyReply), findsOneWidget);
+    expect(find.text(l10n.generating), findsNothing);
+  });
 }

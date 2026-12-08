@@ -47,6 +47,7 @@ class MessageBubble extends StatelessWidget {
     this.pendingAgentCalls = const [],
     this.isAgentReply = false,
     this.actionsEnabled = true,
+    this.awaitingReply = false,
   });
 
   final Message message;
@@ -66,6 +67,7 @@ class MessageBubble extends StatelessWidget {
   final List<AgentCall> pendingAgentCalls;
   final bool isAgentReply;
   final bool actionsEnabled;
+  final bool awaitingReply;
 
   @override
   Widget build(BuildContext context) {
@@ -94,9 +96,10 @@ class MessageBubble extends StatelessWidget {
         : reasoningTokens ?? message.reasoningTokens;
     final showReasoning =
         !isUser && (reasoning.isNotEmpty || (tokens ?? 0) > 0);
+    final pending = generating || (awaitingReply && error == null);
     final agentThinking =
         isAgentReply &&
-        generating &&
+        pending &&
         text.trim().isEmpty &&
         pendingAgentCalls.isEmpty;
     final showCopy = !generating && text.trim().isNotEmpty;
@@ -143,7 +146,7 @@ class MessageBubble extends StatelessWidget {
         for (final call in pendingAgentCalls)
           AgentResultCard(call: call, inline: true),
       ],
-      if (generating &&
+      if (pending &&
           text.isEmpty &&
           !showReasoning &&
           !agentThinking &&
@@ -151,7 +154,7 @@ class MessageBubble extends StatelessWidget {
         Text(l10n.generating, style: generatingStyle)
       else if (text.isNotEmpty && pendingAgentCalls.isEmpty)
         _MessageBody(content: text, isUser: isUser, streaming: generating)
-      else if (!generating &&
+      else if (!pending &&
           error == null &&
           !isUser &&
           !showReasoning &&
