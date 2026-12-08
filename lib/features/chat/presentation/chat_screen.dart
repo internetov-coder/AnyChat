@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -39,7 +41,6 @@ typedef _SessionView = ({
   bool isStreaming,
   int? streamingChatId,
   int? streamingMessageId,
-  String streamText,
   bool hasReasoning,
   int? reasoningTokens,
   UsageSnapshot? requestUsage,
@@ -397,7 +398,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           isStreaming: s.isStreaming,
           streamingChatId: s.streamingChatId,
           streamingMessageId: s.streamingMessageId,
-          streamText: s.streamText,
           hasReasoning: s.streamReasoning.isNotEmpty,
           reasoningTokens: s.reasoningTokens,
           requestUsage: s.requestUsage,
@@ -412,20 +412,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ),
       ),
     );
-    ref.listen(chatSessionProvider, (previous, next) {
-      if (!next.hasFailure || next.failedMessageId != null) return;
-      if (identical(previous?.lastError, next.lastError) &&
-          previous?.lastIssue == next.lastIssue) {
-        return;
-      }
-      final issue = next.lastIssue;
-      showChatError(
-        context,
-        issue != null
-            ? _issueMessage(l10n, issue)
-            : localizeApiError(l10n, next.lastError!),
-      );
-    });
+    ref.listen(
+      chatSessionProvider.select(
+        (s) => (s.lastError, s.lastIssue, s.failedMessageId),
+      ),
+      (previous, next) {
+        final (error, issue, failedMessageId) = next;
+        if (error == null && issue == null) return;
+        if (failedMessageId != null) return;
+        if (previous != null &&
+            identical(previous.$1, error) &&
+            previous.$2 == issue) {
+          return;
+        }
+        showChatError(
+          context,
+          issue != null
+              ? _issueMessage(l10n, issue)
+              : localizeApiError(l10n, error!),
+        );
+      },
+    );
 
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     final chatAsync = chatId == null
@@ -483,7 +490,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       requestInputEstimate: currentStreaming
           ? session.requestInputEstimate
           : null,
-      liveReply: currentStreaming ? session.streamText : '',
+      liveReply: currentStreaming
+          ? ref.read(chatSessionProvider).streamText
+          : '',
     );
     final busy = session.isStreaming || session.busy;
     final canStop =
@@ -716,11 +725,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         }
         final isLast = message.id == lastMessageId;
         final isAssistant = message.role == 'assistant';
+        final liveState = ref.read(chatSessionProvider);
         final completing =
             !session.isStreaming &&
             message.id == session.streamingMessageId &&
             message.content.isEmpty &&
-            session.streamText.isNotEmpty;
+            liveState.streamText.isNotEmpty;
         final isStreaming =
             (session.isStreaming && session.streamingMessageId == message.id) ||
             completing;
@@ -752,14 +762,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         }
         final hasLiveReasoning =
             isStreaming || session.failedMessageId == message.id;
-        return MessageBubble(
+        Widget buildBubble(String streamingText) => MessageBubble(
           message: message,
           requestError: session.failedMessageId == message.id
               ? session.lastError
               : null,
-          streamingText: session.streamText,
+          streamingText: streamingText,
           streamingReasoning: hasLiveReasoning
-              ? ref.read(chatSessionProvider).streamReasoning
+              ? liveState.streamReasoning
               : null,
           liveReasoning: hasLiveReasoning
               ? ref.read(chatSessionProvider.notifier).liveReasoning
@@ -788,6 +798,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           agentSteps: agentSteps[message.id] ?? const [],
           pendingAgentCalls: isStreaming ? session.pendingAgentCalls : const [],
         );
+        if (hasLiveReasoning) {
+          return _LiveReplyText(
+            key: ValueKey(('live-reply', message.id)),
+            builder: buildBubble,
+          );
+        }
+        return buildBubble('');
       },
     );
   }
@@ -873,5 +890,63 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ChatIssue.agentToolLimit => l10n.agentToolLimit,
       ChatIssue.agentInvalidToolCall => l10n.agentInvalidToolCall,
     };
+  }
+}
+
+/// Rebuilds only the actively streaming reply as text arrives, so a long
+/// conversation is not rebuilt on every token. Updates are coalesced to keep
+/// the text redraw smooth and cheap.
+class _LiveReplyText extends ConsumerStatefulWidget {
+  const _LiveReplyText({super.key, required this.builder});
+
+  final Widget Function(String text) builder;
+
+  @override
+  ConsumerState<_LiveReplyText> createState() => _LiveReplyTextState();
+}
+
+class _LiveReplyTextState extends ConsumerState<_LiveReplyText> {
+  static const _minInterval = Duration(milliseconds: 40);
+  late final ValueNotifier<String> _text;
+  Timer? _timer;
+  DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
+
+  @override
+  void initState() {
+    super.initState();
+    _text = ValueNotifier<String>(ref.read(chatSessionProvider).streamText);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _push(String value) {
+    final now = DateTime.now();
+    if (now.difference(_last) >= _minInterval) {
+      _last = now;
+      _text.value = value;
+      return;
+    }
+    _timer?.cancel();
+    _timer = Timer(_minInterval, () {
+      _last = DateTime.now();
+      _text.value = value;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(
+      chatSessionProvider.select((state) => state.streamText),
+      (_, next) => _push(next),
+    );
+    return ValueListenableBuilder<String>(
+      valueListenable: _text,
+      builder: (context, value, _) => widget.builder(value),
+    );
   }
 }
