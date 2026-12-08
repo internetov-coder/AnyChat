@@ -75,6 +75,25 @@ void main() {
       );
     });
 
+    test('deepseek flash tiers are vision-capable, pro is not', () {
+      expect(
+        inferMediaModalities('deepseek-flash'),
+        contains(ModelModality.image),
+      );
+      expect(
+        inferMediaModalities('deepseek-v4-flash'),
+        contains(ModelModality.image),
+      );
+      expect(
+        inferMediaModalities('deepseek-v4-flash-vision-exp'),
+        contains(ModelModality.image),
+      );
+      expect(
+        inferMediaModalities('deepseek-v4-pro'),
+        isNot(contains(ModelModality.image)),
+      );
+    });
+
     test('vision and gemini models get media modalities', () {
       expect(
         inferMediaModalities('gpt-4o-mini'),

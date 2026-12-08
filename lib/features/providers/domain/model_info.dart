@@ -26,6 +26,10 @@ Set<ModelModality> inferMediaModalities(String modelId) {
     'qwen2-vl',
     'qwen3-vl',
     'multimodal',
+    // DeepSeek: the Flash tiers accept image input; the Pro tier does not.
+    'deepseek-flash',
+    'deepseek-v4-flash',
+    'deepseek-vl',
   ];
   if (imageMarkers.any(has)) {
     out.add(ModelModality.image);

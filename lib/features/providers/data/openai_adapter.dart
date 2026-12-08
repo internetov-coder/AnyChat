@@ -234,6 +234,8 @@ class OpenAIAdapter extends ProviderAdapter {
       for (final value in values) {
         switch ('$value'.toLowerCase()) {
           case 'image':
+          case 'vision':
+          case 'image_input':
             out.add(ModelModality.image);
           case 'video':
             out.add(ModelModality.video);
@@ -245,15 +247,50 @@ class OpenAIAdapter extends ProviderAdapter {
       }
     }
 
+    void addModalityString(Object? value) {
+      if (value is! String) return;
+      final text = value.toLowerCase();
+      if (text.contains('image') || text.contains('vision')) {
+        out.add(ModelModality.image);
+      }
+      if (text.contains('video')) out.add(ModelModality.video);
+      if (text.contains('audio')) out.add(ModelModality.audio);
+    }
+
     final modalities = item['modalities'];
     if (modalities is Map) {
       addAll(modalities['input']);
     } else if (modalities is Iterable) {
       addAll(modalities);
     }
+    addAll(item['input_modalities']);
+
     final architecture = item['architecture'];
     if (architecture is Map) {
       addAll(architecture['input_modalities']);
+      addAll(architecture['modalities']);
+      addModalityString(architecture['modality']);
+    }
+
+    // Some gateways expose capabilities as flags or a list of strings.
+    final capabilities = item['capabilities'];
+    if (capabilities is Map) {
+      if (capabilities['vision'] == true || capabilities['image'] == true) {
+        out.add(ModelModality.image);
+      }
+      if (capabilities['video'] == true) out.add(ModelModality.video);
+      if (capabilities['audio'] == true) out.add(ModelModality.audio);
+      addAll(capabilities['input']);
+    } else {
+      addAll(capabilities);
+    }
+    for (final flag in const <String>[
+      'supports_vision',
+      'vision',
+      'image_input',
+      'supports_image_input',
+    ]) {
+      if (item[flag] == true) out.add(ModelModality.image);
     }
     return out;
   }

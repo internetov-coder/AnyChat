@@ -168,6 +168,21 @@ void main() {
       );
     });
 
+    test('infers DeepSeek vision from model ids and capability flags', () {
+      final models = adapter.parseModels(
+        '{"data":['
+        '{"id":"deepseek-flash"},'
+        '{"id":"deepseek-v4-pro"},'
+        '{"id":"gateway/vision-model","capabilities":["vision"]},'
+        '{"id":"gateway/flag-model","supports_vision":true}]}',
+      );
+      expect(models, hasLength(4));
+      expect(models[0].modalities, contains(ModelModality.image));
+      expect(models[1].modalities, isNot(contains(ModelModality.image)));
+      expect(models[2].modalities, contains(ModelModality.image));
+      expect(models[3].modalities, contains(ModelModality.image));
+    });
+
     test('parses input modalities from gateway catalogs', () {
       final models = adapter.parseModels(
         '{"data":['
