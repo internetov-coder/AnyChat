@@ -107,6 +107,27 @@ class MessageRepository {
     ]);
   });
 
+  Future<void> updateMessageContent(int messageId, String content) {
+    return (_db.update(
+      _db.messages,
+    )..where((t) => t.id.equals(messageId))).write(
+      MessagesCompanion(content: Value(content)),
+    );
+  }
+
+  /// Removes everything that followed [messageId] in the branch, used when an
+  /// edited or regenerated message replaces the tail in place.
+  Future<void> deleteMessagesAfter({
+    required int branchId,
+    required int messageId,
+  }) {
+    return (_db.delete(_db.messages)..where(
+          (t) =>
+              t.branchId.equals(branchId) & t.id.isBiggerThanValue(messageId),
+        ))
+        .go();
+  }
+
   Future<void> setContent(
     int messageId,
     String content, {

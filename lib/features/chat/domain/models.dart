@@ -146,6 +146,24 @@ class Message {
 
   final DateTime createdAt;
 
+  /// Copy with fresh content, used to show the streamed answer until the
+  /// stored row catches up.
+  Message withContent(String newContent, {String? newReasoning}) => Message(
+    id: id,
+    chatId: chatId,
+    branchId: branchId,
+    parentId: parentId,
+    role: role,
+    content: newContent,
+    reasoningText: newReasoning ?? reasoningText,
+    reasoningTokens: reasoningTokens,
+    model: model,
+    errorType: errorType,
+    errorDetails: errorDetails,
+    attachments: attachments,
+    createdAt: createdAt,
+  );
+
   factory Message.fromRow(db.Message row) => Message(
     id: row.id,
     chatId: row.chatId,

@@ -24,7 +24,6 @@ import '../../home/chat_drawer.dart';
 import '../../providers/data/provider_adapter.dart';
 import '../../settings/app_settings.dart';
 import '../../settings/state/settings_controller.dart';
-import '../domain/answer_variants.dart';
 import '../domain/agent_timeline.dart';
 import '../domain/models.dart';
 import '../state/chat_providers.dart';
@@ -453,25 +452,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final branchMessagesAsync = chatId != null && branchId != null
         ? ref.watch(chatBranchMessagesProvider(chatId, branchId))
         : null;
-    final indexAsync = chatId == null
-        ? null
-        : ref.watch(chatMessageIndexProvider(chatId));
-    final indexMessages = indexAsync?.value ?? const <Message>[];
     var viewBranchId = branchId;
     var viewMessages = branchMessagesAsync?.value ?? const <Message>[];
     if (session.isStreaming || session.busy) {
-      if (viewMessages.isEmpty && indexMessages.isNotEmpty) {
-        final fallback = _displayBranchId ?? indexMessages.last.branchId;
-        if (fallback != branchId) {
-          final fallbackMessages =
-              ref
-                  .watch(chatBranchMessagesProvider(chatId!, fallback))
-                  .value ??
-              const <Message>[];
-          if (fallbackMessages.isNotEmpty) {
-            viewBranchId = fallback;
-            viewMessages = fallbackMessages;
-          }
+      final fallback = _displayBranchId;
+      if (viewMessages.isEmpty && fallback != null && fallback != branchId) {
+        final fallbackMessages =
+            ref
+                .watch(chatBranchMessagesProvider(chatId!, fallback))
+                .value ??
+            const <Message>[];
+        if (fallbackMessages.isNotEmpty) {
+          viewBranchId = fallback;
+          viewMessages = fallbackMessages;
         }
       }
     }
@@ -548,8 +541,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       conversation = _buildTimeline(
         chat,
         viewMessages,
-        indexMessages,
-        branches,
         session,
         viewBranchId,
       );
@@ -645,8 +636,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Widget _buildTimeline(
     Chat chat,
     List<Message> messages,
-    List<Message> indexMessages,
-    List<Branch> branches,
     _SessionView session,
     int? branchId,
   ) {
@@ -659,48 +648,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         .where((message) => message.role != 'tool')
         .firstOrNull
         ?.id;
-    final replyVariants = answerVariants(
-      branches: branches,
-      messages: indexMessages,
-      activeBranchId: branchId,
-    );
-
-    Message? anchor;
-    if (replyVariants.isEmpty && branches.length > 1) {
-      search:
-      for (final sibling in branches) {
-        if (sibling.id == branchId) continue;
-        final other = indexMessages
-            .where((Message m) => m.branchId == sibling.id)
-            .toList();
-        final n = messages.length < other.length
-            ? messages.length
-            : other.length;
-        for (var i = 0; i < n; i++) {
-          if (messages[i].role != other[i].role) {
-            anchor = messages[i];
-            break search;
-          }
-        }
-      }
-      if (anchor == null) {
-        for (var i = messages.length - 1; i >= 0; i--) {
-          if (messages[i].role == 'assistant') {
-            anchor = messages[i];
-            break;
-          }
-        }
-      } else if (anchor.role != 'assistant') {
-        final start = messages.indexOf(anchor);
-        for (var i = start; i < messages.length; i++) {
-          if (messages[i].role == 'assistant') {
-            anchor = messages[i];
-            break;
-          }
-        }
-      }
-    }
-    final anchorId = anchor?.id;
     final animateInitialMessages = _firstSendChatId == chat.id;
     _firstSendChatId = null;
     return ChatTimeline(
@@ -730,44 +677,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         final isLast = message.id == lastMessageId;
         final isAssistant = message.role == 'assistant';
         final liveState = ref.read(chatSessionProvider);
-        final completing =
-            !session.isStreaming &&
-            message.id == session.streamingMessageId &&
-            message.content.isEmpty &&
-            liveState.streamText.isNotEmpty;
         final isStreaming =
-            (session.isStreaming && session.streamingMessageId == message.id) ||
-            completing;
-        final variants =
-            replyVariants[message.id] ??
-            (message.id == anchorId
-                ? branches.map((branch) => branch.id).toList()
-                : null);
+            session.isStreaming && session.streamingMessageId == message.id;
+        // The stored row can lag behind the stream by a frame or two. Show the
+        // streamed text meanwhile so the old answer never flashes back.
+        final stale = !session.isStreaming &&
+            message.id == session.streamingMessageId &&
+            liveState.streamText.isNotEmpty &&
+            message.content != liveState.streamText;
+        final displayMessage = stale
+            ? message.withContent(
+                liveState.streamText,
+                newReasoning: liveState.streamReasoning.isNotEmpty
+                    ? liveState.streamReasoning
+                    : null,
+              )
+            : message;
         final actionsEnabled = !session.isStreaming && !session.busy;
         final awaitingReply =
             session.busy && !session.isStreaming && isAssistant && isLast;
         final canRegenerate = isAssistant;
-        BranchPager? branchPager;
-        if (variants != null) {
-          final selected = variants.indexOf(branchId ?? -1);
-          if (selected >= 0) {
-            final canSwitch = actionsEnabled;
-            branchPager = (
-              current: selected + 1,
-              total: variants.length,
-              onPrev: canSwitch && selected > 0
-                  ? () => _switchTo(chat.id, variants[selected - 1])
-                  : null,
-              onNext: canSwitch && selected + 1 < variants.length
-                  ? () => _switchTo(chat.id, variants[selected + 1])
-                  : null,
-            );
-          }
-        }
         final hasLiveReasoning =
             isStreaming || session.failedMessageId == message.id;
         Widget buildBubble(String streamingText) => MessageBubble(
-          message: message,
+          message: displayMessage,
           requestError: session.failedMessageId == message.id
               ? session.lastError
               : null,
@@ -797,7 +730,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               : null,
           actionsEnabled: actionsEnabled,
           awaitingReply: awaitingReply,
-          branchPager: branchPager,
           isAgentReply: session.agentReply,
           agentSteps: agentSteps[message.id] ?? const [],
           pendingAgentCalls: isStreaming ? session.pendingAgentCalls : const [],

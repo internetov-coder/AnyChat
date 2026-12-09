@@ -310,28 +310,25 @@ class ChatSession extends _$ChatSession {
         return;
       }
 
-      if (target.id == last.id && target.errorType != null) {
-        await _generateReply(
-          session,
-          history.where((message) => message.id < target.id).toList(),
-          tools: tools,
-          retryMessageId: target.id,
-          previousSteps: agentStepsByReply(history)[target.id] ?? const [],
-        );
-        return;
-      }
-
-      final chatRepo = ref.read(chatRepositoryProvider);
-      final branches = await chatRepo.getBranches(chatId);
-      final newBranchId = await chatRepo.forkBranchBefore(
-        chatId: chatId,
-        sourceBranchId: session.branchId,
+      // Regenerate in place instead of forking a new branch: drop the old
+      // answer's tail and overwrite the same row, so the conversation stays
+      // linear and attachments are not duplicated.
+      final before = history
+          .where((message) => message.id < target.id)
+          .toList();
+      await repo.deleteMessagesAfter(
+        branchId: session.branchId,
         messageId: target.id,
-        name: 'v${branches.length + 1}',
       );
-      final freshSession = session.withBranch(newBranchId);
-      final freshHistory = await repo.messagesInBranch(newBranchId);
-      await _generateReply(freshSession, freshHistory, tools: tools);
+      await _generateReply(
+        session,
+        before,
+        tools: tools,
+        retryMessageId: target.id,
+        previousSteps: target.errorType == null
+            ? const []
+            : agentStepsByReply(history)[target.id] ?? const [],
+      );
     });
   }
 
@@ -368,7 +365,6 @@ class ChatSession extends _$ChatSession {
       final session = await _openSession(chatId);
       if (session == null) return;
       try {
-        final chatRepo = ref.read(chatRepositoryProvider);
         final msgRepo = ref.read(messageRepositoryProvider);
         final original = (await msgRepo.messagesInBranch(session.branchId))
             .where(
@@ -377,23 +373,14 @@ class ChatSession extends _$ChatSession {
             .firstOrNull;
         if (original == null) return;
         final tools = await loadAgentTools?.call();
-        final branches = await chatRepo.getBranches(chatId);
-        final newBranchId = await chatRepo.forkBranchBefore(
-          chatId: chatId,
-          sourceBranchId: session.branchId,
-          messageId: messageId,
-          name: 'v${branches.length + 1}',
+        // Edit in place and replace the old tail instead of forking.
+        await msgRepo.updateMessageContent(original.id, trimmed);
+        await msgRepo.deleteMessagesAfter(
+          branchId: session.branchId,
+          messageId: original.id,
         );
-        await msgRepo.insertMessage(
-          chatId: chatId,
-          branchId: newBranchId,
-          role: 'user',
-          content: trimmed,
-          attachments: Message.encodeAttachments(original.attachments),
-        );
-        final history = await msgRepo.messagesInBranch(newBranchId);
-        final newSession = session.withBranch(newBranchId);
-        await _generateReply(newSession, history, tools: tools);
+        final history = await msgRepo.messagesInBranch(session.branchId);
+        await _generateReply(session, history, tools: tools);
       } catch (e) {
         _setUnknownFailure(e);
       }
