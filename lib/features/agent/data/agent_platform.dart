@@ -112,6 +112,10 @@ class AgentPlatform {
     {'package': command},
   );
 
+  /// Stops the shell command currently running in the Linux environment.
+  Future<void> cancelShell() =>
+      _environment.invokeMethod<void>('cancelShell');
+
   Future<LinuxCheckResult> _run(
     String method,
     Map<String, Object?> arguments,

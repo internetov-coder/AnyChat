@@ -25,6 +25,7 @@ import kotlin.concurrent.thread
 internal class LinuxEnvironment(private val context: Context) {
     private val executor = Executors.newSingleThreadExecutor()
     private val busy = AtomicBoolean()
+    private val activeProcess = java.util.concurrent.atomic.AtomicReference<Process?>(null)
     private val handler = Handler(Looper.getMainLooper())
     private val base = File(context.filesDir, "linux")
     private val native = File(context.applicationInfo.nativeLibraryDir)
@@ -34,10 +35,15 @@ internal class LinuxEnvironment(private val context: Context) {
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         if (call.method !in setOf(
                 "probe", "checkRoot", "status", "info", "install", "reinstall", "remove",
-                "package", "describeShell", "runShell", "runRootShell",
+                "package", "describeShell", "runShell", "runRootShell", "cancelShell",
             )
         ) {
             result.notImplemented()
+            return
+        }
+        if (call.method == "cancelShell") {
+            cancelRunning()
+            result.success(true)
             return
         }
         val distro = call.argument<String>("distro") ?: "alpine"
@@ -412,15 +418,15 @@ internal class LinuxEnvironment(private val context: Context) {
             val targets = listOf("workspace", "dev/pts", "dev", "sys", "proc")
                 .map { File(directory, it).path }
             for (target in targets) {
-                if (!isMounted(target)) continue
+                if (target !in mountSnapshot()) continue
                 runSuRoot(
                     "umount -l ${shellQuote(target)}",
                     unmountTimeoutSeconds,
                     4096,
                 )
-                check(!isMounted(target)) { "Could not unmount $target" }
+                check(target !in mountSnapshot()) { "Could not unmount $target" }
             }
-            val remaining = mountTargets().filter {
+            val remaining = mountSnapshot().filter {
                 it == directory.path || it.startsWith(directory.path + "/")
             }
             check(remaining.isEmpty()) {
@@ -431,11 +437,54 @@ internal class LinuxEnvironment(private val context: Context) {
 
     private fun isMounted(target: String): Boolean = mountTargets().contains(target)
 
-    private fun mountTargets(): List<String> = runCatching {
+    private fun mountTargets(): List<String> = appMountTargets().orEmpty()
+
+    private fun appMountTargets(): List<String>? = runCatching {
         File("/proc/mounts").readLines().mapNotNull { line ->
             line.split(' ').getOrNull(1)
+        }.filter { it.isNotBlank() }
+    }.getOrNull()
+
+    /**
+     * Mounts created with `su -M` can live in a different mount namespace than
+     * the app process, so checking only `/proc/mounts` can miss them. For
+     * deletion we read both namespaces and fail closed if neither is readable.
+     */
+    private fun mountSnapshot(): List<String> {
+        val app = appMountTargets()
+        val hasRoot = findSu() != null
+        val root = if (hasRoot) rootMountTargets() else null
+        check(app != null || root != null) {
+            "Could not inspect mount points; refusing to continue"
         }
-    }.getOrDefault(emptyList())
+        check(!hasRoot || root != null) {
+            "Could not inspect the root mount namespace; refusing to continue"
+        }
+        return ((app ?: emptyList()) + (root ?: emptyList())).distinct()
+    }
+
+    private fun rootMountTargets(): List<String>? {
+        val su = findSu() ?: return null
+        val output = runHost(
+            listOf(su.path, "-M", "-c", "cat /proc/mounts"),
+            12,
+            1 shl 20,
+        ).let { result ->
+            if (result.exitCode == 0) {
+                result.stdout
+            } else {
+                val fallback = runHost(
+                    listOf(su.path, "-c", "cat /proc/mounts"),
+                    12,
+                    1 shl 20,
+                )
+                if (fallback.exitCode == 0) fallback.stdout else null
+            }
+        } ?: return null
+        return output.lines().mapNotNull { line ->
+            line.split(' ').getOrNull(1)
+        }.filter { it.isNotBlank() }
+    }
 
     private fun shellQuote(value: String): String =
         "'" + value.replace("'", "'\\''") + "'"
@@ -472,6 +521,7 @@ internal class LinuxEnvironment(private val context: Context) {
             thread(isDaemon = true) { capture.read(process.inputStream, capture.stdout) },
             thread(isDaemon = true) { capture.read(process.errorStream, capture.stderr) },
         )
+        activeProcess.set(process)
         try {
             process.outputStream.close()
             val deadline = android.os.SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(timeout)
@@ -485,7 +535,16 @@ internal class LinuxEnvironment(private val context: Context) {
             readers.forEach { it.join(1000) }
             return capture.result(exitCode, readers.any { it.isAlive })
         } finally {
+            activeProcess.compareAndSet(process, null)
             process.destroy()
+        }
+    }
+
+    /** Kills the shell currently executing so "Stop" does not leave it running. */
+    private fun cancelRunning() {
+        activeProcess.getAndSet(null)?.let { process ->
+            runCatching { process.destroy() }
+            runCatching { process.destroyForcibly() }
         }
     }
 
@@ -558,6 +617,7 @@ internal class LinuxEnvironment(private val context: Context) {
             thread(isDaemon = true) { capture.read(process.inputStream, capture.stdout) },
             thread(isDaemon = true) { capture.read(process.errorStream, capture.stderr) },
         )
+        activeProcess.set(process)
         try {
             process.outputStream.close()
             val deadline = android.os.SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(timeout)
@@ -571,6 +631,7 @@ internal class LinuxEnvironment(private val context: Context) {
             readers.forEach { it.join(1000) }
             return capture.result(exitCode, readers.any { it.isAlive })
         } finally {
+            activeProcess.compareAndSet(process, null)
             process.destroy()
         }
     }

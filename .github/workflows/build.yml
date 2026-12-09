@@ -60,11 +60,18 @@ jobs:
           mkdir -p "$(dirname "$target")"
           if [ -n "${KEYSTORE_B64:-}" ]; then
             printf '%s' "$KEYSTORE_B64" | base64 -d > "$target"
-          elif [ ! -s "$target" ]; then
-            keytool -genkeypair -keystore "$target" \
-              -storepass android -keypass android -alias AndroidDebugKey \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          elif [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then
+            # Pull requests have no secrets; a throwaway key is fine because
+            # their APKs are never installed over a published build.
+            if [ ! -s "$target" ]; then
+              keytool -genkeypair -keystore "$target" \
+                -storepass android -keypass android -alias AndroidDebugKey \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          else
+            echo "::error::ANDROID_DEBUG_KEYSTORE_B64 must be set so release APKs keep an installable, stable signature"
+            exit 1
           fi
           test -s "$target"
 

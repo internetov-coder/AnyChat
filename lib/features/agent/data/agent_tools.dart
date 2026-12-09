@@ -103,6 +103,12 @@ class AgentTools {
     if (allowShellCommands)
       'To run a command in the Linux environment, call run_shell, for example '
           '{"tool":"run_shell","command":"uname -a"}.',
+    if (workspace != null && allowShellCommands)
+      'File tools (list_files, read_file, write_file, delete_file) work on the '
+          'user-selected Android workspace folder. run_shell starts in /workspace '
+          'inside the Linux environment, which is a different directory. Never '
+          'assume a file created by one is visible to the other: use shell '
+          'commands for /workspace and file tools for the Android folder.',
     if (runRootShell)
       'To run a command on the Android host as root, call run_root_shell, for example '
           '{"tool":"run_root_shell","command":"id"}. Every root command requires approval.',

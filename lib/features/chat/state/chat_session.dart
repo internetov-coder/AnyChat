@@ -12,6 +12,7 @@ import '../../agent/domain/agent_models.dart';
 import '../../agent/domain/agent_protocol.dart';
 import '../../agent/domain/agent_result.dart';
 import '../../agent/skills/agent_skills.dart';
+import '../../agent/state/agent_state.dart';
 import '../../../core/errors/api_error.dart';
 import '../../providers/domain/model_info.dart';
 import '../../providers/domain/provider_tool.dart';
@@ -130,6 +131,24 @@ class _Session {
       mediaModalities.any((modality) => modality.name == attachment.kind) &&
           adapter.supportsAttachment(attachment);
 
+  /// Maximum prompt tokens to send, keeping room for the reply. Returns null
+  /// when no limit is known.
+  int? get promptTokenBudget {
+    final limit = [
+      settings.contextLimit,
+      settings.modelContextWindow,
+    ].whereType<int>().where((value) => value > 0).fold<int?>(null, (
+      int? min,
+      value,
+    ) {
+      return min == null || value < min ? value : min;
+    });
+    if (limit == null) return null;
+    final reserve = (settings.maxTokens ?? 4096) + 512;
+    final budget = limit - reserve;
+    return budget >= 1024 ? budget : (limit * 2) ~/ 3;
+  }
+
   _Session withBranch(int branchId) => _Session(
     chat: chat,
     branchId: branchId,
@@ -247,6 +266,14 @@ class ChatSession extends _$ChatSession {
     if (token != null && !token.isCancelled) {
       token.cancel();
     }
+    // Kill any shell command the agent already started; cancelling the HTTP
+    // request alone would leave it running until its own timeout.
+    unawaited(
+      ref
+          .read(agentPlatformProvider)
+          .cancelShell()
+          .catchError((Object _) {}),
+    );
   }
 
   Future<void> regenerate(
@@ -557,6 +584,51 @@ class ChatSession extends _$ChatSession {
     return trimmed.isEmpty ? null : ChatTurn(role: 'system', content: trimmed);
   }
 
+  int _messageTokenCost(Message message) {
+    var cost = estimateTokens(message.content) + 4;
+    if (message.reasoningText case final reasoning?) {
+      cost += estimateTokens(reasoning);
+    }
+    for (final attachment in message.attachments) {
+      if (attachment.isText) {
+        cost += estimateTokens(attachment.textContent ?? '');
+      } else if (attachment.isImage) {
+        cost += 1024;
+      } else {
+        cost += 256;
+      }
+    }
+    return cost;
+  }
+
+  /// Drops the oldest turns until the request fits the configured context
+  /// budget. The cut always lands on a user message so tool results and
+  /// assistant replies are never orphaned.
+  List<Message> _trimToTokenBudget(
+    _Session session,
+    List<Message> source,
+    ChatTurn? system,
+  ) {
+    final budget = session.promptTokenBudget;
+    if (budget == null || source.isEmpty) return source;
+    var used = system == null ? 0 : estimateTokens(system.content) + 4;
+    var start = source.length;
+    for (var i = source.length - 1; i >= 0; i--) {
+      final cost = _messageTokenCost(source[i]);
+      if (used + cost > budget && start < source.length) break;
+      used += cost;
+      start = i;
+    }
+    while (start < source.length && source[start].role != 'user') {
+      start++;
+    }
+    if (start >= source.length) {
+      final lastUser = source.lastIndexWhere((message) => message.role == 'user');
+      start = lastUser >= 0 ? lastUser : source.length - 1;
+    }
+    return start <= 0 ? source : source.sublist(start);
+  }
+
   List<ChatTurn> _historyTurns(
     _Session session,
     List<Message> history, {
@@ -578,6 +650,7 @@ class ChatSession extends _$ChatSession {
     if (depth != null && depth > 0 && source.length > depth) {
       source = source.sublist(source.length - depth);
     }
+    source = _trimToTokenBudget(session, source, system);
     return <ChatTurn>[
       ?system,
       for (final message in history)
