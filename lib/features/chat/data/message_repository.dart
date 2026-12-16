@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 
 import '../../../core/storage/db.dart';
@@ -8,11 +11,74 @@ class MessageRepository {
 
   final AppDatabase _db;
 
+  Future<String?> _normalizeAttachments(String? raw) async {
+    if (raw == null || raw.isEmpty) return raw;
+    final List<dynamic> decoded;
+    try {
+      final value = jsonDecode(raw);
+      if (value is! List) return raw;
+      decoded = value;
+    } on FormatException {
+      return raw;
+    }
+    var changed = false;
+    final out = <dynamic>[];
+    for (final item in decoded) {
+      if (item is Map && item['data'] is String && item['data'] != '') {
+        final data = item['data'] as String;
+        final hash = sha256.convert(utf8.encode(data)).toString();
+        await _db
+            .into(_db.attachmentBlobs)
+            .insert(
+              AttachmentBlobsCompanion.insert(hash: hash, data: data),
+              mode: InsertMode.insertOrIgnore,
+            );
+        out.add(<String, dynamic>{
+          'mime': item['mime'] ?? 'application/octet-stream',
+          'name': item['name'] ?? 'file',
+          'ref': hash,
+        });
+        changed = true;
+      } else {
+        out.add(item);
+      }
+    }
+    return changed ? jsonEncode(out) : raw;
+  }
+
+  Future<Map<String, String>> _loadBlobs(List<db.Message> rows) async {
+    final refs = <String>{};
+    for (final row in rows) {
+      refs.addAll(dm.Message.attachmentRefs(row.attachments));
+    }
+    if (refs.isEmpty) return const <String, String>{};
+    final result = <String, String>{};
+    final list = refs.toList();
+    for (var i = 0; i < list.length; i += 400) {
+      final end = i + 400 > list.length ? list.length : i + 400;
+      final chunk = list.sublist(i, end);
+      final blobs = await (_db.select(
+        _db.attachmentBlobs,
+      )..where((t) => t.hash.isIn(chunk))).get();
+      for (final blob in blobs) {
+        result[blob.hash] = blob.data;
+      }
+    }
+    return result;
+  }
+
+  Future<List<dm.Message>> _resolve(List<db.Message> rows) async {
+    final blobs = await _loadBlobs(rows);
+    return rows
+        .map((row) => dm.Message.fromRow(row, blobs: blobs))
+        .toList();
+  }
+
   Stream<List<dm.Message>> watchMessages(int chatId) {
     final query = _db.select(_db.messages)
       ..where((t) => t.chatId.equals(chatId))
       ..orderBy([(t) => OrderingTerm.asc(t.id)]);
-    return query.watch().map((rows) => rows.map(dm.Message.fromRow).toList());
+    return query.watch().asyncMap(_resolve);
   }
 
   /// Full messages of a single branch — everything the transcript renders.
@@ -20,7 +86,7 @@ class MessageRepository {
     final query = _db.select(_db.messages)
       ..where((t) => t.branchId.equals(branchId))
       ..orderBy([(t) => OrderingTerm.asc(t.id)]);
-    return query.watch().map((rows) => rows.map(dm.Message.fromRow).toList());
+    return query.watch().asyncMap(_resolve);
   }
 
   /// Lightweight index (id, branch, role) across the whole chat. It is enough
@@ -50,11 +116,11 @@ class MessageRepository {
     );
   }
 
-  Future<List<dm.Message>> messagesInBranch(int branchId) {
+  Future<List<dm.Message>> messagesInBranch(int branchId) async {
     final query = _db.select(_db.messages)
       ..where((t) => t.branchId.equals(branchId))
       ..orderBy([(t) => OrderingTerm.asc(t.id)]);
-    return query.get().then((rows) => rows.map(dm.Message.fromRow).toList());
+    return _resolve(await query.get());
   }
 
   Future<int> insertMessage({
@@ -67,7 +133,8 @@ class MessageRepository {
     String? attachments,
     String? reasoningText,
     int? reasoningTokens,
-  }) {
+  }) async {
+    final storedAttachments = await _normalizeAttachments(attachments);
     return _db
         .into(_db.messages)
         .insert(
@@ -80,7 +147,7 @@ class MessageRepository {
             model: Value(model),
             reasoningText: Value(reasoningText),
             reasoningTokens: Value(reasoningTokens),
-            attachments: Value(attachments),
+            attachments: Value(storedAttachments),
           ),
         );
   }

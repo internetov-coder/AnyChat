@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:drift_flutter/drift_flutter.dart';
@@ -46,6 +49,17 @@ class Messages extends Table {
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 }
 
+/// Content-addressed attachment payloads (base64), shared by every message and
+/// branch that references the same file.
+@DataClassName('AttachmentBlob')
+class AttachmentBlobs extends Table {
+  TextColumn get hash => text()();
+  TextColumn get data => text()();
+
+  @override
+  Set<Column> get primaryKey => {hash};
+}
+
 /// User-defined providers (never holds API keys).
 ///
 /// `baseUrlOverride` is a legacy column from the preset-provider era; the
@@ -66,7 +80,9 @@ class ProvidersConfig extends Table {
   TextColumn get format => text().withDefault(const Constant('openai'))();
 }
 
-@DriftDatabase(tables: [Chats, Messages, Branches, ProvidersConfig])
+@DriftDatabase(
+  tables: [Chats, Messages, Branches, ProvidersConfig, AttachmentBlobs],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(driftDatabase(name: 'anychat'));
 
@@ -74,7 +90,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.memory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -116,8 +132,87 @@ class AppDatabase extends _$AppDatabase {
       if (from < 10) {
         await _ensureIndexes();
       }
+      if (from < 11) {
+        await m.createTable(attachmentBlobs);
+        await _migrateAttachmentsToBlobs();
+      }
+    },
+    beforeOpen: (details) async {
+      if (details.hadUpgrade && (details.versionBefore ?? 0) < 11) {
+        try {
+          await customStatement('VACUUM');
+        } catch (_) {
+          // Reclaiming space is best-effort; the data itself is migrated.
+        }
+      }
     },
   );
+
+  /// Moves inline base64 attachment payloads into the shared blob table and
+  /// leaves small content-hash references in `messages.attachments`.
+  Future<void> _migrateAttachmentsToBlobs() async {
+    final knownHashes = <String>{};
+    final existing = await customSelect(
+      'SELECT hash FROM attachment_blobs',
+    ).get();
+    knownHashes.addAll(existing.map((row) => row.read<String>('hash')));
+
+    var lastId = 0;
+    while (true) {
+      final rows = await customSelect(
+        'SELECT id, attachments FROM messages '
+        "WHERE id > ? AND attachments IS NOT NULL AND attachments != '' "
+        'ORDER BY id LIMIT 10',
+        variables: [Variable<int>(lastId)],
+        readsFrom: {messages},
+      ).get();
+      if (rows.isEmpty) break;
+      for (final row in rows) {
+        final id = row.read<int>('id');
+        lastId = id;
+        final raw = row.read<String>('attachments');
+        final List<dynamic> decoded;
+        try {
+          final value = jsonDecode(raw);
+          if (value is! List) continue;
+          decoded = value;
+        } on FormatException {
+          continue;
+        }
+        var changed = false;
+        final out = <dynamic>[];
+        for (final item in decoded) {
+          if (item is Map && item['data'] is String && item['ref'] is! String) {
+            final data = item['data'] as String;
+            if (data.isEmpty) {
+              out.add(item);
+              continue;
+            }
+            final hash = sha256.convert(utf8.encode(data)).toString();
+            if (knownHashes.add(hash)) {
+              await into(attachmentBlobs).insert(
+                AttachmentBlobsCompanion.insert(hash: hash, data: data),
+                mode: InsertMode.insertOrIgnore,
+              );
+            }
+            out.add(<String, dynamic>{
+              'mime': item['mime'] ?? 'application/octet-stream',
+              'name': item['name'] ?? 'file',
+              'ref': hash,
+            });
+            changed = true;
+          } else {
+            out.add(item);
+          }
+        }
+        if (changed) {
+          await (update(messages)..where((t) => t.id.equals(id))).write(
+            MessagesCompanion(attachments: Value(jsonEncode(out))),
+          );
+        }
+      }
+    }
+  }
 
   /// Speeds up the per-chat and per-branch lookups used while opening a chat
   /// and streaming replies. Safe to call repeatedly.

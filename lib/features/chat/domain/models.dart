@@ -70,12 +70,20 @@ class ChatAttachment {
   }) =>
       ChatAttachment(mimeType: mimeType, name: name, data: base64Encode(bytes));
 
-  factory ChatAttachment.fromJson(Map<String, dynamic> json) => ChatAttachment(
+  factory ChatAttachment.fromJson(
+    Map<String, dynamic> json, {
+    Map<String, String> blobs = const <String, String>{},
+  }) => ChatAttachment(
     mimeType: json['mime'] is String
         ? json['mime'] as String
         : 'application/octet-stream',
     name: json['name'] is String ? json['name'] as String : 'file',
-    data: json['data'] is String ? json['data'] as String : '',
+    data: json['data'] is String
+        ? json['data'] as String
+        : switch (json['ref']) {
+            final String ref => blobs[ref] ?? '',
+            _ => '',
+          },
   );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -164,7 +172,10 @@ class Message {
     createdAt: createdAt,
   );
 
-  factory Message.fromRow(db.Message row) => Message(
+  factory Message.fromRow(
+    db.Message row, {
+    Map<String, String> blobs = const <String, String>{},
+  }) => Message(
     id: row.id,
     chatId: row.chatId,
     branchId: row.branchId,
@@ -176,25 +187,46 @@ class Message {
     model: row.model,
     errorType: row.errorType,
     errorDetails: row.errorDetails,
-    attachments: parseAttachments(row.attachments),
+    attachments: parseAttachments(row.attachments, blobs: blobs),
     createdAt: row.createdAt,
   );
 
   /// Lenient JSON parse: malformed payloads yield no attachments.
-  static List<ChatAttachment> parseAttachments(String? raw) {
+  static List<ChatAttachment> parseAttachments(
+    String? raw, {
+    Map<String, String> blobs = const <String, String>{},
+  }) {
     if (raw == null || raw.isEmpty) return const <ChatAttachment>[];
     try {
       final decoded = jsonDecode(raw);
       if (decoded is List) {
         return <ChatAttachment>[
           for (final item in decoded)
-            if (item is Map<String, dynamic>) ChatAttachment.fromJson(item),
+            if (item is Map<String, dynamic>)
+              ChatAttachment.fromJson(item, blobs: blobs),
         ];
       }
     } on FormatException {
       return const <ChatAttachment>[];
     }
     return const <ChatAttachment>[];
+  }
+
+  /// Content hashes referenced by stored attachments.
+  static Set<String> attachmentRefs(String? raw) {
+    if (raw == null || raw.isEmpty) return const <String>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return <String>{
+          for (final item in decoded)
+            if (item is Map && item['ref'] is String) item['ref'] as String,
+        };
+      }
+    } on FormatException {
+      return const <String>{};
+    }
+    return const <String>{};
   }
 
   /// Serializes [attachments] for the storage layer.

@@ -1,7 +1,7 @@
 name: anychat
 description: AnyChat - a personal LLM chat client with transparent context control.
 publish_to: "none"
-version: 1.0.3+10
+version: 1.0.3+11
 
 environment:
   sdk: ^3.13.0
@@ -16,6 +16,7 @@ dependencies:
   dio: ^5.11.1
   drift: ^2.35.3
   drift_flutter: ^0.3.1
+  crypto: ^3.0.6
   flutter_secure_storage: ^11.2.0
   dynamic_color: ^2.1.0
   shared_preferences: ^2.5.6
