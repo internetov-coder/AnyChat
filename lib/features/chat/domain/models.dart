@@ -53,8 +53,8 @@ class ChatAttachment {
     required this.name,
     required this.data,
     this.blobRef,
-    int? encodedLength,
-  }) : _encodedLength = encodedLength;
+    this.storedLength,
+  });
 
   /// e.g. `image/png`, `video/mp4`, `audio/mpeg`.
   final String mimeType;
@@ -65,15 +65,15 @@ class ChatAttachment {
   /// Base64 payload.
   final String data;
   final String? blobRef;
-  final int? _encodedLength;
-  int get encodedLength => _encodedLength ?? data.length;
+  final int? storedLength;
+  int get encodedLength => storedLength ?? data.length;
 
   ChatAttachment withData(String payload) => ChatAttachment(
     mimeType: mimeType,
     name: name,
     data: payload,
     blobRef: blobRef,
-    encodedLength: _encodedLength,
+    storedLength: storedLength,
   );
 
   factory ChatAttachment.fromBytes({
@@ -92,7 +92,7 @@ class ChatAttachment {
         : 'application/octet-stream',
     name: json['name'] is String ? json['name'] as String : 'file',
     blobRef: json['ref'] is String ? json['ref'] as String : null,
-    encodedLength: json['length'] is int ? json['length'] as int : null,
+    storedLength: json['length'] is int ? json['length'] as int : null,
     data: json['data'] is String
         ? json['data'] as String
         : switch (json['ref']) {

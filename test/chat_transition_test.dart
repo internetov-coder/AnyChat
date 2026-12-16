@@ -6,6 +6,7 @@ import 'package:anychat/features/chat/data/chat_repository.dart';
 import 'package:anychat/features/chat/domain/models.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_error.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_header.dart';
+import 'package:anychat/features/chat/presentation/widgets/context_circle.dart';
 import 'package:anychat/features/chat/state/chat_providers.dart';
 import 'package:anychat/features/chat/state/chat_session.dart';
 import 'package:anychat/features/chat/state/current_chat.dart';
