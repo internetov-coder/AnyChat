@@ -463,7 +463,8 @@ class _MessageBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final bodyStyle = theme.textTheme.bodyMedium?.copyWith(height: 1.45);
+    final scheme = theme.colorScheme;
+    final bodyStyle = theme.textTheme.bodyMedium?.copyWith(height: 1.55);
     if (isUser) {
       return SelectableText(
         content,
@@ -479,24 +480,26 @@ class _MessageBody extends StatelessWidget {
         builders: <String, MarkdownElementBuilder>{'pre': CodeBlockBuilder()},
         styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
           p: bodyStyle,
-          blockSpacing: 10,
+          blockSpacing: 12,
           a: TextStyle(
-            color: theme.colorScheme.primary,
+            color: scheme.primary,
             decoration: TextDecoration.underline,
           ),
           code: theme.textTheme.bodySmall?.copyWith(
             fontFamily: 'monospace',
-            backgroundColor: theme.colorScheme.surfaceContainerHighest,
+            backgroundColor: scheme.surfaceContainerHighest,
           ),
           codeblockDecoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHigh,
+            color: scheme.surfaceContainerHigh,
             borderRadius: BorderRadius.circular(16),
           ),
+          blockquotePadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 10,
+          ),
           blockquoteDecoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHigh,
-            border: Border(
-              left: BorderSide(color: theme.colorScheme.outline, width: 3),
-            ),
+            color: scheme.secondaryContainer.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(12),
           ),
         ),
       ),

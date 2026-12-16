@@ -52,7 +52,9 @@ class ChatAttachment {
     required this.mimeType,
     required this.name,
     required this.data,
-  });
+    this.blobRef,
+    int? encodedLength,
+  }) : _encodedLength = encodedLength;
 
   /// e.g. `image/png`, `video/mp4`, `audio/mpeg`.
   final String mimeType;
@@ -62,6 +64,17 @@ class ChatAttachment {
 
   /// Base64 payload.
   final String data;
+  final String? blobRef;
+  final int? _encodedLength;
+  int get encodedLength => _encodedLength ?? data.length;
+
+  ChatAttachment withData(String payload) => ChatAttachment(
+    mimeType: mimeType,
+    name: name,
+    data: payload,
+    blobRef: blobRef,
+    encodedLength: _encodedLength,
+  );
 
   factory ChatAttachment.fromBytes({
     required String mimeType,
@@ -78,6 +91,8 @@ class ChatAttachment {
         ? json['mime'] as String
         : 'application/octet-stream',
     name: json['name'] is String ? json['name'] as String : 'file',
+    blobRef: json['ref'] is String ? json['ref'] as String : null,
+    encodedLength: json['length'] is int ? json['length'] as int : null,
     data: json['data'] is String
         ? json['data'] as String
         : switch (json['ref']) {
@@ -114,6 +129,13 @@ class ChatAttachment {
   bool get isImage => kind == 'image';
   bool get isVideo => kind == 'video';
   bool get isAudio => kind == 'audio';
+}
+
+class ChatTranscript {
+  const ChatTranscript(this.messages, {this.hasOlder = false});
+
+  final List<Message> messages;
+  final bool hasOlder;
 }
 
 class Message {

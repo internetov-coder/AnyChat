@@ -137,24 +137,14 @@ class AppDatabase extends _$AppDatabase {
         await _migrateAttachmentsToBlobs();
       }
     },
-    beforeOpen: (details) async {
-      if (details.hadUpgrade && (details.versionBefore ?? 0) < 11) {
-        try {
-          await customStatement('VACUUM');
-        } catch (_) {
-          // Reclaiming space is best-effort; the data itself is migrated.
-        }
-      }
-    },
   );
 
   /// Moves inline base64 attachment payloads into the shared blob table and
   /// leaves small content-hash references in `messages.attachments`.
   Future<void> _migrateAttachmentsToBlobs() async {
     final knownHashes = <String>{};
-    final existing = await customSelect(
-      'SELECT hash FROM attachment_blobs',
-    ).get();
+    final existing = await customSelect('SELECT hash FROM attachment_blobs')
+        .get();
     knownHashes.addAll(existing.map((row) => row.read<String>('hash')));
 
     var lastId = 0;
@@ -199,6 +189,7 @@ class AppDatabase extends _$AppDatabase {
               'mime': item['mime'] ?? 'application/octet-stream',
               'name': item['name'] ?? 'file',
               'ref': hash,
+              'length': data.length,
             });
             changed = true;
           } else {

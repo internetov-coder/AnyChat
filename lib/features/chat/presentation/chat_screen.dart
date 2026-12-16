@@ -67,7 +67,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _focus = FocusNode();
   Key _composerKey = UniqueKey();
   int? _firstSendChatId;
-  int? _displayBranchId;
+  int? _olderBranchId;
+  int? _transcriptStart;
+  bool _findingOlder = false;
+  ({int branchId, ChatTranscript transcript})? _displayedTranscript;
   bool _menuOperation = false;
 
   bool get _agentEnabled =>
@@ -77,7 +80,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void didUpdateWidget(covariant ChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.chatId == widget.chatId) return;
-    _displayBranchId = null;
+    _olderBranchId = null;
+    _transcriptStart = null;
+    _findingOlder = false;
+    _displayedTranscript = null;
     if (widget.chatId != null && widget.chatId == _firstSendChatId) return;
     _firstSendChatId = null;
     _composerKey = UniqueKey();
@@ -100,6 +106,34 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       selection: TextSelection.collapsed(offset: text.length),
     );
     _focus.requestFocus();
+  }
+
+  Future<void> _loadOlder(int chatId, int branchId, int beforeId) async {
+    if (_findingOlder) return;
+    setState(() {
+      _olderBranchId = branchId;
+      _findingOlder = true;
+    });
+    int? start;
+    try {
+      start = await ref
+          .read(messageRepositoryProvider)
+          .previousTranscriptStart(branchId, beforeId);
+    } catch (error) {
+      if (mounted && widget.chatId == chatId && _olderBranchId == branchId) {
+        showChatError(
+          context,
+          AppLocalizations.of(context).errUnknown('$error'),
+        );
+      }
+    } finally {
+      if (mounted && widget.chatId == chatId && _olderBranchId == branchId) {
+        setState(() {
+          _findingOlder = false;
+          if (start != null) _transcriptStart = start;
+        });
+      }
+    }
   }
 
   Future<AgentTools> _tools({required bool workspace}) async {
@@ -205,9 +239,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final chatId = widget.chatId;
     final composerKey = _composerKey;
     final tools = await _currentAgentTools();
-    if (!mounted ||
-        widget.chatId != chatId ||
-        _composerKey != composerKey) {
+    if (!mounted || widget.chatId != chatId || _composerKey != composerKey) {
       return false;
     }
     return _withChat(
@@ -311,9 +343,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     try {
       final session = ref.read(chatSessionProvider.notifier);
       final tools = await _tools(workspace: false);
-      if (!mounted ||
-          widget.chatId != chatId ||
-          _composerKey != composerKey) {
+      if (!mounted || widget.chatId != chatId || _composerKey != composerKey) {
         return;
       }
       await _withChat(
@@ -382,9 +412,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final l10n = AppLocalizations.of(context);
     final result = await ref.read(currentChatProvider.notifier).startNewChat();
     if (!mounted || result != NewChatResult.alreadyNew) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(l10n.alreadyNewChat)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(l10n.alreadyNewChat)));
   }
 
   @override
@@ -449,26 +478,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       });
     }
     final branchId = chat?.activeBranchId;
-    final branchMessagesAsync = chatId != null && branchId != null
-        ? ref.watch(chatBranchMessagesProvider(chatId, branchId))
-        : null;
-    var viewBranchId = branchId;
-    var viewMessages = branchMessagesAsync?.value ?? const <Message>[];
-    if (session.isStreaming || session.busy) {
-      final fallback = _displayBranchId;
-      if (viewMessages.isEmpty && fallback != null && fallback != branchId) {
-        final fallbackMessages =
-            ref
-                .watch(chatBranchMessagesProvider(chatId!, fallback))
-                .value ??
-            const <Message>[];
-        if (fallbackMessages.isNotEmpty) {
-          viewBranchId = fallback;
-          viewMessages = fallbackMessages;
-        }
-      }
+    if (_olderBranchId != branchId) {
+      _olderBranchId = null;
+      _transcriptStart = null;
+      _findingOlder = false;
     }
-    if (viewMessages.isNotEmpty) _displayBranchId = viewBranchId;
+    final transcriptProvider = branchId == null
+        ? null
+        : chatTranscriptProvider(branchId, fromId: _transcriptStart);
+    final transcriptAsync = transcriptProvider == null
+        ? null
+        : ref.watch(transcriptProvider);
+    if (_displayedTranscript?.branchId != branchId) {
+      _displayedTranscript = null;
+    }
+    final loadedTranscript = transcriptAsync?.value;
+    if (branchId != null && loadedTranscript != null) {
+      _displayedTranscript = (branchId: branchId, transcript: loadedTranscript);
+    }
+    final transcript = _displayedTranscript?.transcript;
+    final viewMessages = transcript?.messages ?? const <Message>[];
     final settings =
         ref.watch(settingsControllerProvider).value ?? const AppSettings();
     final chatPrompt = chat?.systemPrompt;
@@ -477,19 +506,41 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         : settings.systemPrompt;
     final currentStreaming =
         chatId != null && session.streamingChatId == chatId;
+    final historyEstimate =
+        branchId != null && transcript != null && viewMessages.isNotEmpty
+        ? ref
+              .watch(
+                chatHistoryEstimateProvider((
+                  branchId: branchId,
+                  depth: settings.historyDepth,
+                  systemPrompt: systemPrompt,
+                  includeAgentTools: _agentEnabled,
+                )),
+              )
+              .value
+        : null;
+    final requestUsage = currentStreaming ? session.requestUsage : null;
+    final requestInputEstimate = currentStreaming
+        ? session.requestInputEstimate
+        : null;
+    final hasRequestUsage =
+        requestUsage?.input != null || requestInputEstimate != null;
     final usage = computeContextUsage(
       settings,
-      viewMessages,
+      const [],
       systemPrompt,
       includeAgentTools: _agentEnabled,
-      requestUsage: currentStreaming ? session.requestUsage : null,
-      requestInputEstimate: currentStreaming
-          ? session.requestInputEstimate
-          : null,
-      liveReply: currentStreaming
+      requestUsage: requestUsage,
+      requestInputEstimate: requestInputEstimate,
+      historyEstimate: historyEstimate,
+      liveReply: hasRequestUsage
           ? ref.read(chatSessionProvider).streamText
           : '',
     );
+    final used =
+        hasRequestUsage || viewMessages.isEmpty || historyEstimate != null
+        ? usage.used
+        : null;
     final busy = session.isStreaming || session.busy;
     final canStop =
         session.isStreaming && session.streamingChatId == chatId ||
@@ -498,8 +549,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 session.streamingChatId == chatId));
 
     final Widget conversation;
-    if (chatAsync?.error != null || branchMessagesAsync?.error != null) {
-      final error = chatAsync?.error ?? branchMessagesAsync?.error;
+    if (chatAsync?.error != null ||
+        (transcriptAsync?.error != null && transcript == null)) {
+      final error = chatAsync?.error ?? transcriptAsync?.error;
       conversation = Center(
         key: const ValueKey('chat-error'),
         child: SingleChildScrollView(
@@ -514,10 +566,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 if (chatAsync?.error != null) {
                   ref.invalidate(chatByIdProvider(chatId));
                 }
-                if (branchMessagesAsync?.error != null && branchId != null) {
-                  ref.invalidate(
-                    chatBranchMessagesProvider(chatId, branchId),
-                  );
+                if (transcriptAsync?.error != null &&
+                    transcriptProvider != null) {
+                  ref.invalidate(transcriptProvider);
                 }
               },
               child: Text(l10n.retry),
@@ -527,11 +578,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       );
     } else if (chatId != null &&
         _firstSendChatId != chatId &&
-        (chat == null || branchMessagesAsync?.hasValue != true)) {
-      conversation = const Center(
-        key: ValueKey('chat-loading'),
-        child: CircularProgressIndicator(),
-      );
+        (chat == null || branchId != null && transcript == null)) {
+      conversation = const ChatHistoryLoading(key: ValueKey('chat-loading'));
     } else if (chat == null || viewMessages.isEmpty) {
       conversation = ChatWelcome(
         key: const ValueKey('chat-welcome'),
@@ -542,7 +590,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         chat,
         viewMessages,
         session,
-        viewBranchId,
+        branchId,
+        onLoadOlder: transcript?.hasOlder == true && branchId != null
+            ? () {
+                if (transcriptAsync?.error != null &&
+                    transcriptProvider != null) {
+                  ref.invalidate(transcriptProvider);
+                } else {
+                  _loadOlder(chat.id, branchId, viewMessages.first.id);
+                }
+              }
+            : null,
+        loadingOlder: _findingOlder || transcriptAsync?.isLoading == true,
+        olderError: transcriptAsync?.error != null,
       );
     }
 
@@ -613,14 +673,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   canStop: canStop,
                   onStop: () => ref.read(chatSessionProvider.notifier).stop(),
                   onSend: _send,
-                  contextUsed: chat == null ? null : usage.used,
+                  contextUsed: chat == null ? null : used,
                   contextLimit: usage.limit,
-                  onContextTap: chat == null
+                  onContextTap: chat == null || used == null
                       ? null
                       : () => _showContextStats(
                           l10n,
                           chat,
-                          usage.used,
+                          used,
                           usage.limit,
                           usage.approximate,
                         ),
@@ -637,8 +697,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     Chat chat,
     List<Message> messages,
     _SessionView session,
-    int? branchId,
-  ) {
+    int? branchId, {
+    VoidCallback? onLoadOlder,
+    required bool loadingOlder,
+    required bool olderError,
+  }) {
     final agentSteps = agentStepsByReply(messages);
     final nestedTools = {
       for (final steps in agentSteps.values)
@@ -651,13 +714,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final animateInitialMessages = _firstSendChatId == chat.id;
     _firstSendChatId = null;
     return ChatTimeline(
-      key: ValueKey(('chat-timeline', chat.id)),
-      branchId: branchId,
+      key: ValueKey(('chat-timeline', chat.id, branchId)),
       messages: [
         for (final message in messages)
           if (!nestedTools.contains(message.id)) message,
       ],
       animateInitialMessages: animateInitialMessages,
+      onLoadOlder: onLoadOlder,
+      loadingOlder: loadingOlder,
+      olderError: olderError,
       itemBuilder: (message, _) {
         if (message.role == 'tool') {
           final result = AgentResult.decode(message.content);
@@ -681,7 +746,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             session.isStreaming && session.streamingMessageId == message.id;
         // The stored row can lag behind the stream by a frame or two. Show the
         // streamed text meanwhile so the old answer never flashes back.
-        final stale = !session.isStreaming &&
+        final stale =
+            !session.isStreaming &&
             message.id == session.streamingMessageId &&
             liveState.streamText.isNotEmpty &&
             message.content != liveState.streamText;
@@ -737,6 +803,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         if (hasLiveReasoning) {
           return _LiveReplyText(
             key: ValueKey(('live-reply', message.id)),
+            isStreaming: isStreaming,
             builder: buildBubble,
           );
         }
@@ -833,8 +900,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 /// conversation is not rebuilt on every token. Updates are coalesced to keep
 /// the text redraw smooth and cheap.
 class _LiveReplyText extends ConsumerStatefulWidget {
-  const _LiveReplyText({super.key, required this.builder});
+  const _LiveReplyText({
+    super.key,
+    required this.isStreaming,
+    required this.builder,
+  });
 
+  final bool isStreaming;
   final Widget Function(String text) builder;
 
   @override
@@ -842,15 +914,26 @@ class _LiveReplyText extends ConsumerStatefulWidget {
 }
 
 class _LiveReplyTextState extends ConsumerState<_LiveReplyText> {
-  static const _minInterval = Duration(milliseconds: 40);
+  static const _minInterval = Duration(milliseconds: 80);
   late final ValueNotifier<String> _text;
   Timer? _timer;
-  DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
+  late String _pending;
 
   @override
   void initState() {
     super.initState();
-    _text = ValueNotifier<String>(ref.read(chatSessionProvider).streamText);
+    _pending = ref.read(chatSessionProvider).streamText;
+    _text = ValueNotifier<String>(_pending);
+  }
+
+  @override
+  void didUpdateWidget(covariant _LiveReplyText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isStreaming == widget.isStreaming) return;
+    _timer?.cancel();
+    _timer = null;
+    _pending = ref.read(chatSessionProvider).streamText;
+    _text.value = _pending;
   }
 
   @override
@@ -861,21 +944,26 @@ class _LiveReplyTextState extends ConsumerState<_LiveReplyText> {
   }
 
   void _push(String value) {
-    final now = DateTime.now();
-    if (now.difference(_last) >= _minInterval) {
-      _last = now;
-      _text.value = value;
+    _pending = value;
+    if (value.isEmpty) {
+      _timer?.cancel();
+      _timer = null;
+      _text.value = '';
       return;
     }
-    _timer?.cancel();
+    if (_timer != null) return;
+    if (_text.value.isEmpty) _text.value = value;
     _timer = Timer(_minInterval, () {
-      _last = DateTime.now();
-      _text.value = value;
+      _timer = null;
+      _text.value = _pending;
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.isStreaming) {
+      return widget.builder(ref.read(chatSessionProvider).streamText);
+    }
     ref.listen(
       chatSessionProvider.select((state) => state.streamText),
       (_, next) => _push(next),

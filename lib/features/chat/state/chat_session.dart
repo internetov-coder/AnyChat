@@ -27,15 +27,16 @@ import '../domain/models.dart';
 
 part 'chat_session.g.dart';
 
+int _textAttachmentTokens(ChatAttachment attachment) =>
+    estimateTokens(attachment.textContent ?? '');
+
 String _cleanGeneratedTitle(String raw) {
   var title = raw.trim().split('\n').first.trim();
   title = title.replaceFirst(
     RegExp(r'^(title|заголовок|назва)\s*[:\-]\s*', caseSensitive: false),
     '',
   );
-  title = title
-      .replaceAll(RegExp(r'''^["'«»“”]+|["'«»“”]+$'''), '')
-      .trim();
+  title = title.replaceAll(RegExp(r'''^["'«»“”]+|["'«»“”]+$'''), '').trim();
   title = title.replaceAll(RegExp(r'\s+'), ' ');
   if (title.runes.length > 64) {
     title = String.fromCharCodes(title.runes.take(64)).trim();
@@ -134,15 +135,12 @@ class _Session {
   /// Maximum prompt tokens to send, keeping room for the reply. Returns null
   /// when no limit is known.
   int? get promptTokenBudget {
-    final limit = [
-      settings.contextLimit,
-      settings.modelContextWindow,
-    ].whereType<int>().where((value) => value > 0).fold<int?>(null, (
-      int? min,
-      value,
-    ) {
-      return min == null || value < min ? value : min;
-    });
+    final limit = [settings.contextLimit, settings.modelContextWindow]
+        .whereType<int>()
+        .where((value) => value > 0)
+        .fold<int?>(null, (int? min, value) {
+          return min == null || value < min ? value : min;
+        });
     if (limit == null) return null;
     final reserve = (settings.maxTokens ?? 4096) + 512;
     final budget = limit - reserve;
@@ -228,8 +226,7 @@ class ChatSession extends _$ChatSession {
         return false;
       }
       final repo = ref.read(messageRepositoryProvider);
-      final history = await repo.messagesInBranch(session.branchId);
-      final isFirstUserMessage = !history.any((m) => m.role == 'user');
+      final isFirstUserMessage = !await repo.hasUserMessage(session.branchId);
       final titleSeed = trimmed.isNotEmpty
           ? trimmed
           : attachments.map((attachment) => attachment.name).join(', ');
@@ -249,12 +246,13 @@ class ChatSession extends _$ChatSession {
             .renameChat(chatId, provisionalTitle);
       }
 
-      final fresh = await repo.messagesInBranch(session.branchId);
+      final fresh = await repo.messagesInBranch(
+        session.branchId,
+        resolveAttachments: false,
+      );
       await _generateReply(session, fresh, tools: tools);
       if (isFirstUserMessage && titleSeed.isNotEmpty) {
-        unawaited(
-          _generateTitle(session, chatId, titleSeed, provisionalTitle),
-        );
+        unawaited(_generateTitle(session, chatId, titleSeed, provisionalTitle));
       }
       return true;
     });
@@ -269,10 +267,7 @@ class ChatSession extends _$ChatSession {
     // Kill any shell command the agent already started; cancelling the HTTP
     // request alone would leave it running until its own timeout.
     unawaited(
-      ref
-          .read(agentPlatformProvider)
-          .cancelShell()
-          .catchError((Object _) {}),
+      ref.read(agentPlatformProvider).cancelShell().catchError((Object _) {}),
     );
   }
 
@@ -285,7 +280,10 @@ class ChatSession extends _$ChatSession {
       final session = await _openSession(chatId);
       if (session == null) return;
       final repo = ref.read(messageRepositoryProvider);
-      final history = await repo.messagesInBranch(session.branchId);
+      final history = await repo.messagesInBranch(
+        session.branchId,
+        resolveAttachments: false,
+      );
       final last = history.reversed
           .where(
             (message) => message.role == 'user' || message.role == 'assistant',
@@ -366,11 +364,16 @@ class ChatSession extends _$ChatSession {
       if (session == null) return;
       try {
         final msgRepo = ref.read(messageRepositoryProvider);
-        final original = (await msgRepo.messagesInBranch(session.branchId))
-            .where(
-              (message) => message.id == messageId && message.role == 'user',
-            )
-            .firstOrNull;
+        final original =
+            (await msgRepo.messagesInBranch(
+                  session.branchId,
+                  resolveAttachments: false,
+                ))
+                .where(
+                  (message) =>
+                      message.id == messageId && message.role == 'user',
+                )
+                .firstOrNull;
         if (original == null) return;
         final tools = await loadAgentTools?.call();
         // Edit in place and replace the old tail instead of forking.
@@ -379,7 +382,10 @@ class ChatSession extends _$ChatSession {
           branchId: session.branchId,
           messageId: original.id,
         );
-        final history = await msgRepo.messagesInBranch(session.branchId);
+        final history = await msgRepo.messagesInBranch(
+          session.branchId,
+          resolveAttachments: false,
+        );
         await _generateReply(session, history, tools: tools);
       } catch (e) {
         _setUnknownFailure(e);
@@ -402,7 +408,10 @@ class ChatSession extends _$ChatSession {
       if (session == null) return null;
 
       final msgRepo = ref.read(messageRepositoryProvider);
-      final history = await msgRepo.messagesInBranch(session.branchId);
+      final history = await msgRepo.messagesInBranch(
+        session.branchId,
+        resolveAttachments: false,
+      );
       if (history.isEmpty) return null;
 
       state = const ChatSessionState(busy: true, cancellable: true);
@@ -410,7 +419,7 @@ class ChatSession extends _$ChatSession {
       _token = token;
       try {
         final turns = <ChatTurn>[
-          ..._historyTurns(session, history, withAttachments: false),
+          ...await _historyTurns(session, history, withAttachments: false),
           ChatTurn(role: 'user', content: trimmedPrompt),
         ];
         final params = ChatParams(
@@ -571,14 +580,21 @@ class ChatSession extends _$ChatSession {
     return trimmed.isEmpty ? null : ChatTurn(role: 'system', content: trimmed);
   }
 
-  int _messageTokenCost(Message message) {
+  Future<int> _messageTokenCost(
+    Message message,
+    Map<String, String> payloads,
+  ) async {
     var cost = estimateTokens(message.content) + 4;
     if (message.reasoningText case final reasoning?) {
       cost += estimateTokens(reasoning);
     }
     for (final attachment in message.attachments) {
       if (attachment.isText) {
-        cost += estimateTokens(attachment.textContent ?? '');
+        final data = payloads[attachment.blobRef];
+        final file = data == null ? attachment : attachment.withData(data);
+        cost += file.data.length >= 64 * 1024
+            ? await compute(_textAttachmentTokens, file)
+            : _textAttachmentTokens(file);
       } else if (attachment.isImage) {
         cost += 1024;
       } else {
@@ -591,17 +607,30 @@ class ChatSession extends _$ChatSession {
   /// Drops the oldest turns until the request fits the configured context
   /// budget. The cut always lands on a user message so tool results and
   /// assistant replies are never orphaned.
-  List<Message> _trimToTokenBudget(
+  Future<List<Message>> _trimToTokenBudget(
     _Session session,
     List<Message> source,
     ChatTurn? system,
-  ) {
+    Map<String, String> payloads,
+  ) async {
     final budget = session.promptTokenBudget;
     if (budget == null || source.isEmpty) return source;
     var used = system == null ? 0 : estimateTokens(system.content) + 4;
     var start = source.length;
+    final repo = ref.read(messageRepositoryProvider);
     for (var i = source.length - 1; i >= 0; i--) {
-      final cost = _messageTokenCost(source[i]);
+      final message = source[i];
+      final textRefs = {
+        for (final attachment in message.attachments)
+          if (attachment.isText)
+            if (attachment.blobRef case final hash?
+                when !payloads.containsKey(hash))
+              hash,
+      };
+      if (textRefs.isNotEmpty) {
+        payloads.addAll(await repo.loadAttachmentData(textRefs));
+      }
+      final cost = await _messageTokenCost(message, payloads);
       if (used + cost > budget && start < source.length) break;
       used += cost;
       start = i;
@@ -610,18 +639,20 @@ class ChatSession extends _$ChatSession {
       start++;
     }
     if (start >= source.length) {
-      final lastUser = source.lastIndexWhere((message) => message.role == 'user');
+      final lastUser = source.lastIndexWhere(
+        (message) => message.role == 'user',
+      );
       start = lastUser >= 0 ? lastUser : source.length - 1;
     }
     return start <= 0 ? source : source.sublist(start);
   }
 
-  List<ChatTurn> _historyTurns(
+  Future<List<ChatTurn>> _historyTurns(
     _Session session,
     List<Message> history, {
     bool withAttachments = true,
     bool withNativeTools = false,
-  }) {
+  }) async {
     final agentSteps = withNativeTools
         ? agentStepsByReply(history)
         : const <int, List<Message>>{};
@@ -637,7 +668,23 @@ class ChatSession extends _$ChatSession {
     if (depth != null && depth > 0 && source.length > depth) {
       source = source.sublist(source.length - depth);
     }
-    source = _trimToTokenBudget(session, source, system);
+    bool include(ChatAttachment attachment) =>
+        attachment.isText ||
+        (withAttachments && session.supportsAttachment(attachment));
+    final payloads = <String, String>{};
+    source = await _trimToTokenBudget(session, source, system, payloads);
+    final missing = {
+      for (final message in source)
+        for (final attachment in message.attachments.where(include))
+          if (attachment.blobRef case final hash?
+              when !payloads.containsKey(hash))
+            hash,
+    };
+    if (missing.isNotEmpty) {
+      payloads.addAll(
+        await ref.read(messageRepositoryProvider).loadAttachmentData(missing),
+      );
+    }
     return <ChatTurn>[
       ?system,
       for (final message in history)
@@ -652,9 +699,10 @@ class ChatSession extends _$ChatSession {
             content: message.content,
             reasoning: withNativeTools ? message.reasoningText : null,
             attachments: [
-              for (final attachment in message.attachments)
-                if (attachment.isText ||
-                    (withAttachments && session.supportsAttachment(attachment)))
+              for (final attachment in message.attachments.where(include))
+                if (payloads[attachment.blobRef] case final data?)
+                  attachment.withData(data)
+                else
                   attachment,
             ],
           ),
@@ -671,7 +719,7 @@ class ChatSession extends _$ChatSession {
   }) async {
     final native = tools != null && session.adapter.supportsToolCalls;
     final turns = [
-      ..._historyTurns(session, messages, withNativeTools: native),
+      ...await _historyTurns(session, messages, withNativeTools: native),
       if (native) ...replayAgentToolTurns(previousSteps),
       for (final step in previousSteps)
         if ((native ? null : AgentToolTurn.decode(step)) case final row?)

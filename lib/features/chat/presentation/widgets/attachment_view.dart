@@ -1,7 +1,10 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../app_providers.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../domain/models.dart';
 
@@ -13,6 +16,20 @@ ImageProvider? _imageFor(ChatAttachment attachment) {
   }
 }
 
+final _storedPreviewProvider = FutureProvider.autoDispose
+    .family<ImageProvider?, String>((ref, hash) async {
+      final data = await ref
+          .watch(messageRepositoryProvider)
+          .attachmentData(hash);
+      if (data == null || data.isEmpty) return null;
+      try {
+        final bytes = await compute(base64Decode, data);
+        return ResizeImage(MemoryImage(bytes), width: 288);
+      } on FormatException {
+        return null;
+      }
+    });
+
 IconData iconForAttachment(ChatAttachment attachment) {
   if (attachment.name.toLowerCase().endsWith('.zip')) return Icons.folder_zip;
   if (attachment.isVideo) return Icons.videocam;
@@ -21,15 +38,34 @@ IconData iconForAttachment(ChatAttachment attachment) {
   return Icons.attach_file;
 }
 
-class AttachmentPreview extends StatelessWidget {
+class AttachmentPreview extends ConsumerWidget {
   const AttachmentPreview({super.key, required this.attachment});
 
   final ChatAttachment attachment;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final image = attachment.isImage ? _imageFor(attachment) : null;
+    final blobRef = attachment.blobRef;
+    final preview = attachment.isImage && blobRef != null
+        ? ref.watch(_storedPreviewProvider(blobRef))
+        : null;
+    final image = preview != null
+        ? preview.value
+        : attachment.isImage
+        ? _imageFor(attachment)
+        : null;
+    if (preview?.isLoading == true) {
+      return Container(
+        width: 96,
+        height: 96,
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: const Icon(Icons.image_outlined),
+      );
+    }
     if (image != null) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(12),

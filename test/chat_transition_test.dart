@@ -87,13 +87,15 @@ void main() {
             chatRepositoryProvider.overrideWithValue(_ChatRepositoryFake()),
             customProvidersProvider.overrideWith((ref) => Stream.value([])),
             chatByIdProvider(1).overrideWith((ref) => chat.stream),
-            chatBranchMessagesProvider(
-              1,
-              1,
-            ).overrideWith((ref) => messages.stream),
-            chatMessageIndexProvider(
-              1,
-            ).overrideWith((ref) => messages.stream),
+            chatTranscriptProvider(1)
+                .overrideWith((ref) => messages.stream.map(ChatTranscript.new)),
+            chatHistoryEstimateProvider((
+              branchId: 1,
+              depth: null,
+              systemPrompt: '',
+              includeAgentTools: false,
+            )).overrideWith((ref) => Stream.value((used: 0, fileTokens: 0))),
+            chatMessageIndexProvider(1).overrideWith((ref) => messages.stream),
             chatBranchesProvider(1).overrideWith((ref) => Stream.value([])),
           ],
           child: MaterialApp(

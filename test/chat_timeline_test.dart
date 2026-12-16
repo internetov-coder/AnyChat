@@ -1,5 +1,6 @@
 import 'package:anychat/features/chat/domain/models.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_timeline.dart';
+import 'package:anychat/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -23,6 +24,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
         home: Scaffold(
           body: ValueListenableBuilder<double>(
             valueListenable: height,
@@ -44,7 +46,7 @@ void main() {
         .position;
     await tester.drag(find.byType(ListView), const Offset(0, 500));
     await tester.pumpAndSettle();
-    expect(position.pixels, lessThan(position.maxScrollExtent - 32));
+    expect(position.pixels, greaterThan(32));
     final before = position.pixels;
 
     height.value = 300;
@@ -52,5 +54,56 @@ void main() {
     await tester.pump();
 
     expect(position.pixels, closeTo(before, 1));
+    await tester.tap(find.byTooltip('Jump to latest'));
+    await tester.pumpAndSettle();
+    expect(position.pixels, 0);
+  });
+
+  testWidgets('earlier messages extend the transcript above the viewport', (
+    tester,
+  ) async {
+    final oldest = ValueNotifier(70);
+    addTearDown(oldest.dispose);
+    final all = [
+      for (var id = 1; id <= 100; id++)
+        Message(
+          id: id,
+          chatId: 1,
+          branchId: 1,
+          role: 'user',
+          createdAt: DateTime.utc(2026),
+        ),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: ValueListenableBuilder<int>(
+            valueListenable: oldest,
+            builder: (_, start, _) => ChatTimeline(
+              messages: all.sublist(start - 1),
+              onLoadOlder: () => oldest.value = 40,
+              itemBuilder: (message, _) =>
+                  SizedBox(height: 80, child: Text('message ${message.id}')),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('message 100').hitTestable(), findsOneWidget);
+    final scrollView = find.byType(ListView);
+    final older = find.text('Load earlier messages');
+    await tester.scrollUntilVisible(
+      older,
+      450,
+      scrollable: find.byType(Scrollable),
+    );
+    await tester.pumpAndSettle();
+    final before = tester.getTopLeft(find.text('message 70'));
+    await tester.tap(older);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('message 70')), before);
+    expect(find.text('message 69').hitTestable(), findsOneWidget);
+    expect(tester.widget<ListView>(scrollView).reverse, isTrue);
   });
 }

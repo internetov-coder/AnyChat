@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../app_providers.dart';
 import '../../../../core/storage/token_estimator.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../settings/app_settings.dart';
@@ -16,6 +19,7 @@ import '../../domain/models.dart';
   UsageSnapshot? requestUsage,
   int? requestInputEstimate,
   String liveReply = '',
+  ({int used, int fileTokens})? historyEstimate,
 }) {
   final override = settings.contextLimit;
   final window = settings.modelContextWindow;
@@ -38,6 +42,52 @@ import '../../domain/models.dart';
           requestUsage?.output == null,
     );
   }
+  final (:used, :fileTokens) =
+      historyEstimate ??
+      _estimateHistory((
+        messages: messages,
+        depth: settings.historyDepth,
+        systemPrompt: systemPrompt,
+        includeAgentTools: includeAgentTools,
+      ));
+  return (
+    used: used,
+    limit: limit,
+    approximate: approximate || fileTokens > 0 || includeAgentTools,
+  );
+}
+
+typedef _HistoryEstimate = ({int used, int fileTokens});
+typedef _HistoryInput = ({
+  List<Message> messages,
+  int? depth,
+  String systemPrompt,
+  bool includeAgentTools,
+});
+
+final chatHistoryEstimateProvider = StreamProvider.autoDispose
+    .family<
+      _HistoryEstimate,
+      ({int branchId, int? depth, String systemPrompt, bool includeAgentTools})
+    >(
+      (ref, query) => ref
+          .watch(messageRepositoryProvider)
+          .watchContextMessages(
+            query.branchId,
+            includeAgentTools: query.includeAgentTools,
+          )
+          .asyncMap(
+            (messages) => compute(_estimateHistory, (
+              messages: messages,
+              depth: query.depth,
+              systemPrompt: query.systemPrompt,
+              includeAgentTools: query.includeAgentTools,
+            )),
+          ),
+    );
+
+_HistoryEstimate _estimateHistory(_HistoryInput input) {
+  final (:messages, :depth, :systemPrompt, :includeAgentTools) = input;
   final conversation = messages
       .where(
         (message) =>
@@ -45,7 +95,6 @@ import '../../domain/models.dart';
             (message.role == 'user' || message.role == 'assistant'),
       )
       .toList();
-  final depth = settings.historyDepth;
   final recent = depth != null && depth > 0 && conversation.length > depth
       ? conversation.sublist(conversation.length - depth)
       : conversation;
@@ -72,13 +121,10 @@ import '../../domain/models.dart';
       .where((attachment) => attachment.isText)
       .fold<int>(
         0,
-        (total, attachment) => total + (attachment.data.length * 3 + 15) ~/ 16,
+        (total, attachment) =>
+            total + (attachment.encodedLength * 3 + 15) ~/ 16,
       );
-  return (
-    used: used + fileTokens,
-    limit: limit,
-    approximate: approximate || fileTokens > 0 || includeAgentTools,
-  );
+  return (used: used + fileTokens, fileTokens: fileTokens);
 }
 
 /// Compact determinate progress ring (MD3 proportions) showing how much of

@@ -29,6 +29,8 @@
   "delete": "Delete",
   "apply": "Apply",
   "loading": "Loading…",
+  "chatLoadOlder": "Load earlier messages",
+  "chatJumpToLatest": "Jump to latest",
   "emptyReply": "No reply text",
   "generating": "Generating…",
   "emptyChatHint": "Send your first message to start the conversation.",
