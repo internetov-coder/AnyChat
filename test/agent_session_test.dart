@@ -418,6 +418,11 @@ void main() {
     expect(requests.last, contains('Do not announce'));
     expect(requests.last, contains('call_search'));
     final active = (await chats.getChat(chat.chatId))!.activeBranchId!;
+    expect(active, isNot(chat.branchId));
+    expect(
+      (await messages.messagesInBranch(chat.branchId)).last.content,
+      'Retried successfully.',
+    );
     final prompt = (await messages.messagesInBranch(active))
         .lastWhere((message) => message.role == 'user');
     await session.editMessage(
@@ -429,5 +434,11 @@ void main() {
     expect(loads, 2);
     expect(requests.last, contains('Changed prompt'));
     expect((jsonDecode(requests.last) as Map)['tools'], isNotEmpty);
+    expect((await chats.getChat(chat.chatId))!.activeBranchId, isNot(active));
+    expect(
+      (await messages.messagesInBranch(active))
+          .any((message) => message.id == prompt.id),
+      isTrue,
+    );
   });
 }

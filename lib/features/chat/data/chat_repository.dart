@@ -13,11 +13,116 @@ class ChatRepository {
   Stream<List<dm.Chat>> watchChats() {
     final query = _db.select(_db.chats)
       ..orderBy([
-        (t) => OrderingTerm.desc(t.createdAt),
+        (t) => OrderingTerm.desc(coalesce([t.lastUserAt, t.createdAt])),
+        (t) => OrderingTerm.desc(t.lastUserMessageId),
         (t) => OrderingTerm.desc(t.id),
       ]);
     return query.watch().map((rows) => rows.map(dm.Chat.fromRow).toList());
   }
+
+  Future<List<dm.ChatSearchHit>> search(String input, {int? projectId}) async {
+    final query = input.trim();
+    if (query.isEmpty) return const [];
+    final pattern =
+        '%${query.replaceAll('!', '!!').replaceAll('%', '!%').replaceAll('_', '!_')}%';
+    final words = query
+        .split(RegExp(r'\s+'))
+        .where(
+          (word) => word.runes.any(
+            (rune) =>
+                rune >= 128 ||
+                rune >= 48 && rune <= 57 ||
+                rune >= 65 && rune <= 90 ||
+                rune >= 97 && rune <= 122,
+          ),
+        );
+    final match = words
+        .map((word) => '"${word.replaceAll('"', '""')}"*')
+        .join(' ');
+    await _db.customSelect('SELECT 1').getSingle();
+    final useFts = _db.supportsMessageSearch && match.isNotEmpty;
+    final titles = await _db
+        .customSelect(
+          '''
+      SELECT id, title FROM chats
+      WHERE (lower(title) LIKE lower(?) ESCAPE '!'
+        ${useFts ? 'OR id IN (SELECT -rowid FROM message_search WHERE message_search MATCH ? AND rowid < 0)' : ''})
+        AND (? IS NULL OR project_id = ?)
+      ORDER BY coalesce(last_user_at, created_at) DESC, last_user_message_id DESC, id DESC
+      LIMIT 16
+      ''',
+          variables: [
+            Variable(pattern),
+            if (useFts) Variable(match),
+            Variable<int>(projectId),
+            Variable<int>(projectId),
+          ],
+          readsFrom: {_db.chats},
+        )
+        .get();
+    final rows = await _db
+        .customSelect(
+          useFts
+              ? '''
+        SELECT m.chat_id, m.branch_id, m.id, c.title,
+               snippet(message_search, 0, '', '', '…', 16) AS excerpt
+        FROM message_search JOIN messages m ON m.id = message_search.rowid
+        JOIN chats c ON c.id = m.chat_id
+        WHERE message_search MATCH ? AND (? IS NULL OR c.project_id = ?)
+        ORDER BY rank, (m.branch_id = c.active_branch_id) DESC, m.id DESC LIMIT 60
+        '''
+              : r'''
+        SELECT m.chat_id, m.branch_id, m.id, c.title,
+        substr(m.content, max(1, instr(lower(m.content), lower(?)) - 42), 160) AS excerpt
+        FROM messages m JOIN chats c ON c.id = m.chat_id
+        WHERE m.role IN ('user', 'assistant') AND lower(m.content) LIKE lower(?) ESCAPE '!'
+          AND (? IS NULL OR c.project_id = ?)
+        ORDER BY m.id DESC LIMIT 40
+        ''',
+          variables: [
+            if (!useFts) Variable(query),
+            Variable(useFts ? match : pattern),
+            Variable<int>(projectId),
+            Variable<int>(projectId),
+          ],
+          readsFrom: {_db.chats, _db.messages},
+        )
+        .get();
+    final shown = <(int, String)>{};
+    return <dm.ChatSearchHit>[
+      for (final row in titles)
+        (
+          chatId: row.read<int>('id'),
+          title: row.read<String>('title'),
+          branchId: null,
+          messageId: null,
+          excerpt: null,
+        ),
+      for (final row in rows)
+        if (shown.add((row.read<int>('chat_id'), row.read<String>('excerpt'))))
+          (
+            chatId: row.read<int>('chat_id'),
+            title: row.read<String>('title'),
+            branchId: row.read<int>('branch_id'),
+            messageId: row.read<int>('id'),
+            excerpt: row.read<String>('excerpt'),
+          ),
+    ];
+  }
+
+  Future<void> moveToProject(int chatId, int? projectId) =>
+      _db.transaction(() async {
+        if (projectId != null &&
+            await (_db.select(
+                  _db.chatProjects,
+                )..where((p) => p.id.equals(projectId))).getSingleOrNull() ==
+                null) {
+          throw StateError('Project removed');
+        }
+        await (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
+          ChatsCompanion(projectId: Value(projectId)),
+        );
+      });
 
   Stream<dm.Chat?> watchChat(int chatId) {
     final query = _db.select(_db.chats)..where((t) => t.id.equals(chatId));
@@ -172,12 +277,8 @@ class ChatRepository {
     final ids = chatIds.toSet().toList();
     if (ids.isEmpty) return;
     await _db.transaction(() async {
-      await (_db.delete(
-        _db.messages,
-      )..where((t) => t.chatId.isIn(ids))).go();
-      await (_db.delete(
-        _db.branches,
-      )..where((t) => t.chatId.isIn(ids))).go();
+      await (_db.delete(_db.messages)..where((t) => t.chatId.isIn(ids))).go();
+      await (_db.delete(_db.branches)..where((t) => t.chatId.isIn(ids))).go();
       await (_db.delete(_db.chats)..where((t) => t.id.isIn(ids))).go();
     });
   }
@@ -206,11 +307,18 @@ class ChatRepository {
     );
   }
 
-  Future<void> setActiveBranch(int chatId, int branchId) {
-    return (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
-      ChatsCompanion(activeBranchId: Value(branchId)),
-    );
-  }
+  Future<void> setActiveBranch(int chatId, int branchId) => _db.transaction(
+    () async {
+      final branch =
+          await (_db.select(_db.branches)
+                ..where((b) => b.id.equals(branchId) & b.chatId.equals(chatId)))
+              .getSingleOrNull();
+      if (branch == null) throw StateError('Branch is no longer in this chat');
+      await (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
+        ChatsCompanion(activeBranchId: Value(branchId)),
+      );
+    },
+  );
 
   Future<int> ensureActiveBranch(int chatId, dm.Chat chat) async {
     final existing = chat.activeBranchId;
@@ -247,9 +355,7 @@ class ChatRepository {
       sourceBranchId: sourceBranchId,
       name: name,
       forkedFromMessageId: messageId,
-      include: (t) =>
-          t.id.isSmallerOrEqualValue(messageId) |
-          (t.parentId.equals(messageId) & t.role.equals('tool')),
+      forkKind: 'through',
     );
   }
 
@@ -258,13 +364,15 @@ class ChatRepository {
     required int sourceBranchId,
     required int messageId,
     required String name,
+    String? replacementText,
   }) {
     return _fork(
       chatId: chatId,
       sourceBranchId: sourceBranchId,
       name: name,
       forkedFromMessageId: messageId,
-      include: (t) => t.id.isSmallerThanValue(messageId),
+      forkKind: 'replace',
+      replacementText: replacementText,
     );
   }
 
@@ -273,7 +381,8 @@ class ChatRepository {
     required int sourceBranchId,
     required String name,
     required int forkedFromMessageId,
-    required Expression<bool> Function(Messages t) include,
+    required String forkKind,
+    String? replacementText,
   }) {
     return _db.transaction(() async {
       final source =
@@ -294,38 +403,65 @@ class ChatRepository {
               chatId: chatId,
               name: Value(name),
               forkedFromMessageId: Value(forkedFromMessageId),
+              forkKind: Value(forkKind),
             ),
           );
-      final query = _db.select(_db.messages)
-        ..where((t) => t.branchId.equals(sourceBranchId) & include(t))
-        ..orderBy([(t) => OrderingTerm.asc(t.id)]);
-      final sourceMessages = await query.get();
-      final idMap = <int, int>{};
-      for (final message in sourceMessages) {
-        final newId = await _db
+      // Keep the branch copy inside SQLite and remap tool parents in the same statement.
+      await _db.customInsert(
+        '''
+        WITH copied AS MATERIALIZED (
+          SELECT id, row_number() OVER (ORDER BY id) +
+            coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'messages'), 0) AS new_id
+          FROM messages WHERE branch_id = ? AND
+            (id < ? OR (? AND (id = ? OR (parent_id = ? AND role = 'tool'))))
+        )
+        INSERT INTO messages (
+          id, chat_id, branch_id, parent_id, role, content, reasoning_text,
+          reasoning_tokens, model, error_type, error_details, attachments, created_at
+        )
+        SELECT copied.new_id, original.chat_id, ?, parent.new_id,
+          original.role, original.content, original.reasoning_text,
+          original.reasoning_tokens, original.model, original.error_type,
+          original.error_details, original.attachments, original.created_at
+        FROM copied JOIN messages original ON original.id = copied.id
+        LEFT JOIN copied parent ON parent.id = original.parent_id
+        ORDER BY copied.new_id
+        ''',
+        variables: [
+          Variable(sourceBranchId),
+          Variable(forkedFromMessageId),
+          Variable(forkKind == 'through'),
+          Variable(forkedFromMessageId),
+          Variable(forkedFromMessageId),
+          Variable(newBranchId),
+        ],
+        updates: {_db.messages},
+      );
+      int? editedId;
+      final now = DateTime.now();
+      if (replacementText != null) {
+        if (source.role != 'user') {
+          throw StateError('Only prompts can be edited');
+        }
+        editedId = await _db
             .into(_db.messages)
             .insert(
               MessagesCompanion.insert(
-                chatId: message.chatId,
+                chatId: chatId,
                 branchId: newBranchId,
-                parentId: Value(
-                  message.parentId == null ? null : idMap[message.parentId],
-                ),
-                role: message.role,
-                content: Value(message.content),
-                reasoningText: Value(message.reasoningText),
-                reasoningTokens: Value(message.reasoningTokens),
-                model: Value(message.model),
-                errorType: Value(message.errorType),
-                errorDetails: Value(message.errorDetails),
-                attachments: Value(message.attachments),
-                createdAt: Value(message.createdAt),
+                role: 'user',
+                content: Value(replacementText),
+                attachments: Value(source.attachments),
+                createdAt: Value(now),
               ),
             );
-        idMap[message.id] = newId;
       }
       await (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
-        ChatsCompanion(activeBranchId: Value(newBranchId)),
+        ChatsCompanion(
+          activeBranchId: Value(newBranchId),
+          lastUserAt: editedId == null ? const Value.absent() : Value(now),
+          lastUserMessageId: Value.absentIfNull(editedId),
+        ),
       );
       return newBranchId;
     });

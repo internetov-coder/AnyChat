@@ -9,6 +9,7 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     private var workspace: AgentWorkspace? = null
     private var environment: LinuxEnvironment? = null
+    private var media: ChatMedia? = null
     private var channels: List<MethodChannel> = emptyList()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -16,6 +17,7 @@ class MainActivity : FlutterActivity() {
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         val workspace = AgentWorkspace(this).also { this.workspace = it }
         val environment = LinuxEnvironment(this).also { this.environment = it }
+        val media = ChatMedia(this).also { this.media = it }
         channels = listOf(
             MethodChannel(messenger, "anychat/skills").also { channel ->
                 channel.setMethodCallHandler { call, result ->
@@ -29,11 +31,15 @@ class MainActivity : FlutterActivity() {
             MethodChannel(messenger, "anychat/environment").also {
                 it.setMethodCallHandler(environment::handle)
             },
+            MethodChannel(messenger, "anychat/chat-media").also {
+                it.setMethodCallHandler(media::handle)
+            },
         )
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (workspace?.picked(requestCode, resultCode, data) == true) return
+        if (media?.picked(requestCode, resultCode, data) == true) return
         super.onActivityResult(requestCode, resultCode, data)
     }
 
@@ -41,6 +47,7 @@ class MainActivity : FlutterActivity() {
         channels.forEach { it.setMethodCallHandler(null) }
         workspace?.close()
         environment?.close()
+        media?.close()
         super.cleanUpFlutterEngine(flutterEngine)
     }
 }

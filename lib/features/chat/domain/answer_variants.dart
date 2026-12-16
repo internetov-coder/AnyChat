@@ -1,7 +1,17 @@
 import 'models.dart';
 
-/// Finds the branches created at each assistant reply in the active branch.
+/// Finds alternative replies and edited prompts in the active branch.
 Map<int, List<int>> answerVariants({
+  required List<Branch> branches,
+  required List<Message> messages,
+  required int? activeBranchId,
+}) => answerVariantTargets(
+  branches: branches,
+  messages: messages,
+  activeBranchId: activeBranchId,
+).map((id, alternatives) => MapEntry(id, alternatives.keys.toList()..sort()));
+
+Map<int, Map<int, int>> answerVariantTargets({
   required List<Branch> branches,
   required List<Message> messages,
   required int? activeBranchId,
@@ -34,7 +44,12 @@ Map<int, List<int>> answerVariants({
           slotByMessageId[original.id] ?? original.id;
     }
 
-    if (source.role != 'assistant' || forkIndex >= history.length) continue;
+    if (branch.forkKind == 'through' ||
+        source.role != 'assistant' &&
+            (source.role != 'user' || branch.forkKind != 'replace') ||
+        forkIndex >= history.length) {
+      continue;
+    }
     var answerIndex = forkIndex;
     while (answerIndex < history.length &&
         history[answerIndex].role == 'tool') {
@@ -42,7 +57,7 @@ Map<int, List<int>> answerVariants({
     }
     if (answerIndex >= history.length) continue;
     final answer = history[answerIndex];
-    if (answer.role != 'assistant') continue;
+    if (answer.role != source.role) continue;
 
     final slot = slotByMessageId[source.id] ?? source.id;
     slotByMessageId[answer.id] = slot;
@@ -52,11 +67,19 @@ Map<int, List<int>> answerVariants({
     ]);
   }
 
-  final variants = <int, List<int>>{};
+  final targetsBySlot = <int, Map<int, int>>{};
+  for (final message in messages) {
+    final slot = slotByMessageId[message.id] ?? message.id;
+    if (branchesBySlot[slot]?.contains(message.branchId) ?? false) {
+      targetsBySlot.putIfAbsent(slot, () => {})[message.branchId] = message.id;
+    }
+  }
+  final variants = <int, Map<int, int>>{};
   for (final message in messagesByBranch[activeBranchId] ?? const <Message>[]) {
     final group = branchesBySlot[slotByMessageId[message.id] ?? message.id];
     if (group == null || !group.contains(activeBranchId)) continue;
-    variants[message.id] = group.toList()..sort();
+    variants[message.id] =
+        targetsBySlot[slotByMessageId[message.id] ?? message.id]!;
   }
   return variants;
 }

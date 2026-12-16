@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app_providers.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../domain/models.dart';
+import 'pdf_preview.dart';
 
 ImageProvider? _imageFor(ChatAttachment attachment) {
   try {
@@ -31,6 +32,7 @@ final _storedPreviewProvider = FutureProvider.autoDispose
     });
 
 IconData iconForAttachment(ChatAttachment attachment) {
+  if (attachment.isPdf) return Icons.picture_as_pdf_outlined;
   if (attachment.name.toLowerCase().endsWith('.zip')) return Icons.folder_zip;
   if (attachment.isVideo) return Icons.videocam;
   if (attachment.isAudio) return Icons.music_note;
@@ -47,6 +49,25 @@ class AttachmentPreview extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final blobRef = attachment.blobRef;
+    if (attachment.isPdf) {
+      return Semantics(
+        button: true,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () {
+            final repository = ref.read(messageRepositoryProvider);
+            showPdfPreview(
+              context,
+              name: attachment.name,
+              load: () async => blobRef == null
+                  ? attachment.data
+                  : repository.attachmentData(blobRef),
+            );
+          },
+          child: _fileCard(theme),
+        ),
+      );
+    }
     final preview = attachment.isImage && blobRef != null
         ? ref.watch(_storedPreviewProvider(blobRef))
         : null;
@@ -121,6 +142,13 @@ class AttachmentChip extends StatelessWidget {
     return SizedBox(
       width: 170,
       child: InputChip(
+        onPressed: attachment.isPdf
+            ? () => showPdfPreview(
+                context,
+                name: attachment.name,
+                load: () async => attachment.data,
+              )
+            : null,
         avatar: image != null
             ? ClipRRect(
                 borderRadius: BorderRadius.circular(4),

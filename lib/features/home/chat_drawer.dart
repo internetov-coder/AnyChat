@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app_providers.dart';
 import '../../core/theme/anychat_mark.dart';
+import '../../core/storage/db.dart' show ChatProjectRow;
 import '../../core/theme/segmented_surface.dart';
 import '../../core/widgets/screen_notice.dart';
 import '../../core/widgets/text_entry_dialog.dart';
@@ -15,6 +16,10 @@ import '../chat/domain/models.dart';
 import '../chat/state/chat_providers.dart';
 import '../chat/state/chat_session.dart';
 import '../chat/state/current_chat.dart';
+import '../chat/state/project_state.dart';
+import '../chat/presentation/project_screen.dart';
+import 'chat_backup_screen.dart';
+import 'chat_history_search.dart';
 
 class ChatDrawer extends ConsumerStatefulWidget {
   const ChatDrawer({super.key});
@@ -27,13 +32,21 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
   bool _exporting = false;
   bool _selecting = false;
   final Set<int> _selectedChats = {};
+  int? _projectId;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final chatsAsync = ref.watch(chatListProvider);
-    final chats = chatsAsync.value ?? const <Chat>[];
+    final projects =
+        ref.watch(chatProjectsProvider).value ?? const <ChatProjectRow>[];
+    final project = projects.where((item) => item.id == _projectId).firstOrNull;
+    final effectiveProjectId = project?.id;
+    List<Chat> visible(List<Chat> chats) => effectiveProjectId == null
+        ? chats
+        : chats.where((chat) => chat.projectId == effectiveProjectId).toList();
+    final chats = visible(chatsAsync.value ?? const <Chat>[]);
     final currentId = ref
         .watch(currentChatProvider)
         .when(
@@ -74,9 +87,7 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                   ),
                   if (_selecting) ...[
                     IconButton(
-                      onPressed: chats.isEmpty
-                          ? null
-                          : () => _selectAll(chats),
+                      onPressed: chats.isEmpty ? null : () => _selectAll(chats),
                       icon: const Icon(Icons.select_all_rounded, size: 20),
                       tooltip: l10n.selectAll,
                     ),
@@ -87,15 +98,72 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                       icon: const Icon(Icons.delete_outline_rounded, size: 20),
                       tooltip: l10n.deleteChats,
                     ),
-                  ] else
+                  ] else ...[
+                    IconButton(
+                      tooltip: l10n.chatSearchTitle,
+                      onPressed: () {
+                        final nav = Navigator.of(context);
+                        nav.pop();
+                        nav.push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ChatHistorySearch(
+                              projectId: effectiveProjectId,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.search_rounded, size: 20),
+                    ),
                     IconButton.filled(
                       onPressed: () => _startNewChat(context, ref, l10n),
                       icon: const Icon(Icons.add_rounded, size: 20),
                       tooltip: l10n.newChat,
                     ),
+                  ],
                 ],
               ),
             ),
+            if (!_selecting)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextButton.icon(
+                        onPressed: () => _chooseProject(projects),
+                        icon: Icon(
+                          project == null
+                              ? Icons.folder_outlined
+                              : Icons.folder_rounded,
+                        ),
+                        label: Text(
+                          project?.name ?? l10n.projectAllChats,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        style: TextButton.styleFrom(
+                          alignment: AlignmentDirectional.centerStart,
+                          foregroundColor:
+                              theme.colorScheme.onSecondaryContainer,
+                          backgroundColor: theme.colorScheme.secondaryContainer,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => _projectSettings(project),
+                      tooltip: project == null
+                          ? l10n.projectNew
+                          : l10n.projectSettings,
+                      icon: Icon(
+                        project == null
+                            ? Icons.create_new_folder_outlined
+                            : Icons.tune_rounded,
+                        size: 20,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             Expanded(
               child: chatsAsync.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
@@ -113,7 +181,8 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                     ),
                   ),
                 ),
-                data: (List<Chat> chats) {
+                data: (List<Chat> allChats) {
+                  final chats = visible(allChats);
                   if (chats.isEmpty) {
                     return Center(
                       child: SingleChildScrollView(
@@ -125,18 +194,40 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                       ),
                     );
                   }
+                  final groups = <Object>[];
+                  String? group;
+                  for (final chat in chats) {
+                    final label = _dateGroup(l10n, chat.activityAt);
+                    if (group != label) {
+                      groups.add(label);
+                      group = label;
+                    }
+                    groups.add(chat);
+                  }
                   return ListView.builder(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
-                    itemCount: chats.length,
+                    itemCount: groups.length,
                     itemBuilder: (BuildContext ctx, int index) {
-                      final chat = chats[index];
+                      final entry = groups[index];
+                      if (entry is String) {
+                        return Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+                          child: Text(
+                            entry,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        );
+                      }
+                      final chat = entry as Chat;
                       final selected = _selectedChats.contains(chat.id);
                       return SegmentedSurface(
-                        first: index == 0,
-                        last: index == chats.length - 1,
-                        selected: _selecting
-                            ? selected
-                            : chat.id == currentId,
+                        first: index == 0 || groups[index - 1] is String,
+                        last:
+                            index == groups.length - 1 ||
+                            groups[index + 1] is String,
+                        selected: _selecting ? selected : chat.id == currentId,
                         child: ListTile(
                           shape: const RoundedRectangleBorder(),
                           selectedTileColor: Colors.transparent,
@@ -173,55 +264,68 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                                   onChanged: (_) => _toggleSelection(chat),
                                 )
                               : PopupMenuButton<String>(
-                            icon: const Icon(
-                              Icons.more_horiz_rounded,
-                              size: 18,
-                            ),
-                            onSelected: (String value) {
-                              switch (value) {
-                                case 'rename':
-                                  _renameChat(context, ref, l10n, chat);
-                                case 'summarize':
-                                  _summarizeChat(context, ref, l10n, chat);
-                                case 'prompt':
-                                  _chatSystemPrompt(context, ref, chat);
-                                case 'export':
-                                  _exportChat(chat.id);
-                                case 'delete':
-                                  _deleteChat(
-                                    context,
-                                    ref,
-                                    l10n,
-                                    chat,
-                                    currentId,
-                                  );
-                              }
-                            },
-                            itemBuilder: (BuildContext menuContext) =>
-                                <PopupMenuEntry<String>>[
-                                  PopupMenuItem<String>(
-                                    value: 'rename',
-                                    child: Text(l10n.renameChat),
+                                  icon: const Icon(
+                                    Icons.more_horiz_rounded,
+                                    size: 18,
                                   ),
-                                  PopupMenuItem<String>(
-                                    value: 'summarize',
-                                    child: Text(l10n.handoff),
-                                  ),
-                                  PopupMenuItem<String>(
-                                    value: 'prompt',
-                                    child: Text(l10n.systemPromptLabel),
-                                  ),
-                                  PopupMenuItem<String>(
-                                    value: 'export',
-                                    enabled: !_exporting,
-                                    child: Text(l10n.exportChat),
-                                  ),
-                                  PopupMenuItem<String>(
-                                    value: 'delete',
-                                    child: Text(l10n.deleteChat),
-                                  ),
-                                ],
-                          ),
+                                  onSelected: (String value) {
+                                    switch (value) {
+                                      case 'rename':
+                                        _renameChat(context, ref, l10n, chat);
+                                      case 'summarize':
+                                        _summarizeChat(
+                                          context,
+                                          ref,
+                                          l10n,
+                                          chat,
+                                        );
+                                      case 'prompt':
+                                        _chatSystemPrompt(context, ref, chat);
+                                      case 'export':
+                                        _exportChat(chat.id);
+                                      case 'project':
+                                        _moveChat(chat, projects);
+                                      case 'delete':
+                                        _deleteChat(
+                                          context,
+                                          ref,
+                                          l10n,
+                                          chat,
+                                          currentId,
+                                        );
+                                    }
+                                  },
+                                  itemBuilder: (BuildContext menuContext) =>
+                                      <PopupMenuEntry<String>>[
+                                        PopupMenuItem<String>(
+                                          value: 'rename',
+                                          child: Text(l10n.renameChat),
+                                        ),
+                                        PopupMenuItem<String>(
+                                          value: 'summarize',
+                                          child: Text(l10n.handoff),
+                                        ),
+                                        PopupMenuItem<String>(
+                                          value: 'prompt',
+                                          child: Text(l10n.systemPromptLabel),
+                                        ),
+                                        PopupMenuItem<String>(
+                                          value: 'export',
+                                          enabled: !_exporting,
+                                          child: Text(l10n.exportChat),
+                                        ),
+                                        if (projects.isNotEmpty ||
+                                            chat.projectId != null)
+                                          PopupMenuItem<String>(
+                                            value: 'project',
+                                            child: Text(l10n.projectMoveChat),
+                                          ),
+                                        PopupMenuItem<String>(
+                                          value: 'delete',
+                                          child: Text(l10n.deleteChat),
+                                        ),
+                                      ],
+                                ),
                         ),
                       );
                     },
@@ -239,6 +343,19 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                 minTileHeight: 46,
                 leading: const Icon(Icons.settings_outlined, size: 19),
                 title: Text(l10n.settingsTitle),
+                trailing: IconButton(
+                  tooltip: l10n.backupTitle,
+                  onPressed: () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    nav.push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ChatBackupScreen(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.backup_outlined, size: 21),
+                ),
                 onTap: () {
                   final navigator = Navigator.of(context);
                   navigator.pop();
@@ -256,6 +373,87 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
     );
   }
 
+  String _dateGroup(AppLocalizations l10n, DateTime date) {
+    final now = DateTime.now();
+    final local = date.toLocal();
+    final day = DateTime.utc(
+      now.year,
+      now.month,
+      now.day,
+    ).difference(DateTime.utc(local.year, local.month, local.day)).inDays;
+    if (day <= 0) return l10n.chatDateToday;
+    if (day == 1) return l10n.chatDateYesterday;
+    if (day < 7) return l10n.chatDateWeek;
+    return l10n.chatDateEarlier;
+  }
+
+  Future<void> _chooseProject(List<ChatProjectRow> projects) async {
+    final id = await _projectPicker(
+      projects,
+      title: AppLocalizations.of(context).projectsTitle,
+      emptyLabel: AppLocalizations.of(context).projectAllChats,
+      selected: _projectId,
+    );
+    if (mounted && id != null) setState(() => _projectId = id == 0 ? null : id);
+  }
+
+  Future<void> _moveChat(Chat chat, List<ChatProjectRow> projects) async {
+    final l10n = AppLocalizations.of(context);
+    final id = await _projectPicker(
+      projects,
+      title: l10n.projectMoveChat,
+      emptyLabel: l10n.projectUnassigned,
+      selected: chat.projectId,
+    );
+    if (id == null || !mounted) return;
+    await ref
+        .read(chatRepositoryProvider)
+        .moveToProject(chat.id, id == 0 ? null : id);
+  }
+
+  Future<int?> _projectPicker(
+    List<ChatProjectRow> projects, {
+    required String title,
+    required String emptyLabel,
+    int? selected,
+  }) => showModalBottomSheet<int>(
+    context: context,
+    showDragHandle: true,
+    useSafeArea: true,
+    isScrollControlled: true,
+    builder: (sheet) => ListView(
+      shrinkWrap: true,
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: Text(title, style: Theme.of(sheet).textTheme.titleLarge),
+        ),
+        ListTile(
+          leading: const Icon(Icons.forum_outlined),
+          title: Text(emptyLabel),
+          selected: selected == null,
+          onTap: () => Navigator.pop(sheet, 0),
+        ),
+        for (final project in projects)
+          ListTile(
+            leading: const Icon(Icons.folder_outlined),
+            title: Text(project.name),
+            selected: selected == project.id,
+            onTap: () => Navigator.pop(sheet, project.id),
+          ),
+      ],
+    ),
+  );
+
+  void _projectSettings(ChatProjectRow? project) {
+    final nav = Navigator.of(context);
+    nav.pop();
+    nav.push(
+      MaterialPageRoute<void>(builder: (_) => ProjectScreen(project: project)),
+    );
+  }
+
   void _openChat(BuildContext context, WidgetRef ref, int chatId) {
     Navigator.of(context).pop();
     ref.read(currentChatProvider.notifier).open(chatId);
@@ -266,12 +464,15 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
     WidgetRef ref,
     AppLocalizations l10n,
   ) async {
+    final draft = ref.read(draftProjectProvider.notifier);
+    final projects =
+        ref.read(chatProjectsProvider).value ?? const <ChatProjectRow>[];
+    draft.select(projects.any((p) => p.id == _projectId) ? _projectId : null);
     final result = await ref.read(currentChatProvider.notifier).startNewChat();
     if (!context.mounted) return;
     if (result == NewChatResult.alreadyNew) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.alreadyNewChat)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.alreadyNewChat)));
     }
     Navigator.of(context).pop();
   }

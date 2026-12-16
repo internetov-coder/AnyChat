@@ -13,6 +13,7 @@ import '../../../agent/domain/agent_result.dart';
 import '../../../agent/presentation/agent_result_card.dart';
 import '../../domain/agent_tool_turn.dart';
 import '../../domain/models.dart';
+import '../../data/chat_media.dart';
 import 'attachment_view.dart';
 import 'chat_error.dart';
 import 'chat_timeline.dart';
@@ -48,6 +49,7 @@ class MessageBubble extends StatelessWidget {
     this.isAgentReply = false,
     this.actionsEnabled = true,
     this.awaitingReply = false,
+    this.onPdfCitation,
   });
 
   final Message message;
@@ -68,6 +70,7 @@ class MessageBubble extends StatelessWidget {
   final bool isAgentReply;
   final bool actionsEnabled;
   final bool awaitingReply;
+  final void Function(String hash, int page)? onPdfCitation;
 
   @override
   Widget build(BuildContext context) {
@@ -141,7 +144,11 @@ class MessageBubble extends StatelessWidget {
         if (text.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
-            child: _MessageBody(content: text, isUser: false),
+            child: _MessageBody(
+              content: text,
+              isUser: false,
+              onPdfCitation: onPdfCitation,
+            ),
           ),
         for (final call in pendingAgentCalls)
           AgentResultCard(call: call, inline: true),
@@ -153,7 +160,12 @@ class MessageBubble extends StatelessWidget {
           pendingAgentCalls.isEmpty)
         Text(l10n.generating, style: generatingStyle)
       else if (text.isNotEmpty && pendingAgentCalls.isEmpty)
-        _MessageBody(content: text, isUser: isUser, streaming: generating)
+        _MessageBody(
+          content: text,
+          isUser: isUser,
+          streaming: generating,
+          onPdfCitation: onPdfCitation,
+        )
       else if (!pending &&
           error == null &&
           !isUser &&
@@ -239,6 +251,44 @@ class MessageBubble extends StatelessWidget {
                           tooltip: l10n.copy,
                           icon: Icons.content_copy_rounded,
                         ),
+                      if (showCopy &&
+                          !isUser &&
+                          defaultTargetPlatform == TargetPlatform.android)
+                        PopupMenuButton<bool>(
+                          tooltip: l10n.chatReadAloud,
+                          icon: const Icon(Icons.volume_up_outlined, size: 18),
+                          onSelected: (read) async {
+                            try {
+                              if (read) {
+                                await ChatMedia.speak(
+                                  text,
+                                  Localizations.localeOf(context)
+                                      .toLanguageTag(),
+                                );
+                              } else {
+                                await ChatMedia.stopSpeaking();
+                              }
+                            } catch (_) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(l10n.chatSpeechUnavailable),
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              value: true,
+                              child: Text(l10n.chatReadAloud),
+                            ),
+                            PopupMenuItem(
+                              value: false,
+                              child: Text(l10n.chatStopReading),
+                            ),
+                          ],
+                        ),
                       if (onEdit != null)
                         _MessageAction(
                           onPressed: actionsEnabled ? onEdit : null,
@@ -321,7 +371,11 @@ class MessageBubble extends StatelessWidget {
       if (text.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
-          child: _MessageBody(content: text, isUser: false),
+          child: _MessageBody(
+            content: text,
+            isUser: false,
+            onPdfCitation: onPdfCitation,
+          ),
         ),
       if (result != null)
         AgentResultCard(
@@ -454,11 +508,13 @@ class _MessageBody extends StatelessWidget {
     required this.content,
     required this.isUser,
     this.streaming = false,
+    this.onPdfCitation,
   });
 
   final String content;
   final bool isUser;
   final bool streaming;
+  final void Function(String hash, int page)? onPdfCitation;
 
   @override
   Widget build(BuildContext context) {
@@ -475,8 +531,21 @@ class _MessageBody extends StatelessWidget {
     return SelectionArea(
       child: MarkdownBody(
         data: data,
-        onTapLink: (String text, String? href, String title) =>
-            _openLink(context, href),
+        onTapLink: (String text, String? href, String title) {
+          final uri = Uri.tryParse(href ?? '');
+          if (uri?.scheme == 'anychat-pdf') {
+            final hash = uri!.path;
+            final page = int.tryParse(uri.fragment);
+            if (RegExp(r'^[a-f0-9]{64}$').hasMatch(hash) &&
+                page != null &&
+                page >= 1 &&
+                page <= 120) {
+              onPdfCitation?.call(hash, page);
+            }
+          } else {
+            _openLink(context, href);
+          }
+        },
         builders: <String, MarkdownElementBuilder>{'pre': CodeBlockBuilder()},
         styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
           p: bodyStyle,

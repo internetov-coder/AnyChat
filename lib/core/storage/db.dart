@@ -13,6 +13,9 @@ class Chats extends Table {
   TextColumn get systemPrompt => text().nullable()();
   IntColumn get activeBranchId => integer().nullable()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get lastUserAt => dateTime().nullable()();
+  IntColumn get lastUserMessageId => integer().nullable()();
+  IntColumn get projectId => integer().nullable()();
 
   /// Cumulative usage reported by the provider (or estimated locally).
   IntColumn get usageCacheRead => integer().nullable()();
@@ -21,12 +24,30 @@ class Chats extends Table {
   IntColumn get usageThinking => integer().withDefault(const Constant(0))();
 }
 
+@DataClassName('ChatProjectRow')
+class ChatProjects extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text()();
+  TextColumn get instructions => text().withDefault(const Constant(''))();
+  TextColumn get providerId => text().nullable()();
+  TextColumn get modelId => text().nullable()();
+}
+
+@DataClassName('ProjectDocumentRow')
+class ProjectDocuments extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get projectId => integer()();
+  TextColumn get name => text()();
+  TextColumn get content => text()();
+}
+
 @DataClassName('Branch')
 class Branches extends Table {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get chatId => integer()();
   TextColumn get name => text().withDefault(const Constant('main'))();
   IntColumn get forkedFromMessageId => integer().nullable()();
+  TextColumn get forkKind => text().nullable()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 }
 
@@ -81,7 +102,15 @@ class ProvidersConfig extends Table {
 }
 
 @DriftDatabase(
-  tables: [Chats, Messages, Branches, ProvidersConfig, AttachmentBlobs],
+  tables: [
+    Chats,
+    Messages,
+    Branches,
+    ProvidersConfig,
+    AttachmentBlobs,
+    ChatProjects,
+    ProjectDocuments,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(driftDatabase(name: 'anychat'));
@@ -90,13 +119,16 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.memory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
+
+  bool supportsMessageSearch = false;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
       await m.createAll();
       await _ensureIndexes();
+      await _createMessageSearch();
     },
     onUpgrade: (m, from, to) async {
       if (from < 2) {
@@ -136,8 +168,96 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(attachmentBlobs);
         await _migrateAttachmentsToBlobs();
       }
+      if (from < 12) {
+        await m.addColumn(chats, chats.lastUserAt);
+        await m.addColumn(chats, chats.lastUserMessageId);
+        await m.addColumn(chats, chats.projectId);
+        await m.addColumn(branches, branches.forkKind);
+        await m.createTable(chatProjects);
+        await m.createTable(projectDocuments);
+        await customStatement('''
+          UPDATE chats SET (last_user_at, last_user_message_id) = (
+            SELECT created_at, id FROM messages
+            WHERE chat_id = chats.id AND role = 'user'
+            ORDER BY created_at DESC, id DESC LIMIT 1
+          )
+          ''');
+        await _createMessageSearch();
+      }
+    },
+    beforeOpen: (_) async {
+      supportsMessageSearch =
+          (await customSelect(
+            "SELECT 1 FROM sqlite_master WHERE name = 'message_search'",
+          ).getSingleOrNull()) !=
+          null;
     },
   );
+
+  Future<void> _createMessageSearch() async {
+    await customStatement('''
+      CREATE INDEX IF NOT EXISTS idx_chats_activity ON chats
+        (coalesce(last_user_at, created_at) DESC, last_user_message_id DESC, id DESC)
+      ''');
+    try {
+      await customStatement(
+        'CREATE VIRTUAL TABLE message_search USING fts5(content)',
+      );
+    } on SqliteException catch (error) {
+      if (!error.message.contains('no such module')) rethrow;
+      return;
+    }
+    await customStatement('''
+      INSERT INTO message_search(rowid, content)
+      SELECT id, content FROM messages
+      WHERE role IN ('user', 'assistant') AND content != ''
+      ''');
+    await customStatement('''
+      INSERT INTO message_search(rowid, content) SELECT -id, title FROM chats
+      ''');
+    await customStatement('''
+      CREATE TRIGGER chat_search_insert AFTER INSERT ON chats
+        BEGIN
+          INSERT INTO message_search(rowid, content) VALUES (-NEW.id, NEW.title);
+        END
+      ''');
+    await customStatement('''
+      CREATE TRIGGER chat_search_delete AFTER DELETE ON chats
+        BEGIN
+          DELETE FROM message_search WHERE rowid = -OLD.id;
+        END
+      ''');
+    await customStatement('''
+      CREATE TRIGGER chat_search_update AFTER UPDATE OF title ON chats
+        BEGIN
+          DELETE FROM message_search WHERE rowid = -OLD.id;
+          INSERT INTO message_search(rowid, content) VALUES (-NEW.id, NEW.title);
+        END
+      ''');
+    await customStatement('''
+      CREATE TRIGGER message_search_insert AFTER INSERT ON messages
+        WHEN NEW.role IN ('user', 'assistant') AND NEW.content != ''
+        BEGIN
+          INSERT INTO message_search(rowid, content) VALUES (NEW.id, NEW.content);
+        END
+      ''');
+    await customStatement('''
+      CREATE TRIGGER message_search_delete AFTER DELETE ON messages
+        WHEN OLD.role IN ('user', 'assistant') AND OLD.content != ''
+        BEGIN
+          DELETE FROM message_search WHERE rowid = OLD.id;
+        END
+      ''');
+    await customStatement('''
+      CREATE TRIGGER message_search_update AFTER UPDATE OF content, role ON messages
+        BEGIN
+          DELETE FROM message_search WHERE rowid = OLD.id;
+          INSERT INTO message_search(rowid, content)
+            SELECT NEW.id, NEW.content
+            WHERE NEW.role IN ('user', 'assistant') AND NEW.content != '';
+        END
+      ''');
+  }
 
   /// Moves inline base64 attachment payloads into the shared blob table and
   /// leaves small content-hash references in `messages.attachments`.

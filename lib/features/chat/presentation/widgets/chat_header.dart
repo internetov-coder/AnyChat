@@ -14,12 +14,18 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
     this.onNewChat,
     this.branchMenu,
     this.toolMenu,
+    this.projectName,
+    this.modelOverride,
+    this.onModelTap,
   });
 
   final String? title;
   final VoidCallback? onNewChat;
   final Widget? branchMenu;
   final Widget? toolMenu;
+  final String? projectName;
+  final String? modelOverride;
+  final VoidCallback? onModelTap;
 
   static const double _height = 64;
 
@@ -32,7 +38,7 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final settings = ref.watch(settingsControllerProvider).asData?.value;
-    final model = settings?.selectedModelId;
+    final model = modelOverride ?? settings?.selectedModelId;
     return AppBar(
       toolbarHeight: _height,
       leadingWidth: 48,
@@ -53,9 +59,11 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
           foregroundColor: scheme.onSecondaryContainer,
           backgroundColor: scheme.secondaryContainer,
         ),
-        onPressed: () => Navigator.of(
-          context,
-        ).push(MaterialPageRoute<void>(builder: (_) => const ModelsScreen())),
+        onPressed:
+            onModelTap ??
+            () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const ModelsScreen()),
+            ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -65,7 +73,7 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    title ?? l10n.appTitle,
+                    title ?? projectName ?? l10n.appTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleSmall?.copyWith(
@@ -74,7 +82,9 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
                     ),
                   ),
                   Text(
-                    model ?? l10n.modelsTitle,
+                    projectName != null && title != null
+                        ? '$projectName · ${model ?? l10n.modelsTitle}'
+                        : model ?? l10n.modelsTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(

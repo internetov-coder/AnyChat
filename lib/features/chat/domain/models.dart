@@ -15,6 +15,8 @@ class Chat {
     this.systemPrompt,
     this.activeBranchId,
     required this.createdAt,
+    this.lastUserAt,
+    this.projectId,
     this.usageInput = 0,
     this.usageOutput = 0,
     this.usageThinking = 0,
@@ -26,6 +28,10 @@ class Chat {
   final String? systemPrompt;
   final int? activeBranchId;
   final DateTime createdAt;
+  final DateTime? lastUserAt;
+  final int? projectId;
+
+  DateTime get activityAt => lastUserAt ?? createdAt;
 
   /// Cumulative usage over the whole chat (reported or estimated).
   final int usageInput;
@@ -39,6 +45,8 @@ class Chat {
     systemPrompt: row.systemPrompt,
     activeBranchId: row.activeBranchId,
     createdAt: row.createdAt,
+    lastUserAt: row.lastUserAt,
+    projectId: row.projectId,
     usageInput: row.usageInput,
     usageOutput: row.usageOutput,
     usageThinking: row.usageThinking,
@@ -54,6 +62,7 @@ class ChatAttachment {
     required this.data,
     this.blobRef,
     this.storedLength,
+    this.documentText,
   });
 
   /// e.g. `image/png`, `video/mp4`, `audio/mpeg`.
@@ -66,6 +75,7 @@ class ChatAttachment {
   final String data;
   final String? blobRef;
   final int? storedLength;
+  final String? documentText;
   int get encodedLength => storedLength ?? data.length;
 
   ChatAttachment withData(String payload) => ChatAttachment(
@@ -74,6 +84,7 @@ class ChatAttachment {
     data: payload,
     blobRef: blobRef,
     storedLength: storedLength,
+    documentText: documentText,
   );
 
   factory ChatAttachment.fromBytes({
@@ -93,6 +104,9 @@ class ChatAttachment {
     name: json['name'] is String ? json['name'] as String : 'file',
     blobRef: json['ref'] is String ? json['ref'] as String : null,
     storedLength: json['length'] is int ? json['length'] as int : null,
+    documentText: json['documentText'] is String
+        ? json['documentText'] as String
+        : null,
     data: json['data'] is String
         ? json['data'] as String
         : switch (json['ref']) {
@@ -105,13 +119,22 @@ class ChatAttachment {
     'mime': mimeType,
     'name': name,
     'data': data,
+    if (documentText != null) 'documentText': documentText,
   };
 
   String get kind => mimeType.split('/').first;
 
-  bool get isText => mimeType == 'text/plain';
+  bool get isPdf => mimeType == 'application/pdf';
+
+  bool get isText => mimeType == 'text/plain' || isPdf && documentText != null;
 
   String? get textContent {
+    if (isPdf) {
+      final text = documentText;
+      if (text == null || blobRef == null) return text;
+      return 'To cite a page from this file, use a Markdown link '
+          '[page N](anychat-pdf:$blobRef#N), with the actual page number.\n\n$text';
+    }
     if (!isText) return null;
     try {
       final value = utf8.decode(base64Decode(data));
@@ -266,6 +289,7 @@ class Branch {
     required this.chatId,
     this.name = 'main',
     this.forkedFromMessageId,
+    this.forkKind,
     required this.createdAt,
   });
 
@@ -273,6 +297,7 @@ class Branch {
   final int chatId;
   final String name;
   final int? forkedFromMessageId;
+  final String? forkKind;
   final DateTime createdAt;
 
   factory Branch.fromRow(db.Branch row) => Branch(
@@ -280,9 +305,18 @@ class Branch {
     chatId: row.chatId,
     name: row.name,
     forkedFromMessageId: row.forkedFromMessageId,
+    forkKind: row.forkKind,
     createdAt: row.createdAt,
   );
 }
+
+typedef ChatSearchHit = ({
+  int chatId,
+  int? branchId,
+  int? messageId,
+  String title,
+  String? excerpt,
+});
 
 /// Derives a chat title from the first user message: whitespace-normalized
 /// and cut at a word boundary around 40 characters.

@@ -17,6 +17,7 @@ class ChatTimeline extends StatefulWidget {
     this.onLoadOlder,
     this.loadingOlder = false,
     this.olderError = false,
+    this.onReturnToLatest,
   });
 
   final List<Message> messages;
@@ -25,6 +26,7 @@ class ChatTimeline extends StatefulWidget {
   final VoidCallback? onLoadOlder;
   final bool loadingOlder;
   final bool olderError;
+  final VoidCallback? onReturnToLatest;
 
   @override
   State<ChatTimeline> createState() => _ChatTimelineState();
@@ -159,12 +161,12 @@ class _ChatTimelineState extends State<ChatTimeline> {
             );
           },
         ),
-        if (_showLatest)
+        if (_showLatest || widget.onReturnToLatest != null)
           PositionedDirectional(
             bottom: 10,
             end: 14,
             child: IconButton.filledTonal(
-              onPressed: _toLatest,
+              onPressed: widget.onReturnToLatest ?? _toLatest,
               tooltip: l10n.chatJumpToLatest,
               icon: const Icon(Icons.arrow_downward_rounded, size: 20),
             ),

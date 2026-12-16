@@ -38,6 +38,8 @@ class MessageRepository {
           'name': item['name'] ?? 'file',
           'ref': hash,
           'length': data.length,
+          if (item['documentText'] case final String content)
+            'documentText': content,
         });
         changed = true;
       } else {
@@ -82,7 +84,11 @@ class MessageRepository {
 
   /// A window of the transcript. The cutoff moves back to the user message
   /// when it would otherwise split a turn and its tool results.
-  Stream<dm.ChatTranscript> watchTranscript(int branchId, {int? fromId}) => _db
+  Stream<dm.ChatTranscript> watchTranscript(
+    int branchId, {
+    int? fromId,
+    int? throughId,
+  }) => _db
       .customSelect(
         '''
         WITH cutoff AS (
@@ -90,6 +96,7 @@ class MessageRepository {
             SELECT min(id) FROM (
               SELECT id FROM messages WHERE branch_id = ?
                 AND (role != 'tool' OR parent_id IS NULL)
+                AND id <= coalesce(?, 9223372036854775807)
               ORDER BY id DESC LIMIT $_transcriptPageSize
             )
           ), 0) AS id
@@ -104,14 +111,19 @@ class MessageRepository {
           SELECT 1 FROM messages WHERE branch_id = ? AND id < (SELECT id FROM first)
         ) AS has_older
         FROM messages WHERE branch_id = ? AND id >= (SELECT id FROM first)
+          AND (id <= coalesce(?, 9223372036854775807)
+               OR (parent_id = ? AND role = 'tool'))
         ORDER BY id
         ''',
         variables: [
           Variable<int>(fromId),
           Variable<int>(branchId),
+          Variable<int>(throughId),
           Variable<int>(branchId),
           Variable<int>(branchId),
           Variable<int>(branchId),
+          Variable<int>(throughId),
+          Variable<int>(throughId),
         ],
         readsFrom: {_db.messages},
       )
@@ -147,6 +159,28 @@ class MessageRepository {
     return row?.data;
   }
 
+  Future<dm.ChatAttachment?> pdfInBranch(int branchId, String hash) async {
+    final row = await _db
+        .customSelect(
+          r'''
+      SELECT item.value AS attachment FROM messages, json_each(
+        CASE WHEN json_valid(messages.attachments) THEN messages.attachments END
+      ) AS item
+      WHERE branch_id = ? AND item.type = 'object'
+        AND json_extract(item.value, '$.mime') = 'application/pdf'
+        AND json_extract(item.value, '$.ref') = ?
+      LIMIT 1
+      ''',
+          variables: [Variable(branchId), Variable(hash)],
+          readsFrom: {_db.messages},
+        )
+        .getSingleOrNull();
+    if (row == null) return null;
+    return dm.ChatAttachment.fromJson(
+      jsonDecode(row.read<String>('attachment')) as Map<String, dynamic>,
+    );
+  }
+
   /// All rows for the context estimate, without transferring file payloads.
   Stream<List<dm.Message>> watchContextMessages(
     int branchId, {
@@ -157,8 +191,9 @@ class MessageRepository {
         SELECT id, chat_id, branch_id, parent_id, role, content, error_type,
                created_at, (
           SELECT json_group_array(json_object(
-            'mime', json_extract(value, '$.mime'),
+            'mime', 'text/plain',
             'length', coalesce(
+              (length(json_extract(value, '$.documentText')) * 4 + 2) / 3,
               json_extract(value, '$.length'),
               octet_length(json_extract(value, '$.data')),
               (SELECT octet_length(data) FROM attachment_blobs
@@ -171,7 +206,10 @@ class MessageRepository {
                    THEN messages.attachments END
             END
           )
-          WHERE type = 'object' AND json_extract(value, '$.mime') = 'text/plain'
+          WHERE type = 'object' AND (
+            json_extract(value, '$.mime') = 'text/plain' OR
+            json_extract(value, '$.documentText') IS NOT NULL
+          )
         ) AS attachments
         FROM messages WHERE branch_id = ?
           AND (role IN ('user', 'assistant', 'system') OR (? AND role = 'tool'))
@@ -247,21 +285,31 @@ class MessageRepository {
     int? reasoningTokens,
   }) async {
     final storedAttachments = await _normalizeAttachments(attachments);
-    return _db
-        .into(_db.messages)
-        .insert(
-          MessagesCompanion.insert(
-            chatId: chatId,
-            branchId: branchId,
-            parentId: Value(parentId),
-            role: role,
-            content: Value(content),
-            model: Value(model),
-            reasoningText: Value(reasoningText),
-            reasoningTokens: Value(reasoningTokens),
-            attachments: Value(storedAttachments),
-          ),
+    return _db.transaction(() async {
+      final now = DateTime.now();
+      final id = await _db
+          .into(_db.messages)
+          .insert(
+            MessagesCompanion.insert(
+              chatId: chatId,
+              branchId: branchId,
+              parentId: Value(parentId),
+              role: role,
+              content: Value(content),
+              model: Value(model),
+              reasoningText: Value(reasoningText),
+              reasoningTokens: Value(reasoningTokens),
+              attachments: Value(storedAttachments),
+              createdAt: Value(now),
+            ),
+          );
+      if (role == 'user') {
+        await (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
+          ChatsCompanion(lastUserAt: Value(now), lastUserMessageId: Value(id)),
         );
+      }
+      return id;
+    });
   }
 
   Future<void> insertAgentToolBatch({
@@ -285,24 +333,6 @@ class MessageRepository {
         ),
     ]);
   });
-
-  Future<void> updateMessageContent(int messageId, String content) {
-    return (_db.update(_db.messages)..where((t) => t.id.equals(messageId)))
-        .write(MessagesCompanion(content: Value(content)));
-  }
-
-  /// Removes everything that followed [messageId] in the branch, used when an
-  /// edited or regenerated message replaces the tail in place.
-  Future<void> deleteMessagesAfter({
-    required int branchId,
-    required int messageId,
-  }) {
-    return (_db.delete(_db.messages)..where(
-          (t) =>
-              t.branchId.equals(branchId) & t.id.isBiggerThanValue(messageId),
-        ))
-        .go();
-  }
 
   Future<void> setContent(
     int messageId,

@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../l10n/app_localizations.dart';
@@ -11,6 +12,7 @@ import '../../../settings/app_settings.dart';
 import '../../../settings/state/settings_controller.dart';
 import '../../domain/archive_attachment.dart';
 import '../../domain/models.dart';
+import '../../data/chat_media.dart';
 import 'chat_error.dart';
 import 'input_bar.dart';
 
@@ -27,6 +29,7 @@ class ChatComposer extends ConsumerStatefulWidget {
     this.contextUsed,
     this.contextLimit,
     this.onContextTap,
+    this.modelSettings,
   });
 
   final TextEditingController? controller;
@@ -44,6 +47,7 @@ class ChatComposer extends ConsumerStatefulWidget {
   final int? contextUsed;
   final int? contextLimit;
   final VoidCallback? onContextTap;
+  final AppSettings? modelSettings;
 
   @override
   ConsumerState<ChatComposer> createState() => _ChatComposerState();
@@ -84,13 +88,10 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
   }
 
   Set<ModelModality> _supportedNow() {
-    final settings = ref
-        .read(settingsControllerProvider)
-        .when(
-          data: (AppSettings value) => value,
-          loading: () => const AppSettings(),
-          error: (Object error, StackTrace stack) => const AppSettings(),
-        );
+    final settings =
+        widget.modelSettings ??
+        ref.read(settingsControllerProvider).value ??
+        const AppSettings();
     return _supportedFor(settings);
   }
 
@@ -155,7 +156,10 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
       if (!mounted) return;
       final payload = bytes.takeBytes();
       if (extension == 'zip') {
-        final attachment = await zipAttachmentFromBytesAsync(file.name, payload);
+        final attachment = await zipAttachmentFromBytesAsync(
+          file.name,
+          payload,
+        );
         if (!mounted) return;
         if (attachment == null) {
           _snack(l10n.unsupportedArchive);
@@ -164,11 +168,14 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
         setState(() => _pending.add(attachment));
         return;
       }
-      final attachment = ChatAttachment.fromBytes(
-        mimeType: mime,
-        name: file.name,
-        bytes: payload,
-      );
+      final attachment = extension == 'pdf'
+          ? await ChatMedia.loadPdf(file.name, payload)
+          : ChatAttachment.fromBytes(
+              mimeType: mime,
+              name: file.name,
+              bytes: payload,
+            );
+      if (!mounted) return;
       if (!attachment.isText &&
           !_supportedNow().any(
             (modality) => modality.name == attachment.kind,
@@ -181,8 +188,16 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
         return;
       }
       setState(() => _pending.add(attachment));
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      _snack(switch (error.code) {
+        'pdf_android_15' => l10n.pdfRequiresAndroid15,
+        'pdf_no_text' => l10n.pdfNoText,
+        'pdf_invalid' => l10n.pdfReadFailed,
+        _ => l10n.errUnknown(error.message ?? error.code),
+      });
     } catch (error) {
-      _snack(l10n.errUnknown('$error'));
+      if (mounted) _snack(l10n.errUnknown('$error'));
     }
   }
 
@@ -218,13 +233,10 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref
-        .watch(settingsControllerProvider)
-        .when(
-          data: (AppSettings value) => value,
-          loading: () => const AppSettings(),
-          error: (Object error, StackTrace stack) => const AppSettings(),
-        );
+    final settings =
+        widget.modelSettings ??
+        ref.watch(settingsControllerProvider).value ??
+        const AppSettings();
     final providers = ref.watch(customProvidersProvider).asData?.value;
     final selectedProvider = providers
         ?.where((provider) => provider.id == settings.selectedProviderId)

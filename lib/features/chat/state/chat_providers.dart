@@ -22,10 +22,14 @@ Stream<List<Message>> chatMessages(Ref ref, int chatId) =>
     ref.watch(messageRepositoryProvider).watchMessages(chatId);
 
 @riverpod
-Stream<ChatTranscript> chatTranscript(Ref ref, int branchId, {int? fromId}) =>
-    ref
-        .watch(messageRepositoryProvider)
-        .watchTranscript(branchId, fromId: fromId);
+Stream<ChatTranscript> chatTranscript(
+  Ref ref,
+  int branchId, {
+  int? fromId,
+  int? throughId,
+}) => ref
+    .watch(messageRepositoryProvider)
+    .watchTranscript(branchId, fromId: fromId, throughId: throughId);
 
 @riverpod
 Stream<List<Message>> chatMessageIndex(Ref ref, int chatId) =>

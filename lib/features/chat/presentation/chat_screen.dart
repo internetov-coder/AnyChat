@@ -25,16 +25,21 @@ import '../../providers/data/provider_adapter.dart';
 import '../../settings/app_settings.dart';
 import '../../settings/state/settings_controller.dart';
 import '../domain/agent_timeline.dart';
+import '../domain/answer_variants.dart';
 import '../domain/models.dart';
+import '../data/chat_media.dart';
 import '../state/chat_providers.dart';
 import '../state/chat_session.dart';
 import '../state/current_chat.dart';
+import '../state/project_state.dart';
+import 'project_screen.dart';
 import 'widgets/chat_composer.dart';
 import 'widgets/chat_error.dart';
 import 'widgets/chat_timeline.dart';
 import 'widgets/context_circle.dart';
 import 'widgets/chat_header.dart';
 import 'widgets/message_bubble.dart';
+import 'widgets/pdf_preview.dart';
 
 typedef _SessionView = ({
   bool isStreaming,
@@ -70,7 +75,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   int? _olderBranchId;
   int? _transcriptStart;
   bool _findingOlder = false;
-  ({int branchId, ChatTranscript transcript})? _displayedTranscript;
+  ({int branchId, int? throughId, ChatTranscript transcript})?
+  _displayedTranscript;
   bool _menuOperation = false;
 
   bool get _agentEnabled =>
@@ -206,6 +212,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final shell = ref.read(currentChatProvider.notifier);
     final repo = ref.read(chatRepositoryProvider);
     final composerKey = _composerKey;
+    final projectId = ref.read(draftProjectProvider);
     final created = await repo.createChat(title: title);
     var saved = false;
     void accepted() {
@@ -221,6 +228,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
 
     try {
+      if (projectId != null) {
+        await repo.moveToProject(created.chatId, projectId);
+      }
       final completed = await run(created.chatId, accepted);
       if (completed && !saved) accepted();
       return completed;
@@ -242,6 +252,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (!mounted || widget.chatId != chatId || _composerKey != composerKey) {
       return false;
     }
+    ref.read(chatJumpProvider.notifier).show(null);
     return _withChat(
       (id, accepted) => tools == null
           ? session.send(
@@ -288,6 +299,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               onTap: () => Navigator.pop(sheet, 'search'),
             ),
             ListTile(
+              leading: const Icon(Icons.mic_none_rounded),
+              title: Text(l10n.chatDictate),
+              onTap: () => Navigator.pop(sheet, 'dictate'),
+            ),
+            ListTile(
               leading: const Icon(Icons.tune_rounded),
               title: Text(l10n.agentSettings),
               onTap: () => Navigator.pop(sheet, 'settings'),
@@ -309,6 +325,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         );
       case 'search':
         await _searchWeb();
+      case 'dictate':
+        final composer = _composerKey;
+        try {
+          final speech = await ChatMedia.dictate(
+            Localizations.localeOf(context).toLanguageTag(),
+          );
+          if (mounted &&
+              _composerKey == composer &&
+              speech != null &&
+              speech.trim().isNotEmpty) {
+            _insertPrompt(speech.trim());
+          }
+        } catch (_) {
+          if (mounted) showChatError(context, l10n.chatSpeechUnavailable);
+        }
     }
   }
 
@@ -410,6 +441,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   Future<void> _startNewChat() async {
     final l10n = AppLocalizations.of(context);
+    final chatId = widget.chatId;
+    if (chatId != null) {
+      ref
+          .read(draftProjectProvider.notifier)
+          .select(ref.read(chatByIdProvider(chatId)).value?.projectId);
+    }
     final result = await ref.read(currentChatProvider.notifier).startNewChat();
     if (!mounted || result != NewChatResult.alreadyNew) return;
     ScaffoldMessenger.of(context)
@@ -478,6 +515,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       });
     }
     final branchId = chat?.activeBranchId;
+    final jump = ref.watch(chatJumpProvider);
+    final throughId =
+        jump != null && jump.chatId == chatId && jump.branchId == branchId
+        ? jump.messageId
+        : null;
+    final indexMessages = chatId != null && branches.length > 1
+        ? ref.watch(chatMessageIndexProvider(chatId)).value ?? const <Message>[]
+        : const <Message>[];
+    if (_displayedTranscript?.throughId != throughId) {
+      _transcriptStart = null;
+      _findingOlder = false;
+    }
     if (_olderBranchId != branchId) {
       _olderBranchId = null;
       _transcriptStart = null;
@@ -485,25 +534,54 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
     final transcriptProvider = branchId == null
         ? null
-        : chatTranscriptProvider(branchId, fromId: _transcriptStart);
+        : chatTranscriptProvider(
+            branchId,
+            fromId: _transcriptStart,
+            throughId: throughId,
+          );
     final transcriptAsync = transcriptProvider == null
         ? null
         : ref.watch(transcriptProvider);
-    if (_displayedTranscript?.branchId != branchId) {
+    if (_displayedTranscript?.branchId != branchId ||
+        _displayedTranscript?.throughId != throughId) {
       _displayedTranscript = null;
     }
     final loadedTranscript = transcriptAsync?.value;
     if (branchId != null && loadedTranscript != null) {
-      _displayedTranscript = (branchId: branchId, transcript: loadedTranscript);
+      _displayedTranscript = (
+        branchId: branchId,
+        throughId: throughId,
+        transcript: loadedTranscript,
+      );
     }
     final transcript = _displayedTranscript?.transcript;
     final viewMessages = transcript?.messages ?? const <Message>[];
-    final settings =
-        ref.watch(settingsControllerProvider).value ?? const AppSettings();
+    final projectId = chatId == null
+        ? ref.watch(draftProjectProvider)
+        : chat?.projectId;
+    final project = projectId == null
+        ? null
+        : ref
+              .watch(chatProjectsProvider)
+              .value
+              ?.where((item) => item.id == projectId)
+              .firstOrNull;
+    final settings = settingsForProject(
+      ref.watch(settingsControllerProvider).value ?? const AppSettings(),
+      project,
+    );
     final chatPrompt = chat?.systemPrompt;
-    final systemPrompt = (chatPrompt != null && chatPrompt.trim().isNotEmpty)
+    final basePrompt = (chatPrompt != null && chatPrompt.trim().isNotEmpty)
         ? chatPrompt
         : settings.systemPrompt;
+    final systemPrompt = [
+      basePrompt,
+      if (project != null) project.instructions,
+      if (projectId != null)
+        for (final doc
+            in ref.watch(projectDocumentsProvider(projectId)).value ?? [])
+          doc.content,
+    ].join('\n');
     final currentStreaming =
         chatId != null && session.streamingChatId == chatId;
     final historyEstimate =
@@ -591,6 +669,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         viewMessages,
         session,
         branchId,
+        variants: answerVariantTargets(
+          branches: branches,
+          messages: indexMessages,
+          activeBranchId: branchId,
+        ),
+        throughId: throughId,
         onLoadOlder: transcript?.hasOlder == true && branchId != null
             ? () {
                 if (transcriptAsync?.error != null &&
@@ -609,6 +693,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     return Scaffold(
       appBar: ChatHeader(
         title: chat?.title,
+        projectName: project?.name,
+        modelOverride: project?.modelId,
+        onModelTap: project?.modelId == null
+            ? null
+            : () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ProjectScreen(project: project),
+                ),
+              ),
         toolMenu: IconButton.filledTonal(
           tooltip: l10n.agentTools,
           isSelected: _agentEnabled,
@@ -671,6 +764,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   isBusy:
                       busy || _menuOperation || chatId != null && chat == null,
                   canStop: canStop,
+                  modelSettings: project?.modelId == null ? null : settings,
                   onStop: () => ref.read(chatSessionProvider.notifier).stop(),
                   onSend: _send,
                   contextUsed: chat == null ? null : used,
@@ -698,6 +792,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     List<Message> messages,
     _SessionView session,
     int? branchId, {
+    required Map<int, Map<int, int>> variants,
+    required int? throughId,
     VoidCallback? onLoadOlder,
     required bool loadingOlder,
     required bool olderError,
@@ -714,7 +810,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final animateInitialMessages = _firstSendChatId == chat.id;
     _firstSendChatId = null;
     return ChatTimeline(
-      key: ValueKey(('chat-timeline', chat.id, branchId)),
+      key: ValueKey(('chat-timeline', chat.id, branchId, throughId)),
       messages: [
         for (final message in messages)
           if (!nestedTools.contains(message.id)) message,
@@ -723,6 +819,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       onLoadOlder: onLoadOlder,
       loadingOlder: loadingOlder,
       olderError: olderError,
+      onReturnToLatest: throughId == null
+          ? null
+          : () => ref.read(chatJumpProvider.notifier).show(null),
       itemBuilder: (message, _) {
         if (message.role == 'tool') {
           final result = AgentResult.decode(message.content);
@@ -760,6 +859,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               )
             : message;
         final actionsEnabled = !session.isStreaming && !session.busy;
+        final alternatives = variants[message.id];
+        final ordered = alternatives?.keys.toList();
+        ordered?.sort();
+        final selected = ordered?.indexOf(branchId ?? -1) ?? -1;
+        final pager = ordered != null && alternatives != null && selected >= 0
+            ? (
+                current: selected + 1,
+                total: ordered.length,
+                onPrev: actionsEnabled && selected > 0
+                    ? () => _openVariant(
+                        chat.id,
+                        ordered[selected - 1],
+                        alternatives[ordered[selected - 1]]!,
+                      )
+                    : null,
+                onNext: actionsEnabled && selected + 1 < ordered.length
+                    ? () => _openVariant(
+                        chat.id,
+                        ordered[selected + 1],
+                        alternatives[ordered[selected + 1]]!,
+                      )
+                    : null,
+              )
+            : null;
         final awaitingReply =
             session.busy && !session.isStreaming && isAssistant && isLast;
         final canRegenerate = isAssistant;
@@ -796,6 +919,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               : null,
           actionsEnabled: actionsEnabled,
           awaitingReply: awaitingReply,
+          branchPager: pager,
+          onPdfCitation: branchId == null
+              ? null
+              : (hash, page) => _openPdfCitation(branchId, hash, page),
           isAgentReply: session.agentReply,
           agentSteps: agentSteps[message.id] ?? const [],
           pendingAgentCalls: isStreaming ? session.pendingAgentCalls : const [],
@@ -880,7 +1007,36 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   void _switchTo(int chatId, int branchId) {
+    ref.read(chatJumpProvider.notifier).show(null);
     ref.read(chatSessionProvider.notifier).switchBranch(chatId, branchId);
+  }
+
+  Future<void> _openVariant(int chatId, int branchId, int messageId) async {
+    final jump = ref.read(chatJumpProvider.notifier);
+    jump.show((chatId: chatId, branchId: branchId, messageId: messageId));
+    await ref.read(chatSessionProvider.notifier).switchBranch(chatId, branchId);
+  }
+
+  Future<void> _openPdfCitation(int branchId, String hash, int page) async {
+    final chatId = widget.chatId;
+    if (chatId == null) return;
+    final repository = ref.read(messageRepositoryProvider);
+    final file = await repository.pdfInBranch(branchId, hash);
+    if (!mounted ||
+        widget.chatId != chatId ||
+        ref.read(chatByIdProvider(chatId)).value?.activeBranchId != branchId) {
+      return;
+    }
+    if (file == null) {
+      showChatError(context, AppLocalizations.of(context).pdfReadFailed);
+      return;
+    }
+    await showPdfPreview(
+      context,
+      name: file.name,
+      load: () => repository.attachmentData(hash),
+      initialPage: page,
+    );
   }
 
   static String _issueMessage(AppLocalizations l10n, ChatIssue issue) {
