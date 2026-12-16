@@ -46,7 +46,7 @@ class MessageRepository {
     return changed ? jsonEncode(out) : raw;
   }
 
-  Future<Map<String, String>> _loadBlobs(List<db.Message> rows) async {
+  Future<Map<String, String>> _loadBlobs(List<Message> rows) async {
     final refs = <String>{};
     for (final row in rows) {
       refs.addAll(dm.Message.attachmentRefs(row.attachments));
@@ -67,7 +67,7 @@ class MessageRepository {
     return result;
   }
 
-  Future<List<dm.Message>> _resolve(List<db.Message> rows) async {
+  Future<List<dm.Message>> _resolve(List<Message> rows) async {
     final blobs = await _loadBlobs(rows);
     return rows
         .map((row) => dm.Message.fromRow(row, blobs: blobs))
