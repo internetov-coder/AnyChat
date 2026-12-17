@@ -5,6 +5,65 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('scrolling inside a long live reply holds the visible lines', (
+    tester,
+  ) async {
+    final height = ValueNotifier<double>(1400);
+    addTearDown(height.dispose);
+    final messages = [
+      for (final (id, role) in [(1, 'user'), (2, 'assistant')])
+        Message(
+          id: id,
+          chatId: 1,
+          branchId: 1,
+          role: role,
+          content: '',
+          createdAt: DateTime.utc(2026),
+        ),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: ValueListenableBuilder<double>(
+            valueListenable: height,
+            builder: (_, extent, _) => ChatTimeline(
+              messages: messages,
+              itemBuilder: (message, _) => message.id == 1
+                  ? const SizedBox(height: 100, child: Text('Earlier'))
+                  : SizedBox(
+                      height: extent,
+                      child: const Column(
+                        children: [SizedBox(height: 620), Text('Visible line')],
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 320));
+    await tester.pumpAndSettle();
+    final line = find.text('Visible line');
+    expect(line.hitTestable(), findsOneWidget);
+    expect(find.text('Earlier').hitTestable(), findsNothing);
+    final before = tester.getTopLeft(line);
+
+    height.value += 130;
+    await tester.pump();
+    await tester.pump();
+    expect(tester.getTopLeft(line).dy, closeTo(before.dy, 1));
+
+    await tester.tap(find.byTooltip('Jump to latest'));
+    await tester.pumpAndSettle();
+    height.value += 100;
+    await tester.pump();
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
+    expect(position.pixels, 0);
+  });
+
   testWidgets('streaming growth keeps the scrolled viewport in place', (
     tester,
   ) async {

@@ -595,6 +595,7 @@ void main() {
           addTearDown(controller.dispose);
           addTearDown(focusNode.dispose);
           var stopped = false;
+          var openedContext = false;
 
           await tester.pumpWidget(
             MaterialApp(
@@ -623,7 +624,7 @@ void main() {
                       reasoningEfforts: const ['low', 'high'],
                       contextUsed: 1000,
                       contextLimit: 1000,
-                      onContextTap: () {},
+                      onContextTap: () => openedContext = true,
                     ),
                   ],
                 ),
@@ -635,6 +636,14 @@ void main() {
           final field = find.byType(TextField);
           expect(tester.widget<TextField>(field).maxLines, 2);
           final l10n = AppLocalizations.of(tester.element(field));
+          final contextRing = find.descendant(
+            of: find.byType(ContextCircle),
+            matching: find.byType(CircularProgressIndicator),
+          );
+          expect(tester.getSize(contextRing), const Size.square(42));
+          expect(find.text('100%'), findsOneWidget);
+          await tester.tap(find.byTooltip(l10n.contextDetails));
+          expect(openedContext, isTrue);
           await tester.tap(find.byTooltip(l10n.stop));
           expect(stopped, isTrue);
           final composer = find.byType(InputBar);

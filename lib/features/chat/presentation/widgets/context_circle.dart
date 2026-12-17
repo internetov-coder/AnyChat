@@ -127,21 +127,16 @@ _HistoryEstimate _estimateHistory(_HistoryInput input) {
   return (used: used + fileTokens, fileTokens: fileTokens);
 }
 
-/// Compact determinate progress ring (MD3 proportions) showing how much of
-/// the context window the current conversation already uses. Meant to sit
-/// inside the composer, right before the send button.
 class ContextCircle extends StatelessWidget {
   const ContextCircle({
     super.key,
     required this.used,
     required this.limit,
-    this.size = 30,
     this.onTap,
   });
 
   final int used;
   final int limit;
-  final double size;
   final VoidCallback? onTap;
 
   @override
@@ -154,42 +149,61 @@ class ContextCircle extends StatelessWidget {
       <= 0.85 => scheme.tertiary,
       _ => scheme.error,
     };
-    final percent = '${(ratio.clamp(0.0, 1.0) * 100).toStringAsFixed(0)}%';
+    final progress = ratio.clamp(0.0, 1.0);
+    final percent = '${(progress * 100).round()}%';
+    final background = scheme.surfaceContainerHighest;
+    final track = Color.alphaBlend(
+      scheme.onSurface.withValues(alpha: .22),
+      background,
+    );
 
     return Tooltip(
-      message: l10n.statUsed,
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: SizedBox.square(
-          dimension: 48,
-          child: Center(
-            child: SizedBox.square(
-              dimension: size,
+      message: l10n.contextDetails,
+      excludeFromSemantics: true,
+      child: IconButton(
+        onPressed: onTap,
+        style: IconButton.styleFrom(
+          minimumSize: const Size.square(48),
+          padding: EdgeInsets.zero,
+        ),
+        icon: Semantics(
+          label: l10n.contextDetails,
+          value: percent,
+          excludeSemantics: true,
+          child: SizedBox.square(
+            dimension: 42,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: background,
+                shape: BoxShape.circle,
+              ),
               child: Stack(
                 alignment: Alignment.center,
                 children: [
                   Positioned.fill(
                     child: CircularProgressIndicator(
-                      value: ratio.clamp(0.0, 1.0),
-                      strokeWidth: 3,
-                      strokeCap: StrokeCap.round,
-                      backgroundColor: scheme.outlineVariant,
-                      color: color,
+                      value: progress,
+                      padding: const EdgeInsets.all(3),
+                      strokeWidth: 3.5,
+                      strokeAlign: CircularProgressIndicator.strokeAlignInside,
+                      trackGap: 1,
+                      backgroundColor: track,
+                      color: progress == 0 ? Colors.transparent : color,
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.all(5),
+                  SizedBox(
+                    width: 30,
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
                         percent,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          fontSize: 9,
-                          height: 1,
-                          fontWeight: FontWeight.w700,
-                          color: scheme.onSurface,
-                        ),
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(
+                              height: 1,
+                              letterSpacing: -.3,
+                              fontWeight: FontWeight.w700,
+                              color: scheme.onSurface,
+                            ),
                       ),
                     ),
                   ),

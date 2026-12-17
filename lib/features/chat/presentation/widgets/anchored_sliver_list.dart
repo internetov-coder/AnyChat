@@ -39,7 +39,7 @@ class _AnchoredList extends RenderSliverList {
 
   List<int> messageIds;
   bool keepViewport;
-  Map<int, double> _visible = const {};
+  Map<int, ({double offset, double extent})> _visible = const {};
   double _frameworkCorrection = 0;
 
   @override
@@ -50,8 +50,9 @@ class _AnchoredList extends RenderSliverList {
       return;
     }
 
-    final visible = <int, double>{};
+    final visible = <int, ({double offset, double extent})>{};
     double? anchorDelta;
+    double? replyDelta;
     final start = constraints.scrollOffset;
     final end = start + constraints.remainingPaintExtent;
     for (var child = firstChild; child != null; child = childAfter(child)) {
@@ -61,17 +62,23 @@ class _AnchoredList extends RenderSliverList {
       if (offset == null) continue;
       final id = messageIds[index];
       final previous = _visible[id];
-      // Index zero is the growing reply itself. Its position is intentionally
-      // attached to the end of the conversation.
-      if (keepViewport && index > 0 && previous != null) {
-        anchorDelta ??= offset - previous - _frameworkCorrection;
+      final extent = paintExtentOf(child);
+      if (keepViewport && previous != null) {
+        final movement = offset - previous.offset - _frameworkCorrection;
+        if (index == 0) {
+          // The reply's top is its far edge in the reversed list.
+          replyDelta = movement + extent - previous.extent;
+        } else {
+          anchorDelta ??= movement;
+        }
       }
-      if (offset < end && offset + paintExtentOf(child) > start) {
-        visible[id] = offset;
+      if (offset < end && offset + extent > start) {
+        visible[id] = (offset: offset, extent: extent);
       }
     }
     _frameworkCorrection = 0;
     _visible = visible;
+    anchorDelta ??= replyDelta;
     if (anchorDelta != null &&
         anchorDelta.abs() > 0.5 &&
         start + anchorDelta >= 0) {

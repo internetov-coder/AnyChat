@@ -3,6 +3,7 @@ import 'package:anychat/features/chat/presentation/widgets/chat_chart_card.dart'
 import 'package:anychat/features/chat/presentation/widgets/chat_markdown.dart';
 import 'package:anychat/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const source = '''
@@ -11,6 +12,36 @@ const source = '''
 ''';
 
 void main() {
+  testWidgets('long ordered lists keep their numbering while streaming', (
+    tester,
+  ) async {
+    final source = List.generate(
+      24,
+      (index) =>
+          '${100 + index}. Item ${100 + index} with some text that is long enough to wrap across the screen.',
+    ).join('\n\n');
+    Widget reply(bool streaming) => MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: SizedBox(
+            width: 265,
+            child: ChatMarkdown(content: source, streaming: streaming),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(reply(true));
+    expect(find.byType(MarkdownBody), findsNWidgets(2));
+    expect(find.text('100.'), findsOneWidget);
+    final last = find.text('123.');
+    expect(last, findsOneWidget);
+    final position = tester.getTopLeft(last);
+
+    await tester.pumpWidget(reply(false));
+    expect(find.byType(MarkdownBody), findsOneWidget);
+    expect(tester.getTopLeft(last).dy, closeTo(position.dy, 1));
+  });
+
   test('validates data, numerical positions and pie constraints', () {
     final chart = ChatChart.tryParse(source)!;
     expect(chart.x, [1, 5, 8]);

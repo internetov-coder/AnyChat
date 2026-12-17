@@ -252,7 +252,6 @@ class _InputBarState extends State<InputBar> {
                           used: used,
                           limit: limit,
                           onTap: widget.onContextTap,
-                          size: 30,
                         ),
                       IconButton.filled(
                         onPressed: widget.canStop

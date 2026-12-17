@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -41,6 +39,7 @@ import 'widgets/context_circle.dart';
 import 'widgets/chat_header.dart';
 import 'widgets/message_bubble.dart';
 import 'widgets/pdf_preview.dart';
+import 'widgets/reply_reveal.dart';
 
 typedef _SessionView = ({
   bool isStreaming,
@@ -883,11 +882,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         final awaitingReply =
             session.busy && !session.isStreaming && isAssistant && isLast;
         final canRegenerate = isAssistant;
-        final hasLiveReasoning =
-            isStreaming || session.failedMessageId == message.id;
+        final liveUpdate =
+            session.streamingMessageId == message.id ||
+            session.failedMessageId == message.id;
         Widget buildBubble(
           String streamingText,
           String? streamingReasoning,
+          bool revealing,
         ) => MessageBubble(
           message: displayMessage,
           requestError: session.failedMessageId == message.id
@@ -895,8 +896,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               : null,
           streamingText: streamingText,
           streamingReasoning: streamingReasoning,
-          reasoningTokens: hasLiveReasoning ? session.reasoningTokens : null,
-          isStreaming: isStreaming,
+          reasoningTokens: liveUpdate ? session.reasoningTokens : null,
+          isStreaming: revealing,
           isLast: isLast,
           showRegenerate: canRegenerate,
           onEdit: message.role == 'user'
@@ -922,14 +923,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           agentSteps: agentSteps[message.id] ?? const [],
           pendingAgentCalls: isStreaming ? session.pendingAgentCalls : const [],
         );
-        if (hasLiveReasoning) {
+        if (liveUpdate) {
           return _LiveReplyText(
             key: ValueKey(('live-reply', message.id)),
             isStreaming: isStreaming,
+            storedReasoning: displayMessage.reasoningText ?? '',
+            showImmediately: session.failedMessageId == message.id,
             builder: buildBubble,
           );
         }
-        return buildBubble('', null);
+        return buildBubble('', null, false);
       },
     );
   }
@@ -1053,128 +1056,50 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 }
 
-typedef _ReplyFrame = ({String text, String reasoning});
-
-/// Coalesces deltas without updating the rest of the transcript.
 class _LiveReplyText extends ConsumerStatefulWidget {
   const _LiveReplyText({
     super.key,
     required this.isStreaming,
+    required this.storedReasoning,
+    required this.showImmediately,
     required this.builder,
   });
 
   final bool isStreaming;
-  final Widget Function(String text, String reasoning) builder;
+  final String storedReasoning;
+  final bool showImmediately;
+  final Widget Function(String text, String reasoning, bool revealing) builder;
 
   @override
   ConsumerState<_LiveReplyText> createState() => _LiveReplyTextState();
 }
 
 class _LiveReplyTextState extends ConsumerState<_LiveReplyText> {
-  late _ReplyFrame _target;
-  late final ValueNotifier<_ReplyFrame> _shown;
-  Timer? _timer;
-  bool _reducedMotion = false;
-
-  static _ReplyFrame _frame(ChatSessionState state) =>
+  static ReplyFrame _frame(ChatSessionState state) =>
       (text: state.streamText, reasoning: state.streamReasoning);
-
-  @override
-  void initState() {
-    super.initState();
-    _target = _frame(ref.read(chatSessionProvider));
-    _shown = ValueNotifier(_target);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final reduced = MediaQuery.disableAnimationsOf(context);
-    if (reduced && !_reducedMotion) {
-      _timer?.cancel();
-      _timer = null;
-      _shown.value = _target;
-    }
-    _reducedMotion = reduced;
-  }
-
-  @override
-  void didUpdateWidget(covariant _LiveReplyText oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.isStreaming == widget.isStreaming) return;
-    _timer?.cancel();
-    _timer = null;
-    _target = _frame(ref.read(chatSessionProvider));
-    _shown.value = _target;
-  }
+  late final _frames = ValueNotifier(_frame(ref.read(chatSessionProvider)));
 
   @override
   void dispose() {
-    _timer?.cancel();
-    _shown.dispose();
+    _frames.dispose();
     super.dispose();
-  }
-
-  void _queue(_ReplyFrame target) {
-    _target = target;
-    if (_reducedMotion) {
-      _shown.value = target;
-      return;
-    }
-    // Tool steps can replace an entire reply. Discard the previous step's
-    // visible text before rendering the next one.
-    final shown = _shown.value;
-    final reset = (
-      text: target.text.startsWith(shown.text) ? shown.text : '',
-      reasoning: target.reasoning.startsWith(shown.reasoning)
-          ? shown.reasoning
-          : '',
-    );
-    _shown.value = reset;
-    if (_timer == null && reset != target) _advance();
-  }
-
-  static String _reveal(String visible, String target) {
-    final remaining = target.length - visible.length;
-    if (remaining <= 6) return target;
-    final step = (remaining / 4).ceil().clamp(6, remaining);
-    final next = target
-        .substring(visible.length)
-        .characters
-        .take(step)
-        .toString();
-    return visible + next;
-  }
-
-  void _advance() {
-    final before = _shown.value;
-    final next = (
-      text: _reveal(before.text, _target.text),
-      reasoning: _reveal(before.reasoning, _target.reasoning),
-    );
-    _shown.value = next;
-    final size = next.text.length + next.reasoning.length;
-    final interval = size > 12000
-        ? 110
-        : size > 5000
-        ? 68
-        : 38;
-    _timer = Timer(Duration(milliseconds: interval), () {
-      _timer = null;
-      if (_shown.value != _target) _advance();
-    });
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.isStreaming) {
-      final finalFrame = _frame(ref.read(chatSessionProvider));
-      return widget.builder(finalFrame.text, finalFrame.reasoning);
-    }
-    ref.listen(chatSessionProvider.select(_frame), (_, next) => _queue(next));
-    return ValueListenableBuilder<_ReplyFrame>(
-      valueListenable: _shown,
-      builder: (_, frame, _) => widget.builder(frame.text, frame.reasoning),
+    ref.listen(
+      chatSessionProvider.select(_frame),
+      (_, next) => _frames.value = next,
+    );
+    return ReplyReveal(
+      frames: _frames,
+      streaming: widget.isStreaming,
+      showImmediately: widget.showImmediately,
+      builder: (text, reasoning, revealing) => widget.builder(
+        text,
+        !revealing && reasoning.isEmpty ? widget.storedReasoning : reasoning,
+        revealing,
+      ),
     );
   }
 }

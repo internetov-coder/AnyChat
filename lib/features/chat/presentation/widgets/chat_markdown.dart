@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../l10n/app_localizations.dart';
 import 'code_block.dart';
 
-class ChatMarkdown extends StatelessWidget {
+class ChatMarkdown extends StatefulWidget {
   const ChatMarkdown({
     super.key,
     required this.content,
@@ -18,6 +19,90 @@ class ChatMarkdown extends StatelessWidget {
   final bool streaming;
   final bool renderCharts;
   final void Function(String hash, int page)? onPdfCitation;
+
+  @override
+  State<ChatMarkdown> createState() => _ChatMarkdownState();
+}
+
+class _ChatMarkdownState extends State<ChatMarkdown> {
+  static const _blockSpacing = 13.0;
+  static final _boundary = RegExp(r'\n(?:[ \t]*\n)+|\n(?=[1-9]\d{0,8}\. )');
+  static final _orderedStart = RegExp(r'^<ol start="(\d+)">\n');
+  static final _orderedEnd = RegExp(
+    r'<ol(?: start="(\d+)")?>\n(.*?)</ol>\n$',
+    dotAll: true,
+  );
+  static final _listItem = RegExp(r'<li(?:\s|>)');
+  static final _nestedList = RegExp(r'<[ou]l(?:\s|>)');
+
+  final _stable = <String>[];
+  int _offset = 0;
+  int _retryAt = 1250;
+
+  @override
+  void initState() {
+    super.initState();
+    _appendStableBlock();
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatMarkdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.streaming || !widget.content.startsWith(oldWidget.content)) {
+      _stable.clear();
+      _offset = 0;
+      _retryAt = 1250;
+    }
+    _appendStableBlock();
+  }
+
+  static String _html(String source) => md.markdownToHtml(
+    source,
+    extensionSet: md.ExtensionSet.gitHubFlavored,
+    encodeHtml: false,
+  );
+
+  static bool _sameOrderedList(String whole, String head, String tail) {
+    final left = _orderedEnd.firstMatch(head);
+    final right = _orderedStart.firstMatch(tail);
+    if (left == null || right == null) return false;
+    final items = left.group(2)!;
+    if (_nestedList.hasMatch(items)) return false;
+    final next =
+        (int.tryParse(left.group(1) ?? '') ?? 1) +
+        _listItem.allMatches(items).length;
+    return next.toString() == right.group(1) &&
+        whole ==
+            head.substring(0, head.length - '</ol>\n'.length) +
+                tail.substring(right.end);
+  }
+
+  void _appendStableBlock() {
+    if (!widget.streaming || widget.content.length < _retryAt) return;
+    final tail = widget.content.substring(_offset);
+    final cut = _boundary
+        .allMatches(tail)
+        .map((match) => match.end)
+        .where((end) => end >= 500 && end <= tail.length - 380)
+        .lastOrNull;
+    _retryAt = widget.content.length + 550;
+    if (cut == null) return;
+
+    // Cache completed widgets only if the Markdown parser preserves the
+    // structure and list numbering across the split.
+    final head = tail.substring(0, cut);
+    final rest = tail.substring(cut);
+    final headHtml = _html(head);
+    final restHtml = _html(rest);
+    if (headHtml.isEmpty || restHtml.isEmpty) return;
+    final whole = _html(tail);
+    if (whole != headHtml + restHtml &&
+        !_sameOrderedList(whole, headHtml, restHtml)) {
+      return;
+    }
+    _stable.add(head);
+    _offset += cut;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,82 +119,117 @@ class ChatMarkdown extends StatelessWidget {
       color: colors.onSurface,
     );
     final table = BorderSide(color: colors.outlineVariant);
+    final bulletStyle = text.bodyMedium?.copyWith(color: colors.primary);
+    final bulletWidth =
+        MediaQuery.textScalerOf(context).scale(bulletStyle?.fontSize ?? 14) *
+        2.25;
+    final sheet = MarkdownStyleSheet.fromTheme(theme).copyWith(
+      p: paragraph,
+      blockSpacing: _blockSpacing,
+      h1: heading(text.headlineSmall),
+      h2: heading(text.titleLarge),
+      h3: heading(text.titleMedium),
+      h4: heading(text.titleSmall),
+      h5: heading(text.bodyLarge),
+      h6: heading(text.bodyMedium),
+      h1Padding: const EdgeInsets.only(top: 9, bottom: 2),
+      h2Padding: const EdgeInsets.only(top: 8, bottom: 2),
+      h3Padding: const EdgeInsets.only(top: 6, bottom: 2),
+      listIndent: bulletWidth.clamp(23, 46),
+      listBullet: bulletStyle,
+      listBulletPadding: const EdgeInsetsDirectional.only(end: 7)
+          .resolve(Directionality.of(context)),
+      a: TextStyle(
+        color: colors.primary,
+        fontWeight: FontWeight.w600,
+        decoration: TextDecoration.underline,
+        decorationColor: colors.primary,
+      ),
+      code: text.bodyMedium?.copyWith(
+        fontFamily: 'monospace',
+        color: colors.onSecondaryContainer,
+        backgroundColor: colors.secondaryContainer.withValues(alpha: .75),
+      ),
+      codeblockDecoration: const BoxDecoration(),
+      blockquote: paragraph?.copyWith(color: colors.onSurfaceVariant),
+      blockquotePadding: const EdgeInsets.symmetric(
+        horizontal: 14,
+        vertical: 11,
+      ),
+      blockquoteDecoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      horizontalRuleDecoration: BoxDecoration(border: Border(top: table)),
+      tableColumnWidth: const IntrinsicColumnWidth(),
+      tablePadding: const EdgeInsets.only(bottom: 6),
+      tableHead: text.labelLarge?.copyWith(
+        color: colors.primary,
+        fontWeight: FontWeight.w700,
+      ),
+      tableBody: text.bodyMedium?.copyWith(
+        color: colors.onSurface,
+        height: 1.4,
+      ),
+      tableCellsPadding: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 9,
+      ),
+      tableCellsDecoration: BoxDecoration(color: colors.surfaceContainerLow),
+      tableBorder: TableBorder(
+        top: table,
+        bottom: table,
+        left: table,
+        right: table,
+        horizontalInside: table,
+        verticalInside: table,
+        borderRadius: BorderRadius.circular(14),
+      ),
+    );
+    Widget block(String data, {required Key key, required bool streaming}) =>
+        MarkdownBody(
+          key: key,
+          data: data,
+          fitContent: false,
+          listItemCrossAxisAlignment: MarkdownListItemCrossAxisAlignment.start,
+          onTapLink: (_, href, _) => _tapLink(context, href),
+          bulletBuilder: (bullet) {
+            final ordered = bullet.style == BulletStyle.orderedList;
+            return Align(
+              alignment: ordered
+                  ? AlignmentDirectional.centerEnd
+                  : Alignment.center,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  ordered ? '${bullet.index + 1}.' : '•',
+                  style: bulletStyle,
+                ),
+              ),
+            );
+          },
+          builders: {
+            'pre': CodeBlockBuilder(
+              streaming: streaming,
+              renderCharts: widget.renderCharts,
+            ),
+          },
+          styleSheet: sheet,
+        );
     return SelectionArea(
-      child: MarkdownBody(
-        data: content,
-        fitContent: false,
-        listItemCrossAxisAlignment: MarkdownListItemCrossAxisAlignment.start,
-        onTapLink: (_, href, _) => _tapLink(context, href),
-        builders: {
-          'pre': CodeBlockBuilder(
-            streaming: streaming,
-            renderCharts: renderCharts,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        spacing: _blockSpacing,
+        children: [
+          for (final (index, data) in _stable.indexed)
+            block(data, key: ValueKey(('markdown', index)), streaming: false),
+          block(
+            widget.content.substring(_offset),
+            key: ValueKey(('markdown-tail', _stable.length, widget.streaming)),
+            streaming: widget.streaming,
           ),
-        },
-        styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-          p: paragraph,
-          blockSpacing: 13,
-          h1: heading(text.headlineSmall),
-          h2: heading(text.titleLarge),
-          h3: heading(text.titleMedium),
-          h4: heading(text.titleSmall),
-          h5: heading(text.bodyLarge),
-          h6: heading(text.bodyMedium),
-          h1Padding: const EdgeInsets.only(top: 9, bottom: 2),
-          h2Padding: const EdgeInsets.only(top: 8, bottom: 2),
-          h3Padding: const EdgeInsets.only(top: 6, bottom: 2),
-          listIndent: 19,
-          listBullet: text.bodyMedium?.copyWith(color: colors.primary),
-          listBulletPadding: const EdgeInsetsDirectional.only(end: 7)
-              .resolve(Directionality.of(context)),
-          a: TextStyle(
-            color: colors.primary,
-            fontWeight: FontWeight.w600,
-            decoration: TextDecoration.underline,
-            decorationColor: colors.primary,
-          ),
-          code: text.bodyMedium?.copyWith(
-            fontFamily: 'monospace',
-            color: colors.onSecondaryContainer,
-            backgroundColor: colors.secondaryContainer.withValues(alpha: .75),
-          ),
-          blockquote: paragraph?.copyWith(color: colors.onSurfaceVariant),
-          blockquotePadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 11,
-          ),
-          blockquoteDecoration: BoxDecoration(
-            color: colors.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          horizontalRuleDecoration: BoxDecoration(border: Border(top: table)),
-          tableColumnWidth: const IntrinsicColumnWidth(),
-          tablePadding: const EdgeInsets.only(bottom: 6),
-          tableHead: text.labelLarge?.copyWith(
-            color: colors.primary,
-            fontWeight: FontWeight.w700,
-          ),
-          tableBody: text.bodyMedium?.copyWith(
-            color: colors.onSurface,
-            height: 1.4,
-          ),
-          tableCellsPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 9,
-          ),
-          tableCellsDecoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
-          ),
-          tableBorder: TableBorder(
-            top: table,
-            bottom: table,
-            left: table,
-            right: table,
-            horizontalInside: table,
-            verticalInside: table,
-            borderRadius: BorderRadius.circular(14),
-          ),
-        ),
+        ],
       ),
     );
   }
@@ -124,7 +244,7 @@ class ChatMarkdown extends StatelessWidget {
           page != null &&
           page >= 1 &&
           page <= 120) {
-        onPdfCitation?.call(uri.path, page);
+        widget.onPdfCitation?.call(uri.path, page);
       }
       return;
     }
