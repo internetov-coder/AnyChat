@@ -20,7 +20,7 @@ import '../../agent/state/agent_state.dart';
 import '../../agent/skills/agent_skills.dart';
 import '../../agent/mcp/mcp_client.dart';
 import '../../agent/mcp/mcp_state.dart';
-import '../../home/chat_drawer.dart';
+import '../../home/chat_scaffold.dart';
 import '../../providers/data/provider_adapter.dart';
 import '../../settings/app_settings.dart';
 import '../../settings/state/settings_controller.dart';
@@ -578,9 +578,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       basePrompt,
       if (project != null) project.instructions,
       if (projectId != null)
-        for (final doc
-            in ref.watch(projectDocumentsProvider(projectId)).value ?? [])
-          doc.content,
+        ref.watch(projectReferenceProvider(projectId)).value ?? '',
     ].join('\n');
     final currentStreaming =
         chatId != null && session.streamingChatId == chatId;
@@ -690,7 +688,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       );
     }
 
-    return Scaffold(
+    return ChatScaffold(
       appBar: ChatHeader(
         title: chat?.title,
         projectName: project?.name,
@@ -730,7 +728,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ],
               ),
       ),
-      drawer: const ChatDrawer(),
       body: SafeArea(
         top: false,
         child: Center(
@@ -1021,10 +1018,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final chatId = widget.chatId;
     if (chatId == null) return;
     final repository = ref.read(messageRepositoryProvider);
-    final file = await repository.pdfInBranch(branchId, hash);
-    if (!mounted ||
-        widget.chatId != chatId ||
-        ref.read(chatByIdProvider(chatId)).value?.activeBranchId != branchId) {
+    final chat = ref.read(chatByIdProvider(chatId)).value;
+    final projects = ref.read(projectRepositoryProvider);
+    final projectId = chat?.projectId;
+    final file =
+        await repository.pdfInBranch(branchId, hash) ??
+        (projectId == null ? null : await projects.findPdf(projectId, hash));
+    if (!mounted || widget.chatId != chatId) return;
+    final current = ref.read(chatByIdProvider(chatId)).value;
+    if (current?.activeBranchId != branchId ||
+        current?.projectId != projectId) {
       return;
     }
     if (file == null) {

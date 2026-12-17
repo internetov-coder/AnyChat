@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,7 +11,10 @@ import '../../../core/storage/db.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../settings/state/settings_controller.dart';
 import '../data/chat_media.dart';
+import '../data/project_repository.dart';
 import '../state/project_state.dart';
+import 'widgets/attachment_view.dart';
+import 'widgets/pdf_preview.dart';
 
 class ProjectScreen extends ConsumerStatefulWidget {
   const ProjectScreen({super.key, this.project});
@@ -76,27 +80,141 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
 
   Future<void> _addDocument(int id) async {
     final files = await FilePicker.pickFiles(type: FileType.any);
-    if (files.isEmpty || !mounted) return;
-    final file = files.first;
-    final pdf = file.extension?.toLowerCase() == 'pdf';
-    final limit = pdf ? 20 * 1024 * 1024 : 120 * 1024;
-    final bytes = BytesBuilder(copy: false);
-    await for (final chunk in file.readAsByteStream()) {
-      if (!mounted) return;
-      if (bytes.length + chunk.length > limit) throw const FormatException();
-      bytes.add(chunk);
-    }
-    final data = bytes.takeBytes();
-    final content = pdf
-        ? (await ChatMedia.loadPdf(file.name, data)).documentText!
-        : utf8.decode(data).trim();
     if (!mounted) return;
-    if (content.isEmpty || content.contains('\u0000')) {
-      throw const FormatException();
+    final repository = ref.read(projectRepositoryProvider);
+    var tooLarge = false;
+    for (final file in files) {
+      final buffer = BytesBuilder(copy: false);
+      var exceedsLimit = false;
+      await for (final chunk in file.readAsByteStream()) {
+        if (!mounted) return;
+        if (buffer.length + chunk.length > ProjectRepository.maxFileBytes) {
+          exceedsLimit = true;
+          break;
+        }
+        buffer.add(chunk);
+      }
+      if (exceedsLimit) {
+        tooLarge = true;
+        continue;
+      }
+      final prepared = await ChatMedia.prepareProjectFile(
+        file.name,
+        buffer.takeBytes(),
+      );
+      if (!mounted) return;
+      await repository.saveDocument(
+        id,
+        file.name,
+        prepared.text,
+        file: prepared.file,
+      );
     }
-    await ref
-        .read(projectRepositoryProvider)
-        .saveDocument(id, file.name, content);
+    if (tooLarge && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppLocalizations.of(context).attachmentTooBig)),
+      );
+    }
+  }
+
+  Future<void> _saveFile(ProjectDocumentRow document) async {
+    final stored = document.file;
+    final hash = stored?.blobRef;
+    final data = hash == null
+        ? null
+        : await ref.read(messageRepositoryProvider).attachmentData(hash);
+    if (hash != null && data == null) throw StateError('Missing attachment');
+    final bytes = data == null
+        ? utf8.encode(document.content)
+        : await compute(base64Decode, data);
+    if (!mounted) return;
+    await FilePicker.saveFile(
+      dialogTitle: AppLocalizations.of(context).projectSaveFile,
+      fileName: document.name,
+      mimeType: stored?.mimeType ?? 'text/plain',
+      bytes: bytes,
+    );
+  }
+
+  Future<void> _openDocument(ProjectDocumentRow document) async {
+    final file = document.file;
+    final hash = file?.blobRef;
+    final repository = ref.read(messageRepositoryProvider);
+    if (file?.isPdf == true && hash != null) {
+      await showPdfPreview(
+        context,
+        name: document.name,
+        load: () => repository.attachmentData(hash),
+      );
+      return;
+    }
+    if (file?.isImage == true && hash != null) {
+      final preview = repository
+          .attachmentData(hash)
+          .then(
+            (data) async => data == null ? null : compute(base64Decode, data),
+          );
+      await showDialog<void>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(document.name),
+          content: SizedBox(
+            width: 440,
+            height: 320,
+            child: FutureBuilder<Uint8List?>(
+              future: preview,
+              builder: (_, snapshot) {
+                final bytes = snapshot.data;
+                final unavailable = Text(
+                  AppLocalizations.of(dialog).projectFileStored,
+                );
+                if (bytes == null) {
+                  return Center(
+                    child: snapshot.connectionState == ConnectionState.done
+                        ? unavailable
+                        : const CircularProgressIndicator(),
+                  );
+                }
+                return InteractiveViewer(
+                  child: Center(
+                    child: Image.memory(
+                      bytes,
+                      cacheWidth: 1080,
+                      errorBuilder: (_, _, _) => unavailable,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: Text(AppLocalizations.of(dialog).cancel),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    if (document.content.isEmpty) {
+      await _perform(() => _saveFile(document));
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: Text(document.name),
+        content: SelectableText(document.content),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(AppLocalizations.of(dialog).cancel),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _delete(int id) async {
@@ -120,7 +238,15 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
     );
     if (confirmed != true || !mounted) return;
     await ref.read(projectRepositoryProvider).deleteProject(id);
-    if (mounted) Navigator.pop(context);
+    if (mounted) {
+      if (ref.read(draftProjectProvider) == id) {
+        ref.read(draftProjectProvider.notifier).select(null);
+      }
+      if (ref.read(historyProjectProvider) == id) {
+        ref.read(historyProjectProvider.notifier).select(null);
+      }
+      Navigator.pop(context);
+    }
   }
 
   @override
@@ -169,7 +295,10 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
               title: Text(l10n.projectPinModel),
               subtitle: Text(_model ?? selectedModel ?? l10n.modelsTitle),
               value: _model != null,
-              onChanged: _busy
+              onChanged:
+                  _busy ||
+                      (_model == null &&
+                          (selectedModel == null || selectedProvider.isEmpty))
                   ? null
                   : (pin) {
                       if (pin &&
@@ -191,44 +320,17 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
           if (id != null) ...[
             const SizedBox(height: 20),
             Text(l10n.projectDocuments, style: theme.textTheme.titleMedium),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                l10n.projectFilesHint,
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
             const SizedBox(height: 8),
             for (final document
                 in documents?.value ?? const <ProjectDocumentRow>[])
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.description_outlined),
-                  title: Text(
-                    document.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: () => showDialog<void>(
-                    context: context,
-                    builder: (dialog) => AlertDialog(
-                      scrollable: true,
-                      title: Text(document.name),
-                      content: SelectableText(document.content),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(dialog),
-                          child: Text(l10n.cancel),
-                        ),
-                      ],
-                    ),
-                  ),
-                  trailing: IconButton(
-                    tooltip: l10n.delete,
-                    onPressed: _busy
-                        ? null
-                        : () => _perform(
-                            () => ref
-                                .read(projectRepositoryProvider)
-                                .deleteDocument(id, document.id),
-                          ),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ),
-              ),
+              _documentTile(document, l10n),
             OutlinedButton.icon(
               onPressed: _busy ? null : () => _perform(() => _addDocument(id)),
               icon: const Icon(Icons.attach_file_rounded),
@@ -237,6 +339,46 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
           ],
           if (_busy) const LinearProgressIndicator(minHeight: 2),
         ],
+      ),
+    );
+  }
+
+  Widget _documentTile(ProjectDocumentRow document, AppLocalizations l10n) {
+    final file = document.file;
+    final media =
+        file != null && (file.isImage || file.isAudio || file.isVideo);
+    final subtitle = document.content.trim().isNotEmpty
+        ? l10n.projectFileReference
+        : media
+        ? l10n.projectFileMedia
+        : l10n.projectFileStored;
+    return Card(
+      child: ListTile(
+        leading: Icon(
+          file == null ? Icons.description_outlined : iconForAttachment(file),
+        ),
+        title: Text(
+          document.name,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text(subtitle),
+        onTap: _busy ? null : () => _openDocument(document),
+        trailing: PopupMenuButton<bool>(
+          enabled: !_busy,
+          icon: const Icon(Icons.more_horiz_rounded),
+          onSelected: (save) => _perform(
+            () => save
+                ? _saveFile(document)
+                : ref
+                      .read(projectRepositoryProvider)
+                      .deleteDocument(document.projectId, document.id),
+          ),
+          itemBuilder: (_) => [
+            PopupMenuItem(value: true, child: Text(l10n.projectSaveFile)),
+            PopupMenuItem(value: false, child: Text(l10n.delete)),
+          ],
+        ),
       ),
     );
   }

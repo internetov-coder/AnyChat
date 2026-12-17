@@ -2,12 +2,15 @@ import 'dart:convert';
 
 import 'package:anychat/core/storage/db.dart';
 import 'package:anychat/features/chat/data/chat_backup.dart';
+import 'package:anychat/features/chat/data/chat_media.dart';
 import 'package:anychat/features/chat/data/chat_repository.dart';
 import 'package:anychat/features/chat/data/message_repository.dart';
 import 'package:anychat/features/chat/data/project_repository.dart';
 import 'package:anychat/features/chat/domain/answer_variants.dart';
 import 'package:anychat/features/chat/domain/models.dart' as domain;
 import 'package:flutter_test/flutter_test.dart';
+
+import 'dart:typed_data';
 
 void main() {
   test(
@@ -77,6 +80,27 @@ void main() {
         'reference.txt',
         'Some reference text.',
       );
+      final opaque = await ChatMedia.prepareProjectFile(
+        'payload.bin',
+        Uint8List.fromList([0, 255, 19]),
+      );
+      expect(opaque.text, isEmpty);
+      await projects.saveDocument(
+        project,
+        opaque.file.name,
+        opaque.text,
+        file: opaque.file,
+      );
+      final image = await ChatMedia.prepareProjectFile(
+        'sample.png',
+        Uint8List.fromList([137, 80, 78, 71]),
+      );
+      await projects.saveDocument(
+        project,
+        image.file.name,
+        image.text,
+        file: image.file,
+      );
       final chat = await chats.createChat(title: 'Portable chat');
       await chats.moveToProject(chat.chatId, project);
       final file = domain.ChatAttachment.fromBytes(
@@ -125,6 +149,30 @@ void main() {
         await ProjectRepository(target).getReferenceText(restored.projectId!),
         contains('Some reference text.'),
       );
+      final restoredProjects = ProjectRepository(target);
+      final docs = await restoredProjects
+          .watchDocuments(restored.projectId!)
+          .first;
+      final stored = docs
+          .singleWhere((doc) => doc.name == opaque.file.name)
+          .file!;
+      expect(stored.data, isEmpty);
+      expect(
+        await restoredMessages.attachmentData(stored.blobRef!),
+        opaque.file.data,
+      );
+      expect(
+        await restoredProjects.getMediaAttachments(
+          restored.projectId!,
+          (_) => false,
+        ),
+        isEmpty,
+      );
+      final compatible = await restoredProjects.getMediaAttachments(
+        restored.projectId!,
+        (file) => file.isImage,
+      );
+      expect(compatible.single.data, image.file.data);
       final original = await restoredMessages.messagesInBranch(
         restoredBranches.first.id,
       );
@@ -137,7 +185,7 @@ void main() {
       ]);
       expect(modified.single.content, 'Edited prompt');
       expect(modified.single.attachments.single.data, file.data);
-      expect(await target.select(target.attachmentBlobs).get(), hasLength(1));
+      expect(await target.select(target.attachmentBlobs).get(), hasLength(3));
       expect(restoredBranches.last.forkedFromMessageId, original.first.id);
       final alternatives = answerVariantTargets(
         branches: restoredBranches,

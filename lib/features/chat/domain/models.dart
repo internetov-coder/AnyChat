@@ -54,6 +54,10 @@ class Chat {
   );
 }
 
+String pdfCitationInstructions(String hash) =>
+    'To cite a page from this file, use a Markdown link '
+    '[page N](anychat-pdf:$hash#N), with the actual page number.';
+
 /// One file attachment carried by a message (photos, video, audio).
 class ChatAttachment {
   const ChatAttachment({
@@ -132,8 +136,7 @@ class ChatAttachment {
     if (isPdf) {
       final text = documentText;
       if (text == null || blobRef == null) return text;
-      return 'To cite a page from this file, use a Markdown link '
-          '[page N](anychat-pdf:$blobRef#N), with the actual page number.\n\n$text';
+      return '${pdfCitationInstructions(blobRef!)}\n\n$text';
     }
     if (!isText) return null;
     try {

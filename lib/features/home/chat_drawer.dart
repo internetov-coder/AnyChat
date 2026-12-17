@@ -32,17 +32,21 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
   bool _exporting = false;
   bool _selecting = false;
   final Set<int> _selectedChats = {};
-  int? _projectId;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final chatsAsync = ref.watch(chatListProvider);
-    final projects =
-        ref.watch(chatProjectsProvider).value ?? const <ChatProjectRow>[];
-    final project = projects.where((item) => item.id == _projectId).firstOrNull;
-    final effectiveProjectId = project?.id;
+    final selectedProject = ref.watch(historyProjectProvider);
+    final projectsAsync = ref.watch(chatProjectsProvider);
+    final projects = projectsAsync.value ?? const <ChatProjectRow>[];
+    final project = projects
+        .where((item) => item.id == selectedProject)
+        .firstOrNull;
+    final effectiveProjectId = projectsAsync.hasValue
+        ? project?.id
+        : selectedProject;
     List<Chat> visible(List<Chat> chats) => effectiveProjectId == null
         ? chats
         : chats.where((chat) => chat.projectId == effectiveProjectId).toList();
@@ -103,7 +107,7 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                       tooltip: l10n.chatSearchTitle,
                       onPressed: () {
                         final nav = Navigator.of(context);
-                        nav.pop();
+                        Scaffold.of(context).closeDrawer();
                         nav.push(
                           MaterialPageRoute<void>(
                             builder: (_) => ChatHistorySearch(
@@ -115,7 +119,8 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                       icon: const Icon(Icons.search_rounded, size: 20),
                     ),
                     IconButton.filled(
-                      onPressed: () => _startNewChat(context, ref, l10n),
+                      onPressed: () =>
+                          _startNewChat(context, ref, l10n, effectiveProjectId),
                       icon: const Icon(Icons.add_rounded, size: 20),
                       tooltip: l10n.newChat,
                     ),
@@ -130,14 +135,20 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                   children: [
                     Expanded(
                       child: TextButton.icon(
-                        onPressed: () => _chooseProject(projects),
+                        onPressed: projectsAsync.isLoading
+                            ? null
+                            : () =>
+                                  _chooseProject(projects, effectiveProjectId),
                         icon: Icon(
                           project == null
                               ? Icons.folder_outlined
                               : Icons.folder_rounded,
                         ),
                         label: Text(
-                          project?.name ?? l10n.projectAllChats,
+                          project?.name ??
+                              (effectiveProjectId == null
+                                  ? l10n.projectAllChats
+                                  : l10n.projectsTitle),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -150,7 +161,9 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                       ),
                     ),
                     IconButton(
-                      onPressed: () => _projectSettings(project),
+                      onPressed: projectsAsync.isLoading
+                          ? null
+                          : () => _projectSettings(project),
                       tooltip: project == null
                           ? l10n.projectNew
                           : l10n.projectSettings,
@@ -347,7 +360,7 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                   tooltip: l10n.backupTitle,
                   onPressed: () {
                     final nav = Navigator.of(context);
-                    nav.pop();
+                    Scaffold.of(context).closeDrawer();
                     nav.push(
                       MaterialPageRoute<void>(
                         builder: (_) => const ChatBackupScreen(),
@@ -358,7 +371,7 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
                 ),
                 onTap: () {
                   final navigator = Navigator.of(context);
-                  navigator.pop();
+                  Scaffold.of(context).closeDrawer();
                   navigator.push(
                     MaterialPageRoute<void>(
                       builder: (_) => const SettingsScreen(),
@@ -387,14 +400,19 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
     return l10n.chatDateEarlier;
   }
 
-  Future<void> _chooseProject(List<ChatProjectRow> projects) async {
+  Future<void> _chooseProject(
+    List<ChatProjectRow> projects,
+    int? selected,
+  ) async {
     final id = await _projectPicker(
       projects,
       title: AppLocalizations.of(context).projectsTitle,
       emptyLabel: AppLocalizations.of(context).projectAllChats,
-      selected: _projectId,
+      selected: selected,
     );
-    if (mounted && id != null) setState(() => _projectId = id == 0 ? null : id);
+    if (mounted && id != null) {
+      ref.read(historyProjectProvider.notifier).select(id == 0 ? null : id);
+    }
   }
 
   Future<void> _moveChat(Chat chat, List<ChatProjectRow> projects) async {
@@ -448,14 +466,14 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
 
   void _projectSettings(ChatProjectRow? project) {
     final nav = Navigator.of(context);
-    nav.pop();
+    Scaffold.of(context).closeDrawer();
     nav.push(
       MaterialPageRoute<void>(builder: (_) => ProjectScreen(project: project)),
     );
   }
 
   void _openChat(BuildContext context, WidgetRef ref, int chatId) {
-    Navigator.of(context).pop();
+    Scaffold.of(context).closeDrawer();
     ref.read(currentChatProvider.notifier).open(chatId);
   }
 
@@ -463,18 +481,17 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
     BuildContext context,
     WidgetRef ref,
     AppLocalizations l10n,
+    int? projectId,
   ) async {
     final draft = ref.read(draftProjectProvider.notifier);
-    final projects =
-        ref.read(chatProjectsProvider).value ?? const <ChatProjectRow>[];
-    draft.select(projects.any((p) => p.id == _projectId) ? _projectId : null);
+    draft.select(projectId);
     final result = await ref.read(currentChatProvider.notifier).startNewChat();
     if (!context.mounted) return;
     if (result == NewChatResult.alreadyNew) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(l10n.alreadyNewChat)));
     }
-    Navigator.of(context).pop();
+    Scaffold.of(context).closeDrawer();
   }
 
   void _exitSelection() {
@@ -590,7 +607,7 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(l10n.handoffDone)));
     ref.read(currentChatProvider.notifier).open(newChatId);
-    if (context.mounted) Navigator.of(context).pop();
+    if (context.mounted) Scaffold.of(context).closeDrawer();
   }
 
   Future<void> _chatSystemPrompt(

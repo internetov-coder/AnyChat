@@ -95,32 +95,6 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
     return _supportedFor(settings);
   }
 
-  static String? _mimeForExtension(String extension) {
-    switch (extension) {
-      case 'jpg':
-      case 'jpeg':
-        return 'image/jpeg';
-      case 'png':
-        return 'image/png';
-      case 'webp':
-        return 'image/webp';
-      case 'gif':
-        return 'image/gif';
-      case 'mp4':
-        return 'video/mp4';
-      case 'mov':
-        return 'video/quicktime';
-      case 'webm':
-        return 'video/webm';
-      case 'mp3':
-        return 'audio/mpeg';
-      case 'wav':
-        return 'audio/wav';
-      default:
-        return null;
-    }
-  }
-
   void _snack(String message) {
     if (!mounted) return;
     showChatError(context, message);
@@ -142,7 +116,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
         return;
       }
       final extension = (file.extension ?? '').toLowerCase();
-      final mime = _mimeForExtension(extension) ?? 'text/plain';
+      final mime = attachmentMediaType(extension) ?? 'text/plain';
       // Stop reading as soon as the byte limit is exceeded, including when length is unknown.
       final bytes = BytesBuilder(copy: false);
       await for (final chunk in file.readAsByteStream()) {

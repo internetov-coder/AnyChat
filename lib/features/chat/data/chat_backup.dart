@@ -31,6 +31,8 @@ class ChatBackup {
       final hashes = {
         for (final message in messages)
           ...dm.Message.attachmentRefs(message.attachments),
+        for (final document in documents)
+          ...dm.Message.attachmentRefs(document.attachments),
       }.toList();
       final blobs = <AttachmentBlob>[];
       var total = 0;
@@ -59,7 +61,7 @@ class ChatBackup {
       }
       return <String, dynamic>{
         'format': _backupFormat,
-        'version': 1,
+        'version': 2,
         'projects': [for (final row in projects) row.toJson()],
         'documents': [for (final row in documents) row.toJson()],
         'chats': [for (final row in chats) row.toJson()],
@@ -121,6 +123,7 @@ class ChatBackup {
                 projectId: _mapped(projectIds, document.projectId)!,
                 name: document.name,
                 content: document.content,
+                attachments: Value(document.attachments),
               ),
             );
       }
@@ -254,14 +257,16 @@ _Snapshot _unpackBackup(Uint8List bytes) {
   final data = jsonDecode(utf8.decode(plain.takeBytes()));
   if (data is! Map<String, dynamic> ||
       data['format'] != _backupFormat ||
-      data['version'] != 1) {
+      (data['version'] != 1 && data['version'] != 2)) {
     throw const FormatException('Unknown backup format');
   }
   final referenced = <String>{};
-  for (final message in data['messages'] as List) {
-    referenced.addAll(
-      dm.Message.attachmentRefs(message['attachments'] as String?),
-    );
+  for (final table in ['messages', 'documents']) {
+    for (final row in data[table] as List) {
+      referenced.addAll(
+        dm.Message.attachmentRefs(row['attachments'] as String?),
+      );
+    }
   }
   final found = <String>{};
   for (final blob in data['blobs'] as List) {

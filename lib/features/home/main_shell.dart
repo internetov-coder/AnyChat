@@ -6,7 +6,7 @@ import '../../l10n/app_localizations.dart';
 import '../chat/presentation/chat_screen.dart';
 import '../chat/presentation/widgets/chat_header.dart';
 import '../chat/state/current_chat.dart';
-import 'chat_drawer.dart';
+import 'chat_scaffold.dart';
 
 class MainShell extends ConsumerWidget {
   const MainShell({super.key});
@@ -18,9 +18,8 @@ class MainShell extends ConsumerWidget {
     return current.when<Widget>(
       loading: () =>
           const Scaffold(body: Center(child: CircularProgressIndicator())),
-      error: (error, _) => Scaffold(
+      error: (error, _) => ChatScaffold(
         appBar: const ChatHeader(),
-        drawer: const ChatDrawer(),
         body: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),

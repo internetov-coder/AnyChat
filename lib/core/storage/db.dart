@@ -39,6 +39,7 @@ class ProjectDocuments extends Table {
   IntColumn get projectId => integer()();
   TextColumn get name => text()();
   TextColumn get content => text()();
+  TextColumn get attachments => text().nullable()();
 }
 
 @DataClassName('Branch')
@@ -119,7 +120,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.memory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   bool supportsMessageSearch = false;
 
@@ -183,6 +184,9 @@ class AppDatabase extends _$AppDatabase {
           )
           ''');
         await _createMessageSearch();
+      }
+      if (from == 12) {
+        await m.addColumn(projectDocuments, projectDocuments.attachments);
       }
     },
     beforeOpen: (_) async {

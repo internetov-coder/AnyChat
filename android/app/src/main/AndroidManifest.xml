@@ -4,6 +4,7 @@
         android:label="AnyChat"
         android:name="${applicationName}"
         android:icon="@drawable/ic_launcher"
+        android:enableOnBackInvokedCallback="true"
         android:extractNativeLibs="true"
         android:usesCleartextTraffic="true">
         <activity

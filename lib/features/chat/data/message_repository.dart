@@ -2,9 +2,13 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show compute;
 
 import '../../../core/storage/db.dart';
 import '../domain/models.dart' as dm;
+
+String _attachmentHash(String data) =>
+    sha256.convert(utf8.encode(data)).toString();
 
 class MessageRepository {
   MessageRepository(this._db);
@@ -25,28 +29,39 @@ class MessageRepository {
     final out = <dynamic>[];
     for (final item in decoded) {
       if (item is Map && item['data'] is String && item['data'] != '') {
-        final data = item['data'] as String;
-        final hash = sha256.convert(utf8.encode(data)).toString();
-        await _db
-            .into(_db.attachmentBlobs)
-            .insert(
-              AttachmentBlobsCompanion.insert(hash: hash, data: data),
-              mode: InsertMode.insertOrIgnore,
-            );
-        out.add(<String, dynamic>{
-          'mime': item['mime'] ?? 'application/octet-stream',
-          'name': item['name'] ?? 'file',
-          'ref': hash,
-          'length': data.length,
-          if (item['documentText'] case final String content)
-            'documentText': content,
-        });
+        out.add(
+          await storeAttachment(
+            dm.ChatAttachment.fromJson(Map<String, dynamic>.from(item)),
+          ),
+        );
         changed = true;
       } else {
         out.add(item);
       }
     }
     return changed ? jsonEncode(out) : raw;
+  }
+
+  Future<Map<String, Object?>> storeAttachment(
+    dm.ChatAttachment attachment,
+  ) async {
+    final data = attachment.data;
+    final hash = data.length > 64 * 1024
+        ? await compute(_attachmentHash, data)
+        : _attachmentHash(data);
+    await _db
+        .into(_db.attachmentBlobs)
+        .insert(
+          AttachmentBlobsCompanion.insert(hash: hash, data: data),
+          mode: InsertMode.insertOrIgnore,
+        );
+    return {
+      'mime': attachment.mimeType,
+      'name': attachment.name,
+      'ref': hash,
+      'length': data.length,
+      'documentText': ?attachment.documentText,
+    };
   }
 
   Future<Map<String, String>> loadAttachmentData(Set<String> refs) async {

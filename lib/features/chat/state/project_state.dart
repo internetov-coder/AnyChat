@@ -4,7 +4,7 @@ import '../../../app_providers.dart';
 import '../../../core/storage/db.dart';
 import '../../settings/app_settings.dart';
 
-final chatProjectsProvider = StreamProvider.autoDispose<List<ChatProjectRow>>(
+final chatProjectsProvider = StreamProvider<List<ChatProjectRow>>(
   (ref) => ref.watch(projectRepositoryProvider).watchProjects(),
 );
 
@@ -13,11 +13,19 @@ final projectDocumentsProvider = StreamProvider.autoDispose
       (ref, id) => ref.watch(projectRepositoryProvider).watchDocuments(id),
     );
 
-final draftProjectProvider = NotifierProvider<DraftProject, int?>(
-  DraftProject.new,
+final projectReferenceProvider = StreamProvider.autoDispose.family<String, int>(
+  (ref, id) => ref.watch(projectRepositoryProvider).watchReferenceText(id),
 );
 
-class DraftProject extends Notifier<int?> {
+final draftProjectProvider = NotifierProvider<ProjectSelection, int?>(
+  ProjectSelection.new,
+);
+
+final historyProjectProvider = NotifierProvider<ProjectSelection, int?>(
+  ProjectSelection.new,
+);
+
+class ProjectSelection extends Notifier<int?> {
   @override
   int? build() => null;
 

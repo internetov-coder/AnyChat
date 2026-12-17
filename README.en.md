@@ -27,7 +27,7 @@ Android 7.0 and newer is supported. AnyChat is currently distributed as test alp
 
 ## History and projects
 
-History follows the last message you sent. Search finds both chat titles and message text. Projects keep related chats, shared instructions, reference documents, and an optional pinned model together.
+History follows the last message you sent. Search finds both chat titles and message text. Projects keep related chats, shared instructions, files, and an optional pinned model together. Files up to 20 MB retain their originals. Chats use extracted text and media supported by the current model.
 
 Open **Menu → Backups** to save or restore chats, branches, projects, and attachments. Restore adds copies. Provider credentials stay on the device.
 
