@@ -7,7 +7,7 @@ const chatChartLanguage = 'anychat-chart';
 
 const chatChartInstructions = r'''
 Use complete fenced blocks with these exact languages. Use given data or label examples. Localize labels.
-- anychat-chart: {"type":"line|bar|pie|scatter|histogram|heatmap","title":"...","labels":["A","B"],"series":[{"name":"...","values":[2,4]}]}. Optional xLabel, yLabel, xAxis/yAxis {"min":0,"max":5,"ticks":5}. Line and scatter can use numeric x; it must increase for lines and is required for scatter. For raw histograms omit labels and optionally set bins:10. Heatmap series are rows. Pie takes one nonnegative series with at most eight categories. Use optional series.color or chart colors (HEX): colors are slices for pie and gradient stops for heatmaps.
+- anychat-chart: {"type":"line|bar|pie|scatter|histogram|heatmap","title":"...","labels":["A","B"],"series":[{"name":"...","values":[2,4]}]}. Optional xLabel, yLabel, xAxis/yAxis {"min":0,"max":5,"ticks":5}. Line and scatter can use numeric x; it must increase for lines and is required for scatter. For raw histograms omit labels and optionally set bins:10. Heatmap series are rows. Pie takes one nonnegative series with at most eight categories. Use optional series.color or chart colors (HEX): colors are slices for pie and ordered gradient stops (low, optional intermediate stops, high) for heatmaps.
 - mermaid: flowchart, sequenceDiagram, classDiagram, erDiagram, mindmap, or stateDiagram-v2. Use standard source without frontmatter or directives. HEX in Mermaid style/classDef is supported. For a custom palette use JSON {"source":"flowchart LR\nA-->B","colors":["#1261BD","#B84608"]}.
 - LaTeX: $inline$ or \(inline\); $$display$$ or \[display\].
 - anychat-math: {"title":"...","bounds":[-10,10,-10,10],"functions":[{"label":"y = ax²","formula":"a*x^2"}],"coefficients":[{"name":"a","min":-3,"max":3,"value":1}],"points":[{"label":"O","x":0,"y":0}],"shapes":[{"type":"circle","center":[0,0],"radius":2}]}. Functions, points and shapes accept optional HEX color. Add point labels only when relevant, and keep the title distinct from the formula legend. Shapes also include ellipse with rx/ry and segment/polyline/polygon with vertices [[x,y],...]. Formulas use explicit *, /, %, ^, sin, cos, sqrt, exp and ln.
@@ -18,7 +18,7 @@ Use complete fenced blocks with these exact languages. Use given data or label e
   table(columns,rows); progress(label,value:0.5 or binding:"controlId");
   calculator/simulation(title,formula,inputs:[slider or numeric input nodes]); formulas reference numeric control IDs;
   quiz(question,options,answer:zero-based index,explanation);
-  gallery(title,images:[{url,label}]) with HTTPS URLs; map(title,markers:[{lat,lon,label,color optional HEX}]) on an offline world map.
+  gallery(title,images:[{url,label}]) with HTTPS URLs; map(title,markers:[{lat,lon,label,color optional HEX,description optional}]) on an offline world map.
 - svg: self-contained SVG with standard paths, shapes and local gradients. No scripts, links, imports or foreign objects.
 Supply valid JSON only inside JSON fences. Explain the result in normal Markdown.
 ''';

@@ -107,10 +107,18 @@ class UiGallery extends ChatUiNode {
   final List<({Uri url, String label})> images;
 }
 
+typedef UiMapMarker = ({
+  double lat,
+  double lon,
+  String label,
+  int? color,
+  String? description,
+});
+
 class UiMap extends ChatUiNode {
   const UiMap(this.title, this.markers) : super(ChatUiKind.map);
   final String title;
-  final List<({double lat, double lon, String label, int? color})> markers;
+  final List<UiMapMarker> markers;
 }
 
 class ChatUiDocument {
@@ -372,12 +380,21 @@ class _Schema {
         return UiMap(
           string(data['title']),
           list(data['markers'], 1, 32).map((raw) {
-            final point = object(raw, ['lat', 'lon', 'label', 'color']);
+            final point = object(raw, [
+              'lat',
+              'lon',
+              'label',
+              'color',
+              'description',
+            ]);
             return (
               lat: number(point['lat'], -90, 90),
               lon: number(point['lon'], -180, 180),
               label: string(point['label']),
               color: visualizationColor(point['color']),
+              description: point['description'] == null
+                  ? null
+                  : string(point['description'], 360),
             );
           }).toList(),
         );

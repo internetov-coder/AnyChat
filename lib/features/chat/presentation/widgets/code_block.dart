@@ -53,6 +53,11 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
         language,
         code,
         fallback,
+        sourceView: ChatCodeCard(
+          code: code,
+          language: language == 'anychat-math' ? 'json' : language,
+          embedded: true,
+        ),
       );
     }
     return code.isEmpty ? null : fallback;
@@ -60,8 +65,14 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
 }
 
 class ChatCodeCard extends StatefulWidget {
-  const ChatCodeCard({super.key, required this.code, required this.language});
+  const ChatCodeCard({
+    super.key,
+    required this.code,
+    required this.language,
+    this.embedded = false,
+  });
   final String code, language;
+  final bool embedded;
   @override
   State<ChatCodeCard> createState() => _ChatCodeCardState();
 }
@@ -87,6 +98,82 @@ class _ChatCodeCardState extends State<ChatCodeCard> {
       height: 1.55,
     );
     final title = language.isEmpty ? l10n.codeBlockLabel : language;
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ColoredBox(
+          color: colors.surfaceContainerHigh,
+          child: Row(
+            children: [
+              const SizedBox(width: 12),
+              Icon(Icons.code_rounded, size: 18, color: colors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  widget.embedded ? language : title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: l10n.copy,
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: code));
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text(l10n.copied)));
+                },
+                icon: const Icon(Icons.content_copy_rounded, size: 16),
+              ),
+              IconButton(
+                tooltip: l10n.genExport,
+                onPressed: () => exportChatBlock(
+                  context,
+                  'anychat-code.${_extension(language)}',
+                  utf8.encode(code),
+                  mime: 'text/plain',
+                ),
+                icon: const Icon(Icons.download_rounded, size: 18),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(13, 11, 13, 13),
+          child: Text.rich(
+            TextSpan(
+              children: _spans(
+                preview && text.length > 1500
+                    ? String.fromCharCodes(text.runes.take(1500))
+                    : text,
+                colors,
+                language,
+              ),
+            ),
+            style: baseStyle,
+            textDirection: TextDirection.ltr,
+            softWrap: true,
+          ),
+        ),
+        if (collapsible)
+          TextButton.icon(
+            onPressed: () => setState(() => _expanded = !_expanded),
+            label: Text(_expanded ? l10n.genCollapse : l10n.genExpandCode),
+            icon: Icon(
+              _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+            ),
+          ),
+      ],
+    );
+    if (widget.embedded) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: ColoredBox(color: colors.surfaceContainer, child: body),
+      );
+    }
     return Material(
       color: colors.surfaceContainerLow,
       shape: RoundedRectangleBorder(
@@ -94,78 +181,7 @@ class _ChatCodeCardState extends State<ChatCodeCard> {
         borderRadius: BorderRadius.circular(20),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ColoredBox(
-            color: colors.surfaceContainerHigh,
-            child: Row(
-              children: [
-                const SizedBox(width: 12),
-                Icon(Icons.code_rounded, size: 18, color: colors.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: l10n.copy,
-                  onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: code));
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context)
-                        .showSnackBar(SnackBar(content: Text(l10n.copied)));
-                  },
-                  icon: const Icon(Icons.content_copy_rounded, size: 16),
-                ),
-                IconButton(
-                  tooltip: l10n.genExport,
-                  onPressed: () => exportChatBlock(
-                    context,
-                    'anychat-code.${_extension(language)}',
-                    utf8.encode(code),
-                    mime: 'text/plain',
-                  ),
-                  icon: const Icon(Icons.download_rounded, size: 18),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(13, 11, 13, 13),
-            child: Text.rich(
-              TextSpan(
-                children: _spans(
-                  preview && text.length > 1500
-                      ? String.fromCharCodes(text.runes.take(1500))
-                      : text,
-                  colors,
-                  language,
-                ),
-              ),
-              style: baseStyle,
-              textDirection: TextDirection.ltr,
-              softWrap: true,
-            ),
-          ),
-          if (collapsible)
-            TextButton.icon(
-              onPressed: () => setState(() => _expanded = !_expanded),
-              label: Text(_expanded ? l10n.genCollapse : l10n.genExpandCode),
-              icon: Icon(
-                _expanded
-                    ? Icons.expand_less_rounded
-                    : Icons.expand_more_rounded,
-              ),
-            ),
-        ],
-      ),
+      child: body,
     );
   }
 

@@ -1,23 +1,27 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals, mapEquals;
-import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 
 import '../../../../l10n/app_localizations.dart';
 import '../../domain/chat_math.dart';
+import 'visualization_card.dart';
 import 'visualization_palette.dart';
 
 class ChatMathPlaneCard extends StatefulWidget {
-  const ChatMathPlaneCard({super.key, required this.plane});
+  const ChatMathPlaneCard({super.key, required this.plane, this.sourceView});
   final ChatMathPlane plane;
+  final Widget? sourceView;
 
   @override
   State<ChatMathPlaneCard> createState() => _ChatMathPlaneCardState();
 }
 
-class _ChatMathPlaneCardState extends State<ChatMathPlaneCard> {
+class _ChatMathPlaneCardState extends State<ChatMathPlaneCard>
+    with
+        AutomaticKeepAliveClientMixin<ChatMathPlaneCard>,
+        KeepInteractedVisualization<ChatMathPlaneCard> {
   late final _initial = Rect.fromLTRB(
     widget.plane.bounds.$1,
     widget.plane.bounds.$3,
@@ -31,8 +35,15 @@ class _ChatMathPlaneCardState extends State<ChatMathPlaneCard> {
   late (Rect, Offset) _gestureStart;
   double? _selectedX;
   int? _point;
+  final _hidden = <int>{};
+  bool _showCode = false;
 
-  void _zoom(double factor) => setState(() {
+  void _interact(VoidCallback change) {
+    keepVisualization();
+    setState(change);
+  }
+
+  void _zoom(double factor) => _interact(() {
     _view = Rect.fromCenter(
       center: _view.center,
       width: (_view.width * factor).clamp(1e-5, 4e8),
@@ -60,7 +71,7 @@ class _ChatMathPlaneCardState extends State<ChatMathPlaneCard> {
         marker = index;
       }
     }
-    setState(() {
+    _interact(() {
       _point = marker;
       _selectedX = marker == null ? p.dx : points[marker].position.x;
     });
@@ -73,7 +84,7 @@ class _ChatMathPlaneCardState extends State<ChatMathPlaneCard> {
     final width = (start.width / scale).clamp(1e-5, 4e8);
     final height = (start.height / scale).clamp(1e-5, 4e8);
     final delta = event.localFocalPoint - plot.topLeft;
-    setState(
+    _interact(
       () => _view = Rect.fromCenter(
         center: Offset(
           (anchor.dx - delta.dx * width / plot.width + width / 2).clamp(
@@ -93,6 +104,7 @@ class _ChatMathPlaneCardState extends State<ChatMathPlaneCard> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final theme = Theme.of(context);
     final c = theme.colorScheme;
     final l = AppLocalizations.of(context);
@@ -116,175 +128,166 @@ class _ChatMathPlaneCardState extends State<ChatMathPlaneCard> {
     final labels = (theme.textTheme.labelSmall ?? const TextStyle(fontSize: 11))
         .copyWith(color: c.onSurfaceVariant);
     final labelScale = MediaQuery.textScalerOf(context);
-    final touchSlop = MediaQuery.gestureSettingsOf(context).touchSlop;
-    final gestureSettings = DeviceGestureSettings(
-      touchSlop: (touchSlop ?? kTouchSlop) / 2,
-    );
     final heading = _equationLabel(plane.title);
     final duplicateTitle = plane.curves.any(
       (curve) => heading == _equationLabel(curve.label),
     );
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    final visual = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(
+          builder: (_, box) {
+            final fontSize = labelScale.scale(labels.fontSize ?? 11);
+            final size = Size(box.maxWidth, math.max(225, box.maxWidth * .58));
+            final left = math.min(size.width * .25, 22.0 + fontSize * 2.6);
+            final right = math.min(size.width * .16, fontSize + 9);
+            final plot = Rect.fromLTRB(
+              left,
+              fontSize + 13,
+              math.max(left + 1, size.width - right),
+              size.height - fontSize * 1.5 - 10,
+            );
+            return Semantics(
+              label: plane.title,
+              child: VisualizationGestures(
+                onTap: (event) => _selectPoint(event.localPosition, plot),
+                onStart: (event) {
+                  _gestureStart = (_view, event.localFocalPoint);
+                },
+                onUpdate: (event) => _moveViewport(event, plot),
+                child: CustomPaint(
+                  size: size,
+                  painter: _PlanePainter(
+                    plane,
+                    _view,
+                    plot,
+                    Map.of(_values),
+                    curves,
+                    points,
+                    shapes,
+                    c,
+                    labels,
+                    labelScale,
+                    format,
+                    _selectedX,
+                    Set.of(_hidden),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (!duplicateTitle) ...[
-              Text(plane.title, style: theme.textTheme.titleMedium),
-              const SizedBox(height: 8),
-            ],
-            LayoutBuilder(
-              builder: (_, box) {
-                final fontSize = labelScale.scale(labels.fontSize ?? 11);
-                final size = Size(
-                  box.maxWidth,
-                  math.max(225, box.maxWidth * .58),
-                );
-                final left = math.min(size.width * .25, 22.0 + fontSize * 2.6);
-                final right = math.min(size.width * .16, fontSize + 9);
-                final plot = Rect.fromLTRB(
-                  left,
-                  fontSize + 13,
-                  math.max(left + 1, size.width - right),
-                  size.height - fontSize * 1.5 - 10,
-                );
-                return Semantics(
-                  label: plane.title,
-                  child: RawGestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    gestures: {
-                      TapGestureRecognizer:
-                          GestureRecognizerFactoryWithHandlers<
-                            TapGestureRecognizer
-                          >(TapGestureRecognizer.new, (tap) {
-                            tap.onTapUp = (event) =>
-                                _selectPoint(event.localPosition, plot);
-                          }),
-                      _PlaneScaleRecognizer:
-                          GestureRecognizerFactoryWithHandlers<
-                            _PlaneScaleRecognizer
-                          >(_PlaneScaleRecognizer.new, (scale) {
-                            scale
-                              ..gestureSettings = gestureSettings
-                              ..onStart = (event) {
-                                _gestureStart = (_view, event.localFocalPoint);
-                              }
-                              ..onUpdate = (event) =>
-                                  _moveViewport(event, plot);
-                          }),
-                    },
-                    child: CustomPaint(
-                      size: size,
-                      painter: _PlanePainter(
-                        plane,
-                        _view,
-                        plot,
-                        Map.of(_values),
-                        curves,
-                        points,
-                        shapes,
-                        c,
-                        labels,
-                        labelScale,
-                        format,
-                        _selectedX,
+            Wrap(
+              spacing: 10,
+              runSpacing: 6,
+              children: [
+                for (final (i, curve) in plane.curves.indexed)
+                  FilterChip(
+                    showCheckmark: false,
+                    selected: !_hidden.contains(i),
+                    avatar: Icon(
+                      Icons.circle,
+                      size: 10,
+                      color: curves[i].withValues(
+                        alpha: _hidden.contains(i) ? .55 : 1,
                       ),
                     ),
+                    label: Text(curve.label, overflow: TextOverflow.ellipsis),
+                    onSelected: (visible) => _interact(() {
+                      if (visible) {
+                        _hidden.remove(i);
+                      } else {
+                        _hidden.add(i);
+                      }
+                    }),
+                    visualDensity: VisualDensity.compact,
                   ),
-                );
-              },
+              ],
             ),
             Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 6,
-                  children: [
-                    for (final (i, curve) in plane.curves.indexed)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.circle, size: 9, color: curves[i]),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              curve.label,
-                              style: theme.textTheme.labelMedium,
-                            ),
-                          ),
-                        ],
-                      ),
-                  ],
+                IconButton(
+                  tooltip: l.genZoomOut,
+                  onPressed: () => _zoom(1.45),
+                  icon: const Icon(Icons.remove_rounded),
                 ),
-                Wrap(
-                  children: [
-                    IconButton(
-                      tooltip: l.genZoomOut,
-                      onPressed: () => _zoom(1.45),
-                      icon: const Icon(Icons.remove_rounded),
-                    ),
-                    IconButton(
-                      tooltip: l.genZoomIn,
-                      onPressed: () => _zoom(1 / 1.45),
-                      icon: const Icon(Icons.add_rounded),
-                    ),
-                    IconButton(
-                      tooltip: l.genReset,
-                      onPressed: () => setState(() {
-                        _view = _initial;
-                        _selectedX = null;
-                        _point = null;
-                      }),
-                      icon: const Icon(Icons.center_focus_strong_rounded),
-                    ),
-                  ],
+                IconButton(
+                  tooltip: l.genZoomIn,
+                  onPressed: () => _zoom(1 / 1.45),
+                  icon: const Icon(Icons.add_rounded),
+                ),
+                IconButton(
+                  tooltip: l.genReset,
+                  onPressed: () => _interact(() {
+                    _view = _initial;
+                    _selectedX = null;
+                    _point = null;
+                  }),
+                  icon: const Icon(Icons.center_focus_strong_rounded),
                 ),
               ],
             ),
-            if (_point case final index?)
-              Text(
-                [
-                  ?plane.points[index].label,
-                  '(${format.format(plane.points[index].position.x)}, ${format.format(plane.points[index].position.y)})',
-                ].join(' · '),
-              ),
-            if (_selectedX case final selected? when _point == null)
-              Text(
-                [
-                  'x = ${format.format(selected)}',
-                  for (final curve in plane.curves)
-                    if (curve.formula.evaluate({..._values, 'x': selected})
-                        case final y when y.isFinite)
-                      '${curve.label} = ${format.format(y)}',
-                ].join('   ·   '),
-              ),
-            for (final v in plane.variables)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${v.name} = ${_values[v.name]!.toStringAsPrecision(4)}',
-                      style: theme.textTheme.labelLarge,
-                    ),
-                    Slider(
-                      value: _values[v.name]!,
-                      min: v.min,
-                      max: v.max,
-                      onChanged: (value) =>
-                          setState(() => _values[v.name] = value),
-                    ),
-                  ],
-                ),
-              ),
           ],
         ),
+        if (_point case final index?)
+          Text(
+            [
+              ?plane.points[index].label,
+              '(${format.format(plane.points[index].position.x)}, ${format.format(plane.points[index].position.y)})',
+            ].join(' · '),
+          ),
+        if (_selectedX case final selected? when _point == null)
+          Text(
+            [
+              'x = ${format.format(selected)}',
+              for (final (i, curve) in plane.curves.indexed)
+                if (!_hidden.contains(i))
+                  if (curve.formula.evaluate({..._values, 'x': selected})
+                      case final y when y.isFinite)
+                    '${curve.label} = ${format.format(y)}',
+            ].join('   ·   '),
+          ),
+        for (final v in plane.variables)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${v.name} = ${_values[v.name]!.toStringAsPrecision(4)}',
+                  style: theme.textTheme.labelLarge,
+                ),
+                Slider(
+                  value: _values[v.name]!,
+                  min: v.min,
+                  max: v.max,
+                  onChanged: (value) =>
+                      _interact(() => _values[v.name] = value),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+    return VisualizationCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 6,
+        children: [
+          if (!duplicateTitle) VisualizationHeader(title: plane.title),
+          if (widget.sourceView case final source?) ...[
+            VisualizationMode(
+              code: _showCode,
+              onChanged: (value) => _interact(() => _showCode = value),
+            ),
+            VisualizationBody(code: _showCode, source: source, visual: visual),
+          ] else
+            visual,
+        ],
       ),
     );
   }
@@ -300,17 +303,6 @@ String _equationLabel(String value) => value
     .replaceAll('²', '^2')
     .replaceAll('³', '^3');
 
-class _PlaneScaleRecognizer extends ScaleGestureRecognizer {
-  @override
-  void handleEvent(PointerEvent event) {
-    super.handleEvent(event);
-    // Hold both touches before the surrounding Markdown selection can claim a drag.
-    if (event is PointerDownEvent && pointerCount == 2) {
-      resolve(GestureDisposition.accepted);
-    }
-  }
-}
-
 class _PlanePainter extends CustomPainter {
   const _PlanePainter(
     this.plane,
@@ -325,6 +317,7 @@ class _PlanePainter extends CustomPainter {
     this.scaler,
     this.format,
     this.selected,
+    this.hidden,
   );
 
   final ChatMathPlane plane;
@@ -336,6 +329,7 @@ class _PlanePainter extends CustomPainter {
   final TextScaler scaler;
   final NumberFormat format;
   final double? selected;
+  final Set<int> hidden;
 
   double px(double x) => plot.left + (x - view.left) * plot.width / view.width;
   double py(double y) =>
@@ -354,7 +348,8 @@ class _PlanePainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    if (visualizationOutline(color, scheme.surface) case final outline?) {
+    if (visualizationOutline(color, scheme.surfaceContainerLow)
+        case final outline?) {
       canvas.drawPath(
         path,
         paint
@@ -377,12 +372,15 @@ class _PlanePainter extends CustomPainter {
     final occupied = <Rect>[];
     final labelled = plane.points.any((point) => point.label != null);
     void collision(Offset a, Offset b) {
-      if (labelled) occupied.add(Rect.fromPoints(a, b).inflate(2.5));
+      if (!labelled) return;
+      final bounds = Rect.fromPoints(a, b).inflate(3);
+      if (bounds.overlaps(plot)) occupied.add(bounds);
     }
 
     canvas.save();
     canvas.clipRect(plot);
     if (selected case final x? when x >= view.left && x <= view.right) {
+      collision(Offset(px(x), plot.top), Offset(px(x), plot.bottom));
       canvas.drawLine(
         Offset(px(x), plot.top),
         Offset(px(x), plot.bottom),
@@ -408,6 +406,7 @@ class _PlanePainter extends CustomPainter {
     final samples = (plot.width * 1.25).round().clamp(100, 520);
     final values = Map<String, double>.of(vars);
     for (final (index, curve) in plane.curves.indexed) {
+      if (hidden.contains(index)) continue;
       final path = Path();
       Offset? previous;
       for (var i = 0; i <= samples; i++) {
@@ -440,7 +439,7 @@ class _PlanePainter extends CustomPainter {
           point.dy > plot.bottom) {
         continue;
       }
-      final background = scheme.surface;
+      final background = scheme.surfaceContainerLow;
       final outline = visualizationOutline(points[index], background);
       canvas.drawCircle(point, 5.3, Paint()..color = outline ?? background);
       canvas.drawCircle(point, 4, Paint()..color = points[index]);
@@ -455,12 +454,16 @@ class _PlanePainter extends CustomPainter {
         Offset(point.dx - text.width - 8, point.dy - text.height - 5),
         Offset(point.dx + 8, point.dy + 5),
         Offset(point.dx - text.width - 8, point.dy + 5),
+        Offset(point.dx - text.width / 2, point.dy - text.height - 10),
+        Offset(point.dx - text.width / 2, point.dy + 10),
+        Offset(point.dx + 10, point.dy - text.height / 2),
+        Offset(point.dx - text.width - 10, point.dy - text.height / 2),
       ];
       for (final offset in candidates) {
         final box = offset & text.size;
         if (plot.contains(box.topLeft) &&
             plot.contains(box.bottomRight) &&
-            !occupied.any(box.overlaps)) {
+            !occupied.any(box.inflate(1).overlaps)) {
           text.paint(canvas, offset);
           occupied.add(box.inflate(2));
           break;
@@ -502,7 +505,7 @@ class _PlanePainter extends CustomPainter {
         ),
       );
       final box = (offset & text.size).inflate(2);
-      if (!occupied.any(box.overlaps)) {
+      if (!occupied.any(box.inflate(1).overlaps)) {
         text.paint(canvas, offset);
         occupied.add(box);
       }
@@ -588,6 +591,7 @@ class _PlanePainter extends CustomPainter {
   @override
   bool shouldRepaint(_PlanePainter old) =>
       old.view != view ||
+      !setEquals(old.hidden, hidden) ||
       old.plot != plot ||
       !mapEquals(old.vars, vars) ||
       !listEquals(old.curves, curves) ||

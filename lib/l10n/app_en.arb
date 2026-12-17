@@ -403,6 +403,9 @@
       }
     }
   },
+  "genMapPlaces": "Places: {count}",
+  "@genMapPlaces": {"placeholders": {"count": {"type": "int"}}},
+  "genVisualization": "Visualization",
   "genPreparing": "Preparing interactive content…",
   "genZoomIn": "Zoom in",
   "genZoomOut": "Zoom out",

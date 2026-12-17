@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import '../../../../core/widgets/expressive_loader.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../domain/chat_mermaid.dart';
 import '../../domain/chat_svg.dart';
+import 'visualization_card.dart';
 import 'visualization_palette.dart';
 
 Future<void> exportChatBlock(
@@ -37,18 +39,27 @@ Future<void> exportChatBlock(
 }
 
 class ChatDiagram extends StatefulWidget {
-  const ChatDiagram({super.key, required this.diagram, required this.fallback});
+  const ChatDiagram({
+    super.key,
+    required this.diagram,
+    required this.fallback,
+    required this.sourceView,
+  });
   final ChatMermaid diagram;
-  final Widget fallback;
+  final Widget fallback, sourceView;
 
   @override
   State<ChatDiagram> createState() => _ChatDiagramState();
 }
 
-class _ChatDiagramState extends State<ChatDiagram> {
+class _ChatDiagramState extends State<ChatDiagram>
+    with
+        AutomaticKeepAliveClientMixin<ChatDiagram>,
+        KeepInteractedVisualization<ChatDiagram> {
   static const _channel = MethodChannel('anychat/mermaid');
   static final _renders = <(String, Brightness, String), Future<Uint8List?>>{};
   late Future<Uint8List?> _future;
+  bool _showCode = false;
 
   @override
   void didChangeDependencies() {
@@ -93,25 +104,227 @@ class _ChatDiagramState extends State<ChatDiagram> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
-    future: _future,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        return const GenerativePending();
+  Widget build(BuildContext context) {
+    super.build(context);
+    return FutureBuilder<Uint8List?>(
+      future: _future,
+      builder: (context, snapshot) {
+        final png = snapshot.data;
+        if (png == null) {
+          return snapshot.connectionState == ConnectionState.done
+              ? widget.fallback
+              : const GenerativePending();
+        }
+        final l = AppLocalizations.of(context);
+        final size = _pngSize(png);
+        return VisualizationCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 5,
+            children: [
+              VisualizationHeader(
+                title: 'Mermaid',
+                icon: Icons.account_tree_outlined,
+                actions: [
+                  IconButton(
+                    tooltip: l.genFullscreen,
+                    icon: const Icon(Icons.fullscreen_rounded),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (context) => Scaffold(
+                          appBar: AppBar(
+                            title: const Text('Mermaid'),
+                            actions: [_exportButton(png)],
+                          ),
+                          body: SafeArea(
+                            child: _DiagramViewport(
+                              bytes: png,
+                              imageSize: size,
+                              fullscreen: true,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  _exportButton(png),
+                ],
+              ),
+              VisualizationMode(
+                code: _showCode,
+                onChanged: (value) {
+                  keepVisualization();
+                  setState(() => _showCode = value);
+                },
+              ),
+              VisualizationBody(
+                code: _showCode,
+                source: widget.sourceView,
+                visual: LayoutBuilder(
+                  builder: (context, bounds) {
+                    final cap = (MediaQuery.sizeOf(context).height * .46).clamp(
+                      160.0,
+                      345.0,
+                    );
+                    final height = (bounds.maxWidth * size.height / size.width)
+                        .clamp(68.0, cap);
+                    return SizedBox(
+                      height: height,
+                      child: _DiagramViewport(
+                        bytes: png,
+                        imageSize: size,
+                        onInteract: keepVisualization,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  static Size _pngSize(Uint8List png) {
+    if (png.length >= 24) {
+      final bytes = ByteData.sublistView(png);
+      final width = bytes.getUint32(16), height = bytes.getUint32(20);
+      if (width > 0 && height > 0) {
+        return Size(width.toDouble(), height.toDouble());
       }
-      final png = snapshot.data;
-      if (png == null) return widget.fallback;
-      return _VisualCard(
-        label: 'Mermaid',
-        icon: Icons.account_tree_outlined,
-        filename: 'anychat-diagram.png',
+    }
+    return const Size(256, 128);
+  }
+
+  Widget _exportButton(Uint8List png) => Builder(
+    builder: (context) => IconButton(
+      tooltip: AppLocalizations.of(context).genExport,
+      onPressed: () => exportChatBlock(
+        context,
+        'anychat-diagram.png',
+        png,
         mime: 'image/png',
-        bytes: png,
-        visual: Image.memory(
-          png,
-          fit: BoxFit.contain,
-          semanticLabel: 'Mermaid',
-        ),
+      ),
+      icon: const Icon(Icons.download_rounded),
+    ),
+  );
+}
+
+class _DiagramViewport extends StatefulWidget {
+  const _DiagramViewport({
+    required this.bytes,
+    required this.imageSize,
+    this.fullscreen = false,
+    this.onInteract,
+  });
+  final Uint8List bytes;
+  final Size imageSize;
+  final bool fullscreen;
+  final VoidCallback? onInteract;
+
+  @override
+  State<_DiagramViewport> createState() => _DiagramViewportState();
+}
+
+class _DiagramViewportState extends State<_DiagramViewport> {
+  double _scale = 1;
+  Offset _offset = Offset.zero;
+  late (double, Offset, Offset) _gesture;
+
+  void _change(double zoom, Offset offset, Size base, Size viewport) {
+    final x = math.max(0.0, (base.width * zoom - viewport.width) / 2);
+    final y = math.max(0.0, (base.height * zoom - viewport.height) / 2);
+    widget.onInteract?.call();
+    setState(() {
+      _scale = zoom;
+      _offset = Offset(offset.dx.clamp(-x, x), offset.dy.clamp(-y, y));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final viewport = constraints.biggest;
+      final source = widget.imageSize;
+      final fit = math.min(
+        viewport.width / source.width,
+        viewport.height / source.height,
+      );
+      final initial = widget.fullscreen
+          ? fit
+          : math.max(fit, math.min(74 / source.height, fit * 1.75));
+      final base = Size(source.width * initial, source.height * initial);
+      final center = viewport.center(Offset.zero);
+      final l = AppLocalizations.of(context);
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(widget.fullscreen ? 0 : 12),
+            child: VisualizationGestures(
+              panEnabled:
+                  base.width * _scale > viewport.width + 1 ||
+                  base.height * _scale > viewport.height + 1,
+              onStart: (event) =>
+                  _gesture = (_scale, _offset, event.localFocalPoint - center),
+              onUpdate: (event) {
+                final (scale, offset, anchor) = _gesture;
+                final next = (scale * event.scale).clamp(1.0, 9.0);
+                _change(
+                  next,
+                  event.localFocalPoint -
+                      center -
+                      (anchor - offset) * (next / scale),
+                  base,
+                  viewport,
+                );
+              },
+              child: Center(
+                child: Transform.translate(
+                  offset: _offset,
+                  child: Transform.scale(
+                    scale: _scale,
+                    child: OverflowBox(
+                      minWidth: base.width,
+                      maxWidth: base.width,
+                      minHeight: base.height,
+                      maxHeight: base.height,
+                      child: Image.memory(
+                        widget.bytes,
+                        fit: BoxFit.fill,
+                        gaplessPlayback: true,
+                        filterQuality: FilterQuality.medium,
+                        semanticLabel: 'Mermaid',
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          PositionedDirectional(
+            end: 3,
+            bottom: 3,
+            child: Tooltip(
+              message: _scale > 1 ? l.genReset : l.genZoomIn,
+              child: IconButton.filledTonal(
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  minimumSize: WidgetStatePropertyAll(Size.square(34)),
+                ),
+                icon: Icon(
+                  _scale > 1
+                      ? Icons.center_focus_strong_rounded
+                      : Icons.zoom_in_rounded,
+                  size: 18,
+                ),
+                onPressed: () =>
+                    _change(_scale > 1 ? 1 : 1.7, Offset.zero, base, viewport),
+              ),
+            ),
+          ),
+        ],
       );
     },
   );
@@ -171,18 +384,13 @@ class _VisualCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
+    return VisualizationCard(
       child: Column(
         children: [
-          Row(
-            children: [
-              const SizedBox(width: 12),
-              Icon(icon, color: theme.colorScheme.primary, size: 19),
-              const SizedBox(width: 8),
-              Expanded(child: Text(label, style: theme.textTheme.labelLarge)),
+          VisualizationHeader(
+            title: label,
+            icon: icon,
+            actions: [
               IconButton(
                 tooltip: l.genFullscreen,
                 onPressed: () => Navigator.of(context).push(
@@ -217,10 +425,7 @@ class _VisualCard extends StatelessWidget {
               ),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.all(10),
-            child: SizedBox(height: 210, child: _viewer()),
-          ),
+          SizedBox(height: 210, child: _viewer()),
         ],
       ),
     );

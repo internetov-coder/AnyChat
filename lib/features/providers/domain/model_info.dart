@@ -115,11 +115,13 @@ List<String> reasoningEffortsFor(
   String modelId,
   List<String> declared, {
   String? baseUrl,
+  bool? supported,
 }) {
-  if (modelId.trim().isEmpty) return const [];
+  if (supported == false || modelId.trim().isEmpty) return const [];
   if (format == ApiFormat.openai) {
     final levels = openAiReasoningEfforts(modelId, declared);
     if (levels.isNotEmpty) return levels;
+    if (supported == true) return standardReasoningEfforts;
     final host = Uri.tryParse(baseUrl ?? '')?.host ?? '';
     return host.isNotEmpty && host != 'api.openai.com'
         ? standardReasoningEfforts
@@ -151,6 +153,7 @@ class ModelInfo {
     this.outputPricePerM,
     this.modalities = const <ModelModality>{},
     this.reasoningEfforts = const <String>[],
+    this.reasoningSupported,
   });
 
   final String id;
@@ -168,6 +171,11 @@ class ModelInfo {
   final Set<ModelModality> modalities;
 
   final List<String> reasoningEfforts;
+  final bool? reasoningSupported;
+
+  bool get supportsReasoning =>
+      reasoningSupported ??
+      (reasoningEfforts.isNotEmpty || isReasoningModel(id));
 
   bool get supportsAttachments => modalities.isNotEmpty;
 

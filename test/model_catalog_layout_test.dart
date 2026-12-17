@@ -39,7 +39,11 @@ void main() {
           providerModelsProvider(provider.id).overrideWith(
             (ref) async => List.generate(
               30,
-              (index) => ModelInfo(id: 'model-$index', name: 'Model $index'),
+              (index) => ModelInfo(
+                id: 'model-$index',
+                name: 'Model $index',
+                reasoningSupported: index == 23 ? true : null,
+              ),
             ),
           ),
         ],
@@ -80,6 +84,13 @@ void main() {
     await tester.pumpAndSettle();
     final model = find.widgetWithText(ListTile, 'Model 23');
     expect(model.hitTestable(), findsOneWidget);
+    expect(
+      find.descendant(
+        of: model,
+        matching: find.byIcon(Icons.psychology_outlined),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(model.hitTestable());
     await tester.pumpAndSettle();
 
@@ -88,6 +99,11 @@ void main() {
     expect(
       container.read(settingsControllerProvider).asData?.value.selectedModelId,
       'model-23',
+    );
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getString('settings_snapshot'),
+      contains('"model_reasoning_supported":true'),
     );
     scroll.jumpTo(0);
     await tester.pumpAndSettle();

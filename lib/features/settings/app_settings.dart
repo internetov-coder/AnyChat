@@ -29,6 +29,7 @@ class AppSettings {
     this.modelOutputPricePerM,
     this.modelModalities = const <ModelModality>{},
     this.modelReasoningEfforts = const <String>[],
+    this.modelReasoningSupported,
   });
 
   static const Object _unspecified = Object();
@@ -62,6 +63,7 @@ class AppSettings {
   final Set<ModelModality> modelModalities;
 
   final List<String> modelReasoningEfforts;
+  final bool? modelReasoningSupported;
 
   factory AppSettings.fromPrefs(SharedPreferences prefs) {
     Map<String, dynamic>? snapshot;
@@ -106,6 +108,7 @@ class AppSettings {
       modelInputPricePerM: read<double>('model_input_price'),
       modelOutputPricePerM: read<double>('model_output_price'),
       modelModalities: _parseModalities(read<String>('model_modalities')),
+      modelReasoningSupported: read<bool>('model_reasoning_supported'),
       modelReasoningEfforts: _parseTokens(
         read<String>('model_reasoning_efforts'),
       ),
@@ -152,6 +155,7 @@ class AppSettings {
     Object? modelOutputPricePerM = _unspecified,
     Set<ModelModality>? modelModalities,
     List<String>? modelReasoningEfforts,
+    Object? modelReasoningSupported = _unspecified,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -197,6 +201,9 @@ class AppSettings {
       modelModalities: modelModalities ?? this.modelModalities,
       modelReasoningEfforts:
           modelReasoningEfforts ?? this.modelReasoningEfforts,
+      modelReasoningSupported: identical(modelReasoningSupported, _unspecified)
+          ? this.modelReasoningSupported
+          : modelReasoningSupported as bool?,
     );
   }
 
@@ -209,6 +216,8 @@ class AppSettings {
       modelOutputPricePerM: null,
       modelModalities: const <ModelModality>{},
       modelReasoningEfforts: const <String>[],
+      modelReasoningSupported: null,
+      reasoningEffort: '',
     );
   }
 
@@ -241,6 +250,7 @@ class AppSettings {
             .map((value) => value.name)
             .join(' '),
         'model_reasoning_efforts': modelReasoningEfforts.join(' '),
+        'model_reasoning_supported': modelReasoningSupported,
       }),
     );
     if (!saved) throw StateError('Could not save app settings');

@@ -260,6 +260,46 @@ void main() {
       expect(models[2].reasoningEfforts, isEmpty);
     });
 
+    test('parses boolean reasoning and capability flags', () {
+      final models = adapter.parseModels(
+        '{"data":['
+        '{"id":"qwen4-35b-a3b-vercel","reasoning":true,"capabilities":{"reasoning":true}},'
+        '{"id":"deepseek-v4.1-flash-1214-free-nous","capabilities":{"reasoning":true}},'
+        '{"id":"gpt-5-compatible","reasoning":false},'
+        '{"id":"mimo-v2","capabilities":{"reasoning":{"supported":true,"supported_efforts":["low","max"]}}},'
+        '{"id":"unknown"}]}',
+      );
+      expect(models, hasLength(5));
+      expect(models[0].reasoningEfforts, standardReasoningEfforts);
+      expect(models[1].reasoningEfforts, standardReasoningEfforts);
+      expect(models[2].reasoningEfforts, isEmpty);
+      expect(models.map((model) => model.reasoningSupported), [
+        true,
+        true,
+        false,
+        true,
+        null,
+      ]);
+      expect(models.map((model) => model.supportsReasoning), [
+        true,
+        true,
+        false,
+        true,
+        false,
+      ]);
+      expect(models[3].reasoningEfforts, ['low', 'max']);
+      expect(
+        reasoningEffortsFor(
+          ApiFormat.openai,
+          models[2].id,
+          const [],
+          supported: models[2].reasoningSupported,
+          baseUrl: 'https://example.test/v1',
+        ),
+        isEmpty,
+      );
+    });
+
     test('parses Vercel AI Gateway style pricing and context window', () {
       final models = adapter.parseModels(
         '{"data":[{"id":"google/gemini-2.5-flash","name":"Gemini 2.5 Flash",'

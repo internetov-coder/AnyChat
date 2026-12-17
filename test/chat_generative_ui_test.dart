@@ -189,7 +189,7 @@ void main() {
         expect(colors.toSet(), hasLength(12));
         calls++;
         return base64Decode(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMoyGz/DwAFDQJg+dARaQAAAABJRU5ErkJggg==',
+          'iVBORw0KGgoAAAANSUhEUgAAAPAAAAAYCAYAAADEQnB9AAAAU0lEQVR42u3TQQ0AMAgAsTEteOCHf1egg6SVcMlFVs8DTvoSgIEBAwMGBgMDBgYMDBgYDAwYGDAwGBgwMGBgwMBgYMDAgIEBA4OBAQMDBgYDA5csZjgByEbAuw4AAAAASUVORK5CYII=',
         );
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -207,6 +207,17 @@ void main() {
       await tester.pumpWidget(_chat('${closed}Explanation', streaming: true));
       expect(calls, 1);
       expect(find.byTooltip('Save to file'), findsOneWidget);
+      final render = find.byType(Image);
+      expect(render, findsOneWidget);
+      expect(tester.getSize(render).height, lessThan(112));
+      await tester.tap(find.text('Code'));
+      await tester.pumpAndSettle();
+      expect(render, findsNothing);
+      expect(find.text('mermaid'), findsOneWidget);
+      await tester.tap(find.text('Visualization'));
+      await tester.pumpAndSettle();
+      expect(render, findsOneWidget);
+      expect(calls, 1);
     },
   );
 

@@ -222,6 +222,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
             settings.selectedModelId ?? '',
             settings.modelReasoningEfforts,
             baseUrl: selectedProvider.baseUrl,
+            supported: settings.modelReasoningSupported,
           );
     return InputBar(
       reasoningEfforts: efforts,

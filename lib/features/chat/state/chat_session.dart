@@ -121,6 +121,7 @@ class _Session {
           model,
           settings.modelReasoningEfforts,
           baseUrl: baseUrl,
+          supported: settings.modelReasoningSupported,
         ).contains(effort)
         ? effort
         : null;

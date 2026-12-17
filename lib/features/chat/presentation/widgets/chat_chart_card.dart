@@ -6,6 +6,7 @@ import 'package:intl/intl.dart' show NumberFormat;
 
 import '../../../../l10n/app_localizations.dart';
 import '../../domain/chat_chart.dart';
+import 'visualization_card.dart';
 import 'visualization_palette.dart';
 
 class ChatChartCard extends StatefulWidget {
@@ -17,8 +18,19 @@ class ChatChartCard extends StatefulWidget {
   State<ChatChartCard> createState() => _ChatChartCardState();
 }
 
-class _ChatChartCardState extends State<ChatChartCard> {
+class _ChatChartCardState extends State<ChatChartCard>
+    with
+        AutomaticKeepAliveClientMixin<ChatChartCard>,
+        KeepInteractedVisualization<ChatChartCard> {
   int _active = 0;
+  int? _activeHeatRow;
+  final _heatScroll = ScrollController();
+
+  @override
+  void dispose() {
+    _heatScroll.dispose();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(covariant ChatChartCard oldWidget) {
@@ -28,11 +40,15 @@ class _ChatChartCardState extends State<ChatChartCard> {
 
   void _select(int index) {
     final next = index.clamp(0, widget.chart.labels.length - 1);
-    if (_active != next) setState(() => _active = next);
+    if (_active != next) {
+      keepVisualization();
+      setState(() => _active = next);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final color = theme.colorScheme;
@@ -85,53 +101,42 @@ class _ChatChartCardState extends State<ChatChartCard> {
         ? values!.fold<double>(0, (sum, value) => sum + value)
         : 0.0;
 
-    return Material(
-      color: color.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        side: BorderSide(color: color.outlineVariant),
-        borderRadius: BorderRadius.circular(22),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: color.secondaryContainer,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(7),
-                    child: Icon(
-                      icon,
-                      color: color.onSecondaryContainer,
-                      size: 18,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(chart.title, style: theme.textTheme.titleMedium),
-                ),
-              ],
-            ),
-            if (chart.yLabel case final axis?)
-              Padding(
-                padding: const EdgeInsets.only(top: 9),
-                child: Text(
-                  axis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: color.onSurfaceVariant,
-                  ),
+    return VisualizationCard(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          VisualizationHeader(title: chart.title, icon: icon),
+          if (chart.yLabel case final axis?)
+            Padding(
+              padding: const EdgeInsets.only(top: 9),
+              child: Text(
+                axis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: color.onSurfaceVariant,
                 ),
               ),
-            const SizedBox(height: 6),
+            ),
+          const SizedBox(height: 6),
+          if (heat != null)
+            _HeatGrid(
+              chart: chart,
+              scale: heat,
+              format: number,
+              compact: compact,
+              controller: _heatScroll,
+              activeColumn: _active,
+              activeRow: _activeHeatRow,
+              onScroll: keepVisualization,
+              onSelect: (row, column) {
+                keepVisualization();
+                setState(() {
+                  _activeHeatRow = row;
+                  _active = column;
+                });
+              },
+            )
+          else
             LayoutBuilder(
               builder: (context, constraints) {
                 final height = constraints.maxWidth < 300 ? 164.0 : 202.0;
@@ -139,7 +144,6 @@ class _ChatChartCardState extends State<ChatChartCard> {
                 final painter = _ChartPainter(
                   chart,
                   dataColors,
-                  heat,
                   color.surfaceContainerLow,
                   color.outlineVariant,
                   color.onSurfaceVariant,
@@ -173,15 +177,16 @@ class _ChatChartCardState extends State<ChatChartCard> {
                 );
               },
             ),
-            if (chart.xLabel case final axis?)
-              Center(
-                child: Text(
-                  axis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: color.onSurfaceVariant,
-                  ),
+          if (chart.xLabel case final axis?)
+            Center(
+              child: Text(
+                axis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: color.onSurfaceVariant,
                 ),
               ),
+            ),
+          if (heat == null) ...[
             const SizedBox(height: 8),
             DecoratedBox(
               decoration: BoxDecoration(
@@ -208,9 +213,7 @@ class _ChatChartCardState extends State<ChatChartCard> {
                           Icon(
                             Icons.circle,
                             size: 8,
-                            color:
-                                heat?.color(series, series.values[_active]) ??
-                                dataColors[pie ? _active : index],
+                            color: dataColors[pie ? _active : index],
                           ),
                           const SizedBox(width: 5),
                           Flexible(
@@ -227,13 +230,13 @@ class _ChatChartCardState extends State<ChatChartCard> {
                 ),
               ),
             ),
-            TextButton.icon(
-              onPressed: () => _showData(context, number),
-              icon: const Icon(Icons.table_rows_outlined, size: 18),
-              label: Text(l10n.chartShowData),
-            ),
           ],
-        ),
+          TextButton.icon(
+            onPressed: () => _showData(context, number),
+            icon: const Icon(Icons.table_rows_outlined, size: 18),
+            label: Text(l10n.chartShowData),
+          ),
+        ],
       ),
     );
   }
@@ -298,7 +301,6 @@ class _ChartPainter extends CustomPainter {
   const _ChartPainter(
     this.chart,
     this.colors,
-    this.heat,
     this.background,
     this.grid,
     this.ink,
@@ -309,7 +311,6 @@ class _ChartPainter extends CustomPainter {
 
   final ChatChart chart;
   final List<Color> colors;
-  final _HeatScale? heat;
   final Color background;
   final Color grid;
   final Color ink;
@@ -329,10 +330,6 @@ class _ChartPainter extends CustomPainter {
     }
 
     final bounds = _bounds(size);
-    if (chart.type == ChatChartType.heatmap) {
-      _heatmap(canvas, size, bounds);
-      return;
-    }
     final bar = chart.bars;
     final scatter = chart.type == ChatChartType.scatter;
     final (low, high) = _range();
@@ -589,47 +586,11 @@ class _ChartPainter extends CustomPainter {
   double _relativeX(int index, double xMin, double xMax) {
     final positions = chart.x;
     final count = chart.labels.length;
-    if (chart.bars || chart.type == ChatChartType.heatmap) {
+    if (chart.bars) {
       return (index + .5) / count;
     }
     if (positions != null) return (positions[index] - xMin) / (xMax - xMin);
     return count == 1 ? .5 : index / (count - 1);
-  }
-
-  void _heatmap(Canvas canvas, Size size, Rect bounds) {
-    final width = bounds.width / chart.labels.length;
-    final height = bounds.height / chart.series.length;
-    for (final (row, group) in chart.series.indexed) {
-      _label(
-        canvas,
-        group.name,
-        Offset(0, bounds.top + height * (row + .5) - 6),
-        maxWidth: 38,
-      );
-      for (final (col, value) in group.values.indexed) {
-        final rect = Rect.fromLTWH(
-          bounds.left + col * width,
-          bounds.top + row * height,
-          width,
-          height,
-        );
-        final cell = RRect.fromRectAndRadius(
-          rect.deflate(math.min(.9, width / 4)),
-          const Radius.circular(3),
-        );
-        canvas.drawRRect(cell, Paint()..color = heat!.color(group, value));
-        if (col == active) {
-          canvas.drawRRect(
-            cell,
-            Paint()
-              ..color = ink
-              ..strokeWidth = 1.3
-              ..style = PaintingStyle.stroke,
-          );
-        }
-      }
-    }
-    _categories(canvas, size, bounds, (i) => bounds.left + (i + .5) * width);
   }
 
   void _label(
@@ -662,7 +623,6 @@ class _ChartPainter extends CustomPainter {
   bool shouldRepaint(covariant _ChartPainter oldDelegate) =>
       oldDelegate.chart != chart ||
       !listEquals(oldDelegate.colors, colors) ||
-      !listEquals(oldDelegate.heat?.colors, heat?.colors) ||
       oldDelegate.active != active ||
       oldDelegate.background != background ||
       oldDelegate.grid != grid ||
@@ -676,26 +636,259 @@ class _HeatScale {
     final values = chart.series.expand((row) => row.values);
     final lower = values.reduce(math.min);
     final upper = values.reduce(math.max);
-    min = chart.yAxis?.min ?? lower;
-    max = chart.yAxis?.max ?? upper;
-    if (min >= max) {
-      if (chart.yAxis?.max != null) {
-        min = max - 1;
-      } else {
-        max = min + 1;
-      }
-    }
+    final requestedMin = chart.yAxis?.min, requestedMax = chart.yAxis?.max;
+    final pad = math.max(1.0, (upper - lower) * .05);
+    min =
+        requestedMin ??
+        (requestedMax != null && lower >= requestedMax
+            ? requestedMax - pad
+            : lower);
+    max =
+        requestedMax ??
+        (requestedMin != null && upper <= requestedMin
+            ? requestedMin + pad
+            : upper);
   }
 
   final List<Color> colors;
-  late double min, max;
+  late final double min, max;
 
-  Color color(ChartSeries group, double value) {
-    final progress = ((value - min) / (max - min)).clamp(0.0, 1.0);
-    if (group.color case final override?) {
-      final end = Color(override);
-      return Color.lerp(colors.first, end, progress)!;
-    }
-    return heatValue(colors, progress);
+  List<Color> stops(ChartSeries? row) => switch (row?.color) {
+    final int end => [colors.first, Color(end)],
+    null => colors,
+  };
+
+  Color color(List<Color> gradient, double value) =>
+      heatValue(gradient, min == max ? .5 : (value - min) / (max - min));
+}
+
+class _HeatGrid extends StatelessWidget {
+  const _HeatGrid({
+    required this.chart,
+    required this.scale,
+    required this.format,
+    required this.compact,
+    required this.controller,
+    required this.activeColumn,
+    required this.activeRow,
+    required this.onScroll,
+    required this.onSelect,
+  });
+
+  final ChatChart chart;
+  final _HeatScale scale;
+  final NumberFormat format, compact;
+  final ScrollController controller;
+  final int activeColumn;
+  final int? activeRow;
+  final VoidCallback onScroll;
+  final void Function(int row, int column) onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final label = theme.textTheme.labelSmall!;
+    final labelSize = MediaQuery.textScalerOf(context)
+        .scale(label.fontSize ?? 11);
+    final rowHeight = (labelSize * 2.2 + 8).clamp(33.0, 75.0);
+    final headerHeight = labelSize * 2.5 + 6;
+    final legend = scale.stops(
+      activeRow == null ? null : chart.series[activeRow!],
+    );
+    final gradients = chart.series.map(scale.stops).toList(growable: false);
+    return Column(
+      spacing: 7,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final left = math.min(
+              constraints.maxWidth * .34,
+              math.max(47.0, labelSize * 6.3),
+            );
+            final available = math.max(1.0, constraints.maxWidth - left);
+            final slot = (available / chart.labels.length).clamp(
+              math.max(38.0, labelSize * 3.7),
+              math.max(88.0, labelSize * 5),
+            );
+            final scrollable = slot * chart.labels.length > available + .1;
+            Widget caption(String text, {required bool row}) => Tooltip(
+              message: text,
+              child: Text(
+                text,
+                style: label.copyWith(color: colors.onSurfaceVariant),
+                textAlign: row ? TextAlign.start : TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                maxLines: 2,
+              ),
+            );
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: left,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(height: headerHeight),
+                      for (final group in chart.series)
+                        SizedBox(
+                          height: rowHeight,
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.only(end: 5),
+                            child: Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: caption(group.name, row: true),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: SizedBox(
+                    height:
+                        headerHeight +
+                        chart.series.length * rowHeight +
+                        (scrollable ? 6 : 0),
+                    child: NotificationListener<ScrollStartNotification>(
+                      onNotification: (_) {
+                        onScroll();
+                        return false;
+                      },
+                      child: Scrollbar(
+                        controller: controller,
+                        thumbVisibility: scrollable,
+                        child: ListView.builder(
+                          controller: controller,
+                          primary: false,
+                          scrollDirection: Axis.horizontal,
+                          physics: scrollable
+                              ? null
+                              : const NeverScrollableScrollPhysics(),
+                          itemExtent: slot.toDouble(),
+                          itemCount: chart.labels.length,
+                          itemBuilder: (context, column) => Column(
+                            children: [
+                              SizedBox(
+                                height: headerHeight,
+                                child: Center(
+                                  child: caption(
+                                    chart.labels[column],
+                                    row: false,
+                                  ),
+                                ),
+                              ),
+                              for (final (row, series) in chart.series.indexed)
+                                _cell(
+                                  series.values[column],
+                                  scale.color(
+                                    gradients[row],
+                                    series.values[column],
+                                  ),
+                                  rowHeight,
+                                  selected:
+                                      column == activeColumn &&
+                                      row == activeRow,
+                                  onTap: () => onSelect(row, column),
+                                  label: label,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+        Row(
+          children: [
+            Flexible(
+              child: Text(
+                format.format(scale.min),
+                style: label,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 3,
+              child: Container(
+                height: 8,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  gradient: LinearGradient(colors: legend),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                format.format(scale.max),
+                style: label,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _cell(
+    double value,
+    Color fill,
+    double height, {
+    required bool selected,
+    required VoidCallback onTap,
+    required TextStyle label,
+  }) {
+    final full = format.format(value);
+    final readable = full.length > 7 ? compact.format(value) : full;
+    final ink = fill.computeLuminance() > .179 ? Colors.black : Colors.white;
+    final radius = BorderRadius.circular(5);
+    return SizedBox(
+      height: height,
+      width: double.infinity,
+      child: Padding(
+        padding: const EdgeInsets.all(1),
+        child: Material(
+          color: fill,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: selected
+                ? BorderSide(color: ink, width: 1.5)
+                : BorderSide.none,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Semantics(
+            selected: selected,
+            child: Tooltip(
+              message: full,
+              child: InkWell(
+                onTap: onTap,
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: Text(
+                      readable,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: label.copyWith(
+                        color: ink,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

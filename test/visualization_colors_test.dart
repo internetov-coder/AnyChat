@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -8,6 +9,7 @@ import 'package:anychat/features/chat/domain/visualization_color.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_chart_card.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_markdown.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_math_plane.dart';
+import 'package:anychat/features/chat/presentation/widgets/visualization_card.dart';
 import 'package:anychat/features/chat/presentation/widgets/visualization_palette.dart';
 import 'package:anychat/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -48,14 +50,17 @@ Widget _view(String message, ColorScheme colors) => MaterialApp(
 
 String _block(String language, String input) => '```$language\n$input\n```';
 
-CustomPaint _canvasFor(WidgetTester tester, Type parent) => tester
-    .widgetList<CustomPaint>(
-      find.descendant(
-        of: find.byType(parent),
-        matching: find.byType(CustomPaint),
-      ),
-    )
-    .firstWhere((widget) => widget.painter != null);
+CustomPaint _canvasFor(WidgetTester tester, Type parent) {
+  final card = find.byType(parent);
+  final area = parent == ChatMathPlaneCard
+      ? find.descendant(of: card, matching: find.byType(VisualizationGestures))
+      : card;
+  return tester
+      .widgetList<CustomPaint>(
+        find.descendant(of: area, matching: find.byType(CustomPaint)),
+      )
+      .firstWhere((widget) => widget.painter != null);
+}
 
 Finder _canvasFinder(WidgetTester tester, Type parent) =>
     find.byWidget(_canvasFor(tester, parent));
@@ -233,22 +238,33 @@ void main() {
       ),
     );
     for (final card in find.byType(ChatChartCard).evaluate()) {
-      final canvas = find.descendant(
-        of: find.byWidget(card.widget),
-        matching: find.byWidgetPredicate(
-          (widget) => widget is CustomPaint && widget.painter != null,
-        ),
-      );
       expect(
-        await _paintedColors(tester, canvas.first),
+        await _paintedColors(tester, find.byWidget(card.widget)),
         containsAll([_explicit1.toARGB32(), _explicit2.toARGB32()]),
       );
     }
+    final heatCard = find.byType(ChatChartCard).last;
+    expect(
+      find.descendant(of: heatCard, matching: find.text('A')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: heatCard, matching: find.text('B')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: heatCard, matching: find.text('10')),
+      findsNWidgets(2),
+    );
   });
 
   testWidgets(
     'exact coordinates, drag, reset and pinch work inside selectable Markdown',
     (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 820);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
       await tester.pumpWidget(
         _view(_block('anychat-math', _math), cases['light']!),
       );
@@ -324,11 +340,129 @@ void main() {
     await tester.pump();
     expect(find.text('Kyiv'), findsOneWidget);
     expect(tester.widget<Icon>(pin.first).color, _explicit1);
-    final viewer = tester.widget<InteractiveViewer>(
-      find.byType(InteractiveViewer),
-    );
     await tester.tap(find.byTooltip('Zoom in'));
     await tester.pump();
-    expect(viewer.transformationController!.value.getMaxScaleOnAxis(), 1.5);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(pin.evaluate().length, lessThan(2));
+    await tester.tap(find.byTooltip('Reset view'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(pin, findsNWidgets(2));
   });
+
+  testWidgets('legend and source mode survive removing the message from view', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ListView.builder(
+            controller: controller,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(0),
+            itemCount: 20,
+            itemBuilder: (context, index) => index == 0
+                ? ChatMarkdown(content: _block('anychat-math', _math))
+                : const SizedBox(height: 450),
+          ),
+        ),
+      ),
+    );
+    final legend = find.widgetWithText(FilterChip, 'Descending');
+    await tester.ensureVisible(legend);
+    await tester.tap(legend);
+    await tester.pump();
+    expect(tester.widget<FilterChip>(legend).selected, isFalse);
+    controller.jumpTo(0);
+    await tester.pump();
+    await tester.tap(find.text('Code'));
+    await tester.pumpAndSettle();
+    expect(find.text('json'), findsOneWidget);
+    controller.jumpTo(7100);
+    await tester.pump();
+    expect(find.byType(ChatMathPlaneCard), findsNothing);
+    controller.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(find.text('json'), findsOneWidget);
+    await tester.tap(find.text('Visualization'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilterChip>(legend).selected, isFalse);
+    await tester.ensureVisible(legend);
+    await tester.tap(legend);
+    await tester.pump();
+    expect(tester.widget<FilterChip>(legend).selected, isTrue);
+  });
+
+  testWidgets('wide heatmap scrolls columns while keeping row labels visible', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(330, 720);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final heat = jsonEncode({
+      'type': 'heatmap',
+      'title': 'Heatmap',
+      'labels': [for (var i = 0; i < 24; i++) 'C-$i'],
+      'colors': ['#ffff00', '#773399', '#131313'],
+      'series': [
+        {
+          'name': 'Row label',
+          'values': [for (var i = 0; i < 24; i++) i * 10],
+        },
+      ],
+    });
+    await tester.pumpWidget(
+      _view(_block('anychat-chart', heat), cases['dynamic']!),
+    );
+    final grid = find.byType(ListView);
+    expect(grid, findsOneWidget);
+    expect(find.text('C-0').hitTestable(), findsOneWidget);
+    expect(find.text('C-23').hitTestable(), findsNothing);
+    final rowPosition = tester.getTopLeft(find.text('Row label'));
+    final scroll = tester
+        .state<ScrollableState>(
+          find.descendant(of: grid, matching: find.byType(Scrollable)),
+        )
+        .position;
+    scroll.jumpTo(scroll.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(find.text('C-23').hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Row label')), rowPosition);
+    expect(find.text('230'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'map fits across the date line and opens places in an overlapping cluster',
+    (tester) async {
+      await tester.pumpWidget(
+        _view(
+          _block('anychat-ui', '''
+{"version":1,"root":{"type":"map","title":"Pacific","markers":[
+{"lat":-18,"lon":179.99,"label":"First location","description":"Offline place details"},
+{"lat":-18,"lon":-179.99,"label":"Second location"}]}}
+'''),
+          cases['dark']!,
+        ),
+      );
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics && widget.properties.label == 'Places: 2',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('2'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('First location'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Offline place details'), findsOneWidget);
+    },
+  );
 }

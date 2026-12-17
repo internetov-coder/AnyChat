@@ -211,6 +211,7 @@ class OpenAIAdapter extends ProviderAdapter {
           pricing['completion'] ?? pricing['output'],
         );
       }
+      final (reasoningSupported, reasoningEfforts) = _reasoningMetadata(item);
       result.add(
         ModelInfo(
           id: id,
@@ -220,7 +221,8 @@ class OpenAIAdapter extends ProviderAdapter {
           inputPricePerM: inputPrice,
           outputPricePerM: outputPrice,
           modalities: mediaModalitiesFor(id, declared: declared),
-          reasoningEfforts: _reasoningEfforts(item),
+          reasoningEfforts: reasoningEfforts,
+          reasoningSupported: reasoningSupported,
         ),
       );
     }
@@ -295,38 +297,54 @@ class OpenAIAdapter extends ProviderAdapter {
     return out;
   }
 
-  static List<String> _reasoningEfforts(Map item) {
-    final out = <String>[];
-    void addAll(Object? values) {
+  static (bool?, List<String>) _reasoningMetadata(Map item) {
+    final levels = <String>{};
+    void addLevels(Object? values) {
       if (values is! Iterable) return;
-      for (final value in values) {
-        if (value is! String) continue;
+      for (final value in values.whereType<String>()) {
         final level = value.trim().toLowerCase();
-        if (level.isNotEmpty && !out.contains(level)) out.add(level);
-      }
-    }
-
-    final options = item['reasoning_options'];
-    if (options is List) {
-      for (final option in options) {
-        if (option is Map && option['type'] == 'effort') {
-          addAll(option['values']);
+        if (RegExp(r'^[a-z][a-z0-9_-]{0,23}$').hasMatch(level)) {
+          levels.add(level);
         }
       }
     }
-    final reasoning = item['reasoning'];
-    if (reasoning is Map) {
-      addAll(reasoning['supported_efforts']);
+
+    final caps = item['capabilities'];
+    final declarations = [
+      item['reasoning'],
+      item['supports_reasoning'],
+      if (caps is Map) caps['reasoning'],
+    ];
+    final flags = <bool>{};
+    for (final value in declarations) {
+      if (value is bool) flags.add(value);
+      if (value is Map) {
+        if (value['supported'] case final bool flag) flags.add(flag);
+        if (value['enabled'] == true) flags.add(true);
+        addLevels(value['supported_efforts']);
+      }
     }
-    addAll(item['reasoning_efforts']);
-    final parameters = item['supported_parameters'];
-    if (out.isEmpty &&
-        parameters is List &&
-        (parameters.contains('reasoning_effort') ||
-            parameters.contains('reasoning'))) {
-      return standardReasoningEfforts;
+    addLevels(item['reasoning_efforts']);
+    var hasToggle = false;
+    if (item['reasoning_options'] case final List options) {
+      for (final option in options.whereType<Map>()) {
+        if (option['type'] == 'effort') addLevels(option['values']);
+        if (option['type'] == 'toggle') hasToggle = true;
+      }
     }
-    return out;
+    if (levels.isNotEmpty) return (true, List.unmodifiable(levels));
+    if (flags.contains(true)) return (true, standardReasoningEfforts);
+    if (flags.contains(false)) return (false, const []);
+
+    if (item['supported_parameters'] case final List parameters
+        when parameters.contains('reasoning') ||
+            parameters.contains('reasoning_effort')) {
+      return (true, standardReasoningEfforts);
+    }
+    if (hasToggle || (caps is List && caps.contains('reasoning'))) {
+      return (true, const []);
+    }
+    return (null, const []);
   }
 
   @override

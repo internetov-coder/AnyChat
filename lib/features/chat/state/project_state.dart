@@ -47,5 +47,7 @@ AppSettings settingsForProject(AppSettings settings, ChatProjectRow? project) {
     modelContextWindow: null,
     modelModalities: const {},
     modelReasoningEfforts: const [],
+    modelReasoningSupported: null,
+    reasoningEffort: '',
   );
 }

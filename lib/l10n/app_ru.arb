@@ -398,6 +398,9 @@
       }
     }
   },
+  "genMapPlaces": "Места: {count}",
+  "@genMapPlaces": {"placeholders": {"count": {"type": "int"}}},
+  "genVisualization": "Визуализация",
   "genPreparing": "Подготовка интерактивного блока…",
   "genZoomIn": "Приблизить",
   "genZoomOut": "Отдалить",

@@ -42,9 +42,18 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
     final l10n = AppLocalizations.of(context);
     setState(() => _savingCustomModel = true);
     try {
-      await ref
-          .read(settingsControllerProvider.notifier)
-          .selectModel(providerId: providerId, modelId: modelId);
+      final controller = ref.read(settingsControllerProvider.notifier);
+      final catalogModel = ref
+          .read(providerModelsProvider(providerId))
+          .asData
+          ?.value
+          .where((model) => model.id == modelId)
+          .firstOrNull;
+      if (catalogModel == null) {
+        await controller.selectModel(providerId: providerId, modelId: modelId);
+      } else {
+        await controller.selectCatalogModel(providerId, catalogModel);
+      }
       if (!mounted) return;
       if (_customController.text == draft) _customController.clear();
       ScaffoldMessenger.of(context)
@@ -128,7 +137,24 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
 
     final providerId = provider.id;
     final hasKey = ref.watch(hasApiKeyProvider(providerId)).asData?.value;
-    final modelsAsync = ref.watch(providerModelsProvider(providerId));
+    final catalog = providerModelsProvider(providerId);
+    final modelsAsync = ref.watch(catalog);
+    ref.listen(catalog, (_, next) async {
+      final model = next.asData?.value
+          .where((model) => model.id == selectedModelId)
+          .firstOrNull;
+      if (model == null) return;
+      try {
+        await ref
+            .read(settingsControllerProvider.notifier)
+            .refreshModelReasoning(providerId, model);
+      } catch (error) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(l10n.errUnknown('$error'))));
+        }
+      }
+    });
 
     void reloadCatalog() {
       ref.invalidate(hasApiKeyProvider(providerId));
@@ -356,8 +382,7 @@ class _ModelTile extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
     final meta = _metaLine(model);
-    final hasReasoning =
-        model.reasoningEfforts.isNotEmpty || isReasoningModel(model.id);
+    final hasReasoning = model.supportsReasoning;
     final hasIcons = hasReasoning || model.modalities.isNotEmpty;
 
     return ListTile(
@@ -421,16 +446,7 @@ class _ModelTile extends ConsumerWidget {
         FocusScope.of(context).unfocus();
         await ref
             .read(settingsControllerProvider.notifier)
-            .selectModel(
-              providerId: providerId,
-              modelId: model.id,
-              contextWindow: model.contextWindow,
-              contextApproximate: model.approximateContext,
-              inputPricePerM: model.inputPricePerM,
-              outputPricePerM: model.outputPricePerM,
-              modalities: model.modalities,
-              reasoningEfforts: model.reasoningEfforts,
-            );
+            .selectCatalogModel(providerId, model);
         if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

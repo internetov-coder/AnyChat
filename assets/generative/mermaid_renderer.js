@@ -10,7 +10,13 @@ window.anyChatRender = async function (source, dark, colors) {
     const base = dark ? '#181b20' : '#ffffff';
     const ink = dark ? '#f5f6f8' : '#1c2026';
     const backgrounds = colors.map((color) => anyChatMix(base, color, dark ? .21 : .13));
-    const themeVariables = { borderColorArray: colors, bkgColorArray: backgrounds };
+    const labelSurface = dark ? '#252a31' : '#f8fafc';
+    const themeVariables = {
+      borderColorArray: colors, bkgColorArray: backgrounds,
+      edgeLabelBackground: labelSurface,
+      relationLabelBackground: labelSurface,
+      relationLabelColor: ink,
+    };
     colors.forEach((color, i) => {
       themeVariables['cScale' + i] = backgrounds[i];
       themeVariables['cScaleLabel' + i] = ink;
@@ -35,11 +41,18 @@ window.anyChatRender = async function (source, dark, colors) {
       element.remove();
     }
     anyChatColorNodes(svg, colors, backgrounds);
+    anyChatRoundLabels(svg, labelSurface, dark ? '#424952' : '#dce2ea');
     const box = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
     if (box.length !== 4 || !box.every(Number.isFinite) || box[2] < 1 || box[3] < 1) {
       throw new Error('Invalid diagram size');
     }
-    const scale = Math.min(2.5, 2560 / Math.max(box[2], box[3]));
+    const padding = Math.max(14, Math.min(28, Math.min(box[2], box[3]) * .05));
+    box[0] -= padding;
+    box[1] -= padding;
+    box[2] += padding * 2;
+    box[3] += padding * 2;
+    svg.setAttribute('viewBox', box.join(' '));
+    const scale = Math.min(3, 2880 / Math.max(box[2], box[3]), Math.sqrt(4500000 / (box[2] * box[3])));
     const width = Math.max(1, Math.round(box[2] * scale));
     const height = Math.max(1, Math.round(box[3] * scale));
     svg.setAttribute('width', width);
@@ -93,6 +106,21 @@ function anyChatColorNodes(svg, colors, backgrounds) {
   style.textContent = rules.join('\n');
   // Insert ahead of the renderer's styles. Explicit rules and styles still win.
   svg.insertBefore(style, svg.firstChild);
+}
+
+function anyChatRoundLabels(svg, surface, border) {
+  for (const rect of svg.querySelectorAll('g.node > rect, g.node > .label-container > rect')) {
+    if (!rect.hasAttribute('rx') || rect.getAttribute('rx') === '0') rect.setAttribute('rx', '7');
+    if (!rect.hasAttribute('ry') || rect.getAttribute('ry') === '0') rect.setAttribute('ry', '7');
+  }
+  for (const rect of svg.querySelectorAll('g.edgeLabel rect.background, g.edgeLabel > rect, rect.relationshipLabelBox')) {
+    rect.setAttribute('rx', '4');
+    rect.setAttribute('ry', '4');
+    rect.style.setProperty('fill', surface);
+    rect.style.setProperty('stroke', border);
+    rect.style.setProperty('stroke-width', '.65');
+    rect.style.setProperty('opacity', '1');
+  }
 }
 
 function anyChatMix(base, accent, fraction) {

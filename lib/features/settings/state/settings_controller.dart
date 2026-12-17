@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -99,6 +100,7 @@ class SettingsController extends _$SettingsController {
     double? outputPricePerM,
     Set<ModelModality> modalities = const <ModelModality>{},
     List<String> reasoningEfforts = const <String>[],
+    bool? reasoningSupported,
   }) {
     return _update(
       (s) => s.copyWith(
@@ -110,11 +112,50 @@ class SettingsController extends _$SettingsController {
         modelOutputPricePerM: outputPricePerM,
         modelModalities: modalities,
         modelReasoningEfforts: reasoningEfforts,
+        modelReasoningSupported: reasoningSupported,
         reasoningEffort:
-            s.selectedProviderId == providerId && s.selectedModelId == modelId
+            reasoningSupported != false &&
+                s.selectedProviderId == providerId &&
+                s.selectedModelId == modelId
             ? s.reasoningEffort
             : '',
       ),
     );
   }
+
+  Future<void> selectCatalogModel(String providerId, ModelInfo model) =>
+      selectModel(
+        providerId: providerId,
+        modelId: model.id,
+        contextWindow: model.contextWindow,
+        contextApproximate: model.approximateContext,
+        inputPricePerM: model.inputPricePerM,
+        outputPricePerM: model.outputPricePerM,
+        modalities: model.modalities,
+        reasoningEfforts: model.reasoningEfforts,
+        reasoningSupported: model.reasoningSupported,
+      );
+
+  Future<void> refreshModelReasoning(String providerId, ModelInfo model) =>
+      _update((settings) {
+        final support = model.reasoningSupported;
+        final levels = model.reasoningEfforts;
+        if (settings.selectedProviderId != providerId ||
+            settings.selectedModelId != model.id ||
+            (support == null && levels.isEmpty) ||
+            (support == settings.modelReasoningSupported &&
+                listEquals(levels, settings.modelReasoningEfforts))) {
+          return settings;
+        }
+        final current = settings.reasoningEffort;
+        return settings.copyWith(
+          modelReasoningSupported: support,
+          modelReasoningEfforts: levels,
+          reasoningEffort:
+              support == false ||
+                  (levels.isNotEmpty && !levels.contains(current))
+              ? ''
+              : current,
+        );
+      });
 }

@@ -60,7 +60,12 @@ class GenerativeFenceSyntax extends md.FencedCodeBlockSyntax {
 class GenerativeBlockCache {
   final _widgets = <(String, String), Widget>{};
 
-  Widget get(String language, String source, Widget fallback) {
+  Widget get(
+    String language,
+    String source,
+    Widget fallback, {
+    required Widget sourceView,
+  }) {
     final key = (language, source);
     if (_widgets.length > 32 && !_widgets.containsKey(key)) {
       _widgets.remove(_widgets.keys.first);
@@ -69,15 +74,19 @@ class GenerativeBlockCache {
       switch (language) {
         case chatChartLanguage:
           if (ChatChart.tryParse(source) case final value?) {
-            return ChatChartCard(chart: value);
+            return ChatChartCard(key: ValueKey(key), chart: value);
           }
         case 'anychat-math':
           if (ChatMathPlane.parse(source) case final plane?) {
-            return ChatMathPlaneCard(plane: plane);
+            return ChatMathPlaneCard(
+              key: ValueKey(key),
+              plane: plane,
+              sourceView: sourceView,
+            );
           }
         case 'anychat-ui':
           if (ChatUiDocument.parse(source) case final document?) {
-            return ChatNativeUi(document: document);
+            return ChatNativeUi(key: ValueKey(key), document: document);
           }
         case 'svg':
           if (validatedChatSvg(source) case final svg?) {
@@ -85,7 +94,12 @@ class GenerativeBlockCache {
           }
         case 'mermaid':
           if (ChatMermaid.parse(source) case final diagram?) {
-            return ChatDiagram(diagram: diagram, fallback: fallback);
+            return ChatDiagram(
+              key: ValueKey(key),
+              diagram: diagram,
+              fallback: fallback,
+              sourceView: sourceView,
+            );
           }
       }
       return fallback;
