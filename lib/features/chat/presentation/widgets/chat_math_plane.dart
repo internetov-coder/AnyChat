@@ -169,10 +169,11 @@ class _ChatMathPlaneCardState extends State<ChatMathPlaneCard> {
                           >(_PlaneScaleRecognizer.new, (scale) {
                             scale
                               ..gestureSettings = gestureSettings
-                              ..onStart = (event) =>
-                                  _gestureStart = (_view, event.localFocalPoint)
-                                    ..onUpdate = (event) =>
-                                        _moveViewport(event, plot);
+                              ..onStart = (event) {
+                                _gestureStart = (_view, event.localFocalPoint);
+                              }
+                              ..onUpdate = (event) =>
+                                  _moveViewport(event, plot);
                           }),
                     },
                     child: CustomPaint(
@@ -436,8 +437,9 @@ class _PlanePainter extends CustomPainter {
       if (point.dx < plot.left ||
           point.dx > plot.right ||
           point.dy < plot.top ||
-          point.dy > plot.bottom)
+          point.dy > plot.bottom) {
         continue;
+      }
       final background = scheme.surface;
       final outline = visualizationOutline(points[index], background);
       canvas.drawCircle(point, 5.3, Paint()..color = outline ?? background);
