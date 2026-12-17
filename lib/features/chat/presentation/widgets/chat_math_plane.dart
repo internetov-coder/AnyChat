@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 
-import '../../../../l10n/app_localizations.dart';
 import '../../domain/chat_math.dart';
 import 'visualization_card.dart';
 import 'visualization_palette.dart';
@@ -22,17 +21,15 @@ class _ChatMathPlaneCardState extends State<ChatMathPlaneCard>
     with
         AutomaticKeepAliveClientMixin<ChatMathPlaneCard>,
         KeepInteractedVisualization<ChatMathPlaneCard> {
-  late final _initial = Rect.fromLTRB(
+  late final _bounds = Rect.fromLTRB(
     widget.plane.bounds.$1,
     widget.plane.bounds.$3,
     widget.plane.bounds.$2,
     widget.plane.bounds.$4,
   );
-  late Rect _view = _initial;
   late final _values = {
     for (final v in widget.plane.variables) v.name: v.value,
   };
-  late (Rect, Offset) _gestureStart;
   double? _selectedX;
   int? _point;
   final _hidden = <int>{};
@@ -43,14 +40,6 @@ class _ChatMathPlaneCardState extends State<ChatMathPlaneCard>
     setState(change);
   }
 
-  void _zoom(double factor) => _interact(() {
-    _view = Rect.fromCenter(
-      center: _view.center,
-      width: (_view.width * factor).clamp(1e-5, 4e8),
-      height: (_view.height * factor).clamp(1e-5, 4e8),
-    );
-  });
-
   Offset _coordinates(Offset p, Rect plot, Rect view) => Offset(
     view.left + (p.dx - plot.left) / plot.width * view.width,
     view.bottom - (p.dy - plot.top) / plot.height * view.height,
@@ -58,13 +47,13 @@ class _ChatMathPlaneCardState extends State<ChatMathPlaneCard>
 
   void _selectPoint(Offset position, Rect plot) {
     if (!plot.contains(position)) return;
-    final p = _coordinates(position, plot, _view);
+    final p = _coordinates(position, plot, _bounds);
     final points = widget.plane.points;
     var nearest = 17.0;
     int? marker;
     for (final (index, item) in points.indexed) {
-      final dx = (p.dx - item.position.x) * plot.width / _view.width;
-      final dy = (p.dy - item.position.y) * plot.height / _view.height;
+      final dx = (p.dx - item.position.x) * plot.width / _bounds.width;
+      final dy = (p.dy - item.position.y) * plot.height / _bounds.height;
       final distance = Offset(dx, dy).distance;
       if (distance < nearest) {
         nearest = distance;
@@ -72,34 +61,17 @@ class _ChatMathPlaneCardState extends State<ChatMathPlaneCard>
       }
     }
     _interact(() {
-      _point = marker;
-      _selectedX = marker == null ? p.dx : points[marker].position.x;
+      final x = marker == null ? p.dx : points[marker].position.x;
+      if (_point == marker &&
+          _selectedX != null &&
+          (x - _selectedX!).abs() * plot.width / _bounds.width < 17) {
+        _point = null;
+        _selectedX = null;
+      } else {
+        _point = marker;
+        _selectedX = x;
+      }
     });
-  }
-
-  void _moveViewport(ScaleUpdateDetails event, Rect plot) {
-    final (start, focalPoint) = _gestureStart;
-    final anchor = _coordinates(focalPoint, plot, start);
-    final scale = event.scale > 0 ? event.scale : 1.0;
-    final width = (start.width / scale).clamp(1e-5, 4e8);
-    final height = (start.height / scale).clamp(1e-5, 4e8);
-    final delta = event.localFocalPoint - plot.topLeft;
-    _interact(
-      () => _view = Rect.fromCenter(
-        center: Offset(
-          (anchor.dx - delta.dx * width / plot.width + width / 2).clamp(
-            -1e8,
-            1e8,
-          ),
-          (anchor.dy + delta.dy * height / plot.height - height / 2).clamp(
-            -1e8,
-            1e8,
-          ),
-        ),
-        width: width,
-        height: height,
-      ),
-    );
   }
 
   @override
@@ -107,7 +79,6 @@ class _ChatMathPlaneCardState extends State<ChatMathPlaneCard>
     super.build(context);
     final theme = Theme.of(context);
     final c = theme.colorScheme;
-    final l = AppLocalizations.of(context);
     final plane = widget.plane;
     final palette = VisualizationPalette(theme.brightness);
     final dataColors = palette.resolve([
@@ -149,17 +120,15 @@ class _ChatMathPlaneCardState extends State<ChatMathPlaneCard>
             );
             return Semantics(
               label: plane.title,
-              child: VisualizationGestures(
-                onTap: (event) => _selectPoint(event.localPosition, plot),
-                onStart: (event) {
-                  _gestureStart = (_view, event.localFocalPoint);
-                },
-                onUpdate: (event) => _moveViewport(event, plot),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (event) => _selectPoint(event.localPosition, plot),
                 child: CustomPaint(
+                  key: const ValueKey('math-plot'),
                   size: size,
                   painter: _PlanePainter(
                     plane,
-                    _view,
+                    _bounds,
                     plot,
                     Map.of(_values),
                     curves,
@@ -177,62 +146,34 @@ class _ChatMathPlaneCardState extends State<ChatMathPlaneCard>
             );
           },
         ),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Wrap(
-              spacing: 10,
-              runSpacing: 6,
-              children: [
-                for (final (i, curve) in plane.curves.indexed)
-                  FilterChip(
-                    showCheckmark: false,
-                    selected: !_hidden.contains(i),
-                    avatar: Icon(
-                      Icons.circle,
-                      size: 10,
-                      color: curves[i].withValues(
-                        alpha: _hidden.contains(i) ? .55 : 1,
-                      ),
+        if (plane.curves.isNotEmpty)
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            children: [
+              for (final (i, curve) in plane.curves.indexed)
+                FilterChip(
+                  showCheckmark: false,
+                  selected: !_hidden.contains(i),
+                  avatar: Icon(
+                    Icons.circle,
+                    size: 10,
+                    color: curves[i].withValues(
+                      alpha: _hidden.contains(i) ? .55 : 1,
                     ),
-                    label: Text(curve.label, overflow: TextOverflow.ellipsis),
-                    onSelected: (visible) => _interact(() {
-                      if (visible) {
-                        _hidden.remove(i);
-                      } else {
-                        _hidden.add(i);
-                      }
-                    }),
-                    visualDensity: VisualDensity.compact,
                   ),
-              ],
-            ),
-            Wrap(
-              children: [
-                IconButton(
-                  tooltip: l.genZoomOut,
-                  onPressed: () => _zoom(1.45),
-                  icon: const Icon(Icons.remove_rounded),
-                ),
-                IconButton(
-                  tooltip: l.genZoomIn,
-                  onPressed: () => _zoom(1 / 1.45),
-                  icon: const Icon(Icons.add_rounded),
-                ),
-                IconButton(
-                  tooltip: l.genReset,
-                  onPressed: () => _interact(() {
-                    _view = _initial;
-                    _selectedX = null;
-                    _point = null;
+                  label: Text(curve.label, overflow: TextOverflow.ellipsis),
+                  onSelected: (visible) => _interact(() {
+                    if (visible) {
+                      _hidden.remove(i);
+                    } else {
+                      _hidden.add(i);
+                    }
                   }),
-                  icon: const Icon(Icons.center_focus_strong_rounded),
+                  visualDensity: VisualDensity.compact,
                 ),
-              ],
-            ),
-          ],
-        ),
+            ],
+          ),
         if (_point case final index?)
           Text(
             [

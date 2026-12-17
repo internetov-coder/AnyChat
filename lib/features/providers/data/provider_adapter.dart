@@ -105,7 +105,7 @@ String joinUrl(String baseUrl, String path) {
   final uri = Uri.parse(baseUrl.trim());
   final base = uri.path.replaceFirst(RegExp(r'/+$'), '');
   final root = base.replaceFirst(
-    RegExp(r'/(models|chat/completions|responses)$'),
+    RegExp(r'/(models|chat/completions|responses|messages)$'),
     '',
   );
   final suffix = path.startsWith('/') ? path : '/$path';
@@ -298,7 +298,7 @@ abstract class ProviderAdapter {
           : ProviderToolStream();
       var hasText = false;
       UsageSnapshot? reportedUsage;
-      await for (final event in SseParser.parseBytes(bodyStream)) {
+      await for (final event in _responseEvents(bodyStream)) {
         final delta = parseStreamData(
           event.data,
           onReasoning: onReasoning,
@@ -312,8 +312,9 @@ abstract class ProviderAdapter {
         if (delta == null) {
           final terminal = hasText ? null : completedResponseText(event.data);
           if (terminal != null && terminal.trim().isNotEmpty) {
-            hasText = true;
-            yield terminal;
+            final answer = tagged?.add(terminal, onReasoning) ?? terminal;
+            if (answer.trim().isNotEmpty) hasText = true;
+            if (answer.isNotEmpty) yield answer;
           }
           break;
         }
@@ -353,6 +354,35 @@ abstract class ProviderAdapter {
         type: ApiErrorType.unknown,
         raw: '$e',
       ).withoutCredential(params.apiKey);
+    }
+  }
+
+  static Stream<SseEvent> _responseEvents(Stream<List<int>> source) async* {
+    final parser = SseParser();
+    StringBuffer? json;
+    var detected = false;
+    await for (final chunk in utf8.decoder.bind(source)) {
+      if (!detected && chunk.trimLeft().isNotEmpty) {
+        detected = true;
+        if (chunk.trimLeft().startsWith('{')) json = StringBuffer();
+      }
+      if (json != null) {
+        json.write(chunk);
+        if (json.length > 16 * 1024 * 1024) {
+          throw const FormatException('Provider reply exceeds the size limit');
+        }
+      } else {
+        for (final event in parser.addText(chunk)) {
+          yield event;
+        }
+      }
+    }
+    if (json != null) {
+      yield SseEvent(data: json.toString());
+    } else {
+      for (final event in parser.close()) {
+        yield event;
+      }
     }
   }
 

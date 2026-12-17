@@ -22,15 +22,16 @@ import '../../domain/models.dart';
   ({int used, int fileTokens})? historyEstimate,
 }) {
   final override = settings.contextLimit;
-  final window = settings.modelContextWindow;
+  final reportedWindow = settings.modelContextWindow;
+  final window = reportedWindow != null && reportedWindow > 0
+      ? reportedWindow
+      : null;
   final hardLimit = override != null && override > 0 ? override : null;
   final limit = hardLimit == null
       ? (window ?? 128000)
-      : (window != null && window > 0 && window < hardLimit
-            ? window
-            : hardLimit);
+      : (window != null && window < hardLimit ? window : hardLimit);
   final approximate =
-      override == null && (window == null || settings.modelContextApproximate);
+      hardLimit == null && (window == null || settings.modelContextApproximate);
   final requestInput = requestUsage?.input ?? requestInputEstimate;
   if (requestInput != null) {
     return (

@@ -32,7 +32,7 @@ LaTeX supports inline `$…$` or `\(…\)` and display `$$…$$` or `\[…\]`. W
 {"title":"Compare two functions","bounds":[-4,4,-6,6],"functions":[{"label":"y = ax²","formula":"a*x^2","color":"#1261BD"},{"label":"y = x","formula":"x","color":"#B84608"}],"coefficients":[{"name":"a","min":-2,"max":2,"value":1}],"points":[{"label":"Origin","x":0,"y":0}],"shapes":[{"type":"circle","center":[0,0],"radius":1}]}
 ```
 
-Tap a function in the legend to toggle it. Switch to Code to see the original JSON. Use explicit multiplication in formulas. Supported operations include `+`, `-`, `*`, `/`, `%`, `^`, parentheses, `pi`, `e`, and ordinary trigonometric, logarithmic and rounding functions. Shape types are `segment`, `polyline`, `polygon`, `circle` and `ellipse`. SVG fences accept self-contained vector shapes, paths and local gradients.
+The coordinate plane uses the fixed bounds [xMin, xMax, yMin, yMax] from the model. Swiping over it scrolls the conversation. Tap a function in the legend to toggle it. Switch to Code to see the original JSON. Use explicit multiplication in formulas. Supported operations include `+`, `-`, `*`, `/`, `%`, `^`, parentheses, `pi`, `e`, and ordinary trigonometric, logarithmic and rounding functions. Shape types are `segment`, `polyline`, `polygon`, `circle` and `ellipse`. SVG fences accept self-contained vector shapes, paths and local gradients.
 
 ## Native components
 

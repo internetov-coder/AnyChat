@@ -143,6 +143,16 @@ List<String> reasoningEffortsFor(
   return const [];
 }
 
+int? parseContextWindow(Object? value) {
+  final count = switch (value) {
+    int n => n,
+    num n when n.isFinite && n % 1 == 0 => n.toInt(),
+    String text => int.tryParse(text.trim()),
+    _ => null,
+  };
+  return count != null && count > 0 ? count : null;
+}
+
 class ModelInfo {
   const ModelInfo({
     required this.id,

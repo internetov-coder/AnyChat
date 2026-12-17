@@ -363,13 +363,13 @@ class ApiError implements Exception {
   }
 
   static int? _parseRetryValue(Object? value) {
-    if (value == null) return null;
-    if (value is num) return value.ceil();
-    final text = value.toString();
-    final digits = text.replaceAll(RegExp(r'[^0-9]'), '');
-    final seconds = int.tryParse(digits);
-    if (seconds != null && seconds < 86400) return seconds;
-    return null;
+    final match = RegExp(r'^([0-9]+(?:\.[0-9]+)?)\s*(ms|s)?$')
+        .firstMatch(value.toString().trim());
+    if (match == null) return null;
+    final number = double.tryParse(match.group(1)!);
+    if (number == null || !number.isFinite) return null;
+    final seconds = match.group(2) == 'ms' ? number / 1000 : number;
+    return seconds <= 86400 ? seconds.ceil() : null;
   }
 }
 

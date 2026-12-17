@@ -420,6 +420,8 @@
   "genPrevious": "Previous image",
   "genNext": "Next image",
   "genFullscreen": "Full screen",
+  "genExportSaved": "File saved.",
+  "genExportFailed": "Could not save the file.",
   "genExport": "Save to file",
   "genCollapse": "Collapse",
   "genExpandCode": "Show full code"

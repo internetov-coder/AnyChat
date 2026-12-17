@@ -415,6 +415,8 @@
   "genPrevious": "Попереднє зображення",
   "genNext": "Наступне зображення",
   "genFullscreen": "На весь екран",
+  "genExportSaved": "Файл збережено.",
+  "genExportFailed": "Не вдалося зберегти файл.",
   "genExport": "Зберегти у файл",
   "genCollapse": "Згорнути",
   "genExpandCode": "Показати весь код"

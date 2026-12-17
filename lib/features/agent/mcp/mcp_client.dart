@@ -33,7 +33,7 @@ class McpServer {
   final bool enabled;
 
   factory McpServer.parse(String config) {
-    var raw = config.trim();
+    var raw = config.replaceAll('\r\n', '\n').trim();
     if (raw.length > 4096) throw const FormatException('MCP config too large');
     if (raw.startsWith('```json\n') && raw.endsWith('```')) {
       raw = raw.substring(8, raw.length - 3).trim();
@@ -42,6 +42,10 @@ class McpServer {
     if (decoded is! Map) throw const FormatException('Invalid MCP server');
     var data = <String, dynamic>{...decoded.cast<String, dynamic>()};
     String? wrapperName;
+    if (data.containsKey('mcpServers') &&
+        data['mcpServers'] is! Map<String, dynamic>) {
+      throw const FormatException('Invalid MCP servers');
+    }
     if (data['mcpServers'] case final Map<String, dynamic> servers) {
       if (servers.length != 1) {
         throw const FormatException('Add MCP servers one at a time');
@@ -51,14 +55,9 @@ class McpServer {
       if (entry.value is! Map) {
         throw const FormatException('Invalid MCP server');
       }
-      data = {
-        ...data,
-        ...(entry.value as Map).cast<String, dynamic>(),
-      };
+      data = {...data, ...(entry.value as Map).cast<String, dynamic>()};
     }
-    final name = data['name'] is String
-        ? data['name'] as String
-        : wrapperName;
+    final name = data['name'] is String ? data['name'] as String : wrapperName;
     final address = switch (data['url'] ?? data['endpoint']) {
       final String value => value,
       _ => null,
@@ -77,8 +76,10 @@ class McpServer {
       throw const FormatException('Invalid MCP server URL');
     }
     final transport = switch (data['transport'] ?? data['type']) {
-      null || 'http' || 'streamable-http' || 'streamable_http' =>
-        McpTransport.http,
+      null ||
+      'http' ||
+      'streamable-http' ||
+      'streamable_http' => McpTransport.http,
       'sse' => McpTransport.sse,
       _ => throw const FormatException('Unknown MCP transport'),
     };
@@ -87,6 +88,9 @@ class McpServer {
       null => '',
       _ => throw const FormatException('Invalid MCP description'),
     };
+    if (data['enabled'] != null && data['enabled'] is! bool) {
+      throw const FormatException('Invalid MCP enabled flag');
+    }
     if (description.length > 256) {
       throw const FormatException('MCP description too long');
     }
@@ -145,13 +149,20 @@ class McpClient {
       _session(server, cancelToken, (session) async {
         final tools = <McpTool>[];
         final cursors = <String>{};
+        final names = <String>{};
         String? cursor;
         do {
           final result = await session.call('tools/list', {'cursor': ?cursor});
           if (result case {'tools': final List entries}) {
             tools.addAll(
-              entries.map(McpTool.parse).nonNulls.take(32 - tools.length),
+              entries
+                  .map(McpTool.parse)
+                  .nonNulls
+                  .where((tool) => names.add(tool.name))
+                  .take(32 - tools.length),
             );
+          } else {
+            throw const FormatException('Invalid MCP tool list');
           }
           cursor = switch (result) {
             {'nextCursor': final String value} => value,
@@ -302,12 +313,14 @@ class _McpSession {
     if (_legacyEvents case final events?) {
       await _limited(body.stream).drain<void>();
       while (await events.moveNext()) {
+        if (events.current.event != 'message') continue;
         final value = _result(jsonDecode(events.current.data), id);
         if (value != null) return value;
       }
     } else if (response.headers
             .value('content-type')
-            ?.startsWith('text/event-stream') ==
+            ?.toLowerCase()
+            .startsWith('text/event-stream') ==
         true) {
       await for (final event in SseParser.parseBytes(_limited(body.stream))) {
         final value = _result(jsonDecode(event.data), id);
@@ -323,6 +336,9 @@ class _McpSession {
 
   Map<String, dynamic>? _result(Object? json, int id) {
     if (json is! Map || json['id'] != id) return null;
+    if (json['jsonrpc'] != '2.0') {
+      throw const FormatException('Invalid MCP JSON-RPC response');
+    }
     if (json case {'result': final Map<String, dynamic> result}) return result;
     throw const FormatException('MCP request failed');
   }

@@ -92,6 +92,143 @@ void main() {
     expect(truncated.finish(), isNull);
   });
 
+  test(
+    'OpenAI gateway may return a complete JSON reply despite stream=true',
+    () async {
+      final adapter = OpenAIAdapter();
+      final thinking = StringBuffer();
+      final received = await adapter
+          .streamChat(
+            _params(),
+            dio: _dioWith(
+              _FakeHttpAdapter(
+                statusCode: 200,
+                body: '{"choices":[{"message":{"content":"Hello","reasoning_content":"Thought"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":3}}',
+              ),
+            ),
+            onReasoning: thinking.write,
+          )
+          .join();
+      expect(received, 'Hello');
+      expect(thinking.toString(), 'Thought');
+      expect(adapter.lastUsage?.inputTokens, 7);
+      expect(adapter.lastUsage?.outputTokens, 3);
+    },
+  );
+
+  test(
+    'OpenAI terminal full message does not duplicate streamed text',
+    () async {
+      final adapter = OpenAIAdapter();
+      final received = await adapter
+          .streamChat(
+            _params(),
+            dio: _dioWith(
+              _FakeHttpAdapter(
+                statusCode: 200,
+                body:
+                    'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n'
+                    'data: {"choices":[{"message":{"content":"Hello"},"finish_reason":"stop"}],"usage":{"completion_tokens":2}}\n\n',
+              ),
+            ),
+          )
+          .join();
+      expect(received, 'Hello');
+      expect(adapter.lastUsage?.outputTokens, 2);
+    },
+  );
+
+  test('OpenAI streamed rate limit uses the provider error code', () async {
+    final adapter = OpenAIAdapter();
+    expect(
+      () => adapter.parseStreamData(
+        '{"error":{"code":"rate_limit_exceeded","message":"Try again"}}',
+      ),
+      throwsA(
+        isA<ApiError>().having((e) => e.type, 'type', ApiErrorType.rateLimit),
+      ),
+    );
+  });
+
+  test('Responses receives a complete JSON reply and usage', () async {
+    final adapter = OpenAIAdapter(usesResponsesApi: true);
+    final received = await adapter
+        .streamChat(
+          _params(),
+          dio: _dioWith(
+            _FakeHttpAdapter(
+              statusCode: 200,
+              body: '{"object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Hi"}]}],"usage":{"input_tokens":12,"output_tokens":4}}',
+            ),
+          ),
+        )
+        .join();
+    expect(received, 'Hi');
+    expect(adapter.lastUsage?.inputTokens, 12);
+  });
+
+  test(
+    'Responses incomplete event preserves available fallback text',
+    () async {
+      final adapter = OpenAIAdapter(usesResponsesApi: true);
+      final received = await adapter
+          .streamChat(
+            _params(),
+            dio: _dioWith(
+              _FakeHttpAdapter(
+                statusCode: 200,
+                body: 'data: {"type":"response.incomplete","response":{"status":"incomplete","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Partial"}]}],"usage":{"input_tokens":8,"output_tokens":4}}}\n\n',
+              ),
+            ),
+          )
+          .join();
+      expect(received, 'Partial');
+      expect(adapter.lastUsage?.outputTokens, 4);
+    },
+  );
+
+  test('Anthropic accepts a full messages endpoint and initial block text', () {
+    final adapter = AnthropicAdapter();
+    expect(
+      adapter
+          .buildChatRequest(_params(baseUrl: 'https://example.com/v1/messages'))
+          .url,
+      'https://example.com/v1/messages',
+    );
+    expect(
+      adapter.parseStreamData(
+        '{"type":"content_block_start","content_block":{"type":"text","text":"Hello"}}',
+      ),
+      'Hello',
+    );
+    adapter.parseStreamData(
+      '{"type":"message_start","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":"unknown"}}}',
+    );
+    expect(adapter.lastUsage?.inputTokens, 5);
+  });
+
+  test('model catalogs reject invalid limits and parse numeric strings', () {
+    final models = OpenAIAdapter().parseModels(
+      '{"data":[{"id":"a","context_length":0},{"id":"b","context_length":-1},{"id":"c","context_length":"65536"},{"id":"d","context_length":0,"context_window":2048}]}',
+    );
+    expect(models.map((model) => model.contextWindow), [
+      null,
+      null,
+      65536,
+      2048,
+    ]);
+    expect(models.first.approximateContext, isTrue);
+    expect(
+      GeminiAdapter()
+          .parseModels(
+            '{"models":[{"name":"models/test","inputTokenLimit":"32768"}]}',
+          )
+          .single
+          .contextWindow,
+      32768,
+    );
+  });
+
   group('adapterFor', () {
     test('maps every wire format to its adapter', () {
       expect(adapterFor(ApiFormat.openai), isA<OpenAIAdapter>());

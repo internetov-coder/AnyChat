@@ -129,9 +129,7 @@ class GeminiAdapter extends ProviderAdapter {
       if (rawName is String && rawName.trim().isNotEmpty) {
         displayName = rawName.trim();
       }
-      int? contextWindow;
-      final limit = item['inputTokenLimit'];
-      if (limit is num) contextWindow = limit.toInt();
+      final contextWindow = parseContextWindow(item['inputTokenLimit']);
       result.add(
         ModelInfo(
           id: id,

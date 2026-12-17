@@ -198,9 +198,9 @@ class OpenAIAdapter extends ProviderAdapter {
         name = rawName.trim();
       }
       final declared = _declaredModalities(item);
-      int? contextWindow;
-      final rawContext = item['context_length'] ?? item['context_window'];
-      if (rawContext is num) contextWindow = rawContext.toInt();
+      final contextWindow =
+          parseContextWindow(item['context_length']) ??
+          parseContextWindow(item['context_window']);
       double? inputPrice;
       double? outputPrice;
       final pricing = item['pricing'];
@@ -367,9 +367,9 @@ class OpenAIAdapter extends ProviderAdapter {
     }
     if (decoded['error'] != null) {
       final error = decoded['error'];
-      final status = error is Map && error['code'] is int
-          ? error['code'] as int
-          : 400;
+      final status = _errorStatus(
+        error is Map ? error['code'] ?? error['type'] : null,
+      );
       throw ApiError.fromResponse(
         statusCode: status,
         body: text,
@@ -413,6 +413,10 @@ class OpenAIAdapter extends ProviderAdapter {
           if (onReasoning != null) _emitReasoning(delta, onReasoning);
           if (delta['content'] case final String content) return content;
         }
+        if (first['message'] case final Map message) {
+          if (onReasoning != null) _emitReasoning(message, onReasoning);
+          return null;
+        }
         final legacy = first['text'];
         if (legacy is String) return legacy;
       }
@@ -444,21 +448,17 @@ class OpenAIAdapter extends ProviderAdapter {
     void Function(String delta)? onReasoning,
   }) {
     final type = event['type'];
-    final response = event['response'];
+    final response =
+        event['response'] ?? (event['object'] == 'response' ? event : null);
     if (type == 'error' ||
         type == 'response.failed' ||
+        (response is Map && response['status'] == 'failed') ||
         event['error'] != null) {
       final body = response is Map ? response : event;
       final error = body['error'];
       final code = error is Map ? error['code'] : body['code'];
       throw ApiError.fromResponse(
-        statusCode: switch (code) {
-          int status => status,
-          'invalid_api_key' || 'authentication_error' => 401,
-          'rate_limit_exceeded' => 429,
-          'server_error' => 500,
-          _ => 400,
-        },
+        statusCode: _errorStatus(code),
         body: jsonEncode(body),
         format: ApiFormat.openai,
       );
@@ -474,7 +474,9 @@ class OpenAIAdapter extends ProviderAdapter {
         type == 'response.refusal.delta') {
       return event['delta'] is String ? event['delta'] as String : '';
     }
-    if (type == 'response.completed' || type == 'response.incomplete') {
+    if (type == 'response.completed' ||
+        type == 'response.incomplete' ||
+        event['object'] == 'response') {
       final usage = response is Map ? response['usage'] : null;
       if (usage is Map) {
         final input = usage['input_tokens_details'];
@@ -496,11 +498,22 @@ class OpenAIAdapter extends ProviderAdapter {
 
   @override
   String? completedResponseText(String data) {
-    if (!usesResponsesApi) return null;
     final event = tryDecodeJson(data);
     if (event is! Map) return null;
-    if (event['type'] != 'response.completed') return null;
-    final response = event['response'];
+    if (!usesResponsesApi) {
+      if (event['choices'] case final List choices when choices.isNotEmpty) {
+        if (choices.first case {'message': {'content': final String text}}) {
+          return text;
+        }
+      }
+      return null;
+    }
+    if (event['type'] != 'response.completed' &&
+        event['type'] != 'response.incomplete' &&
+        event['object'] != 'response') {
+      return null;
+    }
+    final response = event['response'] ?? event;
     if (response is! Map || response['output'] is! List) return null;
     return [
       for (final item in (response['output'] as List).whereType<Map>())
@@ -517,6 +530,14 @@ class OpenAIAdapter extends ProviderAdapter {
               text,
     ].join();
   }
+
+  static int _errorStatus(Object? code) => switch (code) {
+    int status => status,
+    'invalid_api_key' || 'authentication_error' => 401,
+    'rate_limit_exceeded' || 'rate_limit_error' || 'insufficient_quota' => 429,
+    'server_error' || 'overloaded_error' => 500,
+    _ => 400,
+  };
 
   static int? _tokenCount(Object? value) => value is num ? value.toInt() : null;
 }

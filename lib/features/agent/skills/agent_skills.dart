@@ -135,9 +135,10 @@ class AgentSkillStore {
       }
       files.add(entity);
     }
+    files.sort((a, b) => a.path.compareTo(b.path));
     for (final file in files) {
-      if (await file.length() > _maxBytes) continue;
       try {
+        if (await file.length() > _maxBytes) continue;
         final parsed = AgentSkill.parse(await file.readAsString());
         if (!seen.add(parsed.name)) continue;
         skills.add(
@@ -152,6 +153,8 @@ class AgentSkillStore {
         );
       } on FormatException {
         continue;
+      } on FileSystemException {
+        continue;
       }
     }
     skills.sort((first, second) => first.name.compareTo(second.name));
@@ -164,10 +167,34 @@ class AgentSkillStore {
     String? sourcePath,
   }) async {
     final directory = await _directory();
-    final target = sourcePath != null && previousName == skill.name
-        ? File(sourcePath)
+    if (!_skillName.hasMatch(skill.name) ||
+        previousName != null && !_skillName.hasMatch(previousName)) {
+      throw const FormatException('Invalid skill name.');
+    }
+    final existing = await list();
+    if (previousName != skill.name &&
+        existing.any((entry) => entry.name == skill.name)) {
+      throw const FormatException('A skill with this name already exists.');
+    }
+    final old = previousName == null
+        ? null
+        : File(sourcePath ?? '${directory.path}/$previousName.md');
+    if (old != null) {
+      final root = await directory.resolveSymbolicLinks();
+      final resolved = await old.resolveSymbolicLinks();
+      if (!resolved.startsWith('$root/') ||
+          await FileSystemEntity.type(old.path, followLinks: false) !=
+              FileSystemEntityType.file ||
+          AgentSkill.parse(await old.readAsString()).name != previousName) {
+        throw const FormatException('Invalid skill source.');
+      }
+    }
+    final target = old != null && previousName == skill.name
+        ? old
         : File('${directory.path}/${skill.name}.md');
-    if (previousName != skill.name && await target.exists()) {
+    if (previousName != skill.name &&
+        await FileSystemEntity.type(target.path, followLinks: false) !=
+            FileSystemEntityType.notFound) {
       throw const FormatException('A skill with this name already exists.');
     }
     final stage = await directory.createTemp('.draft-');
@@ -176,13 +203,10 @@ class AgentSkillStore {
       await draft.writeAsString('${skill.markdown}\n', flush: true);
       await draft.rename(target.path);
       if (previousName != null && previousName != skill.name) {
-        final old = sourcePath != null
-            ? File(sourcePath)
-            : File('${directory.path}/$previousName.md');
-        if (await old.exists()) await old.delete();
+        await old!.delete();
         await enable(previousName, true);
-        await enable(skill.name, skill.enabled);
       }
+      await enable(skill.name, skill.enabled);
     } finally {
       await stage.delete(recursive: true);
     }

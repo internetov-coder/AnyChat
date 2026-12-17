@@ -201,6 +201,7 @@ internal class LinuxEnvironment(private val context: Context) {
         val root = root(distro)
         val backup = backup(distro)
         if (!root.exists() && backup.isDirectory && ready(distro).isFile) {
+            requireUnmounted(backup)
             Os.rename(backup.path, root.path)
         }
     }
@@ -279,6 +280,7 @@ internal class LinuxEnvironment(private val context: Context) {
         try {
             deleteEnvironment(backup)
         } catch (_: Exception) {
+            requireUnmounted(backup)
             val trash = File(base, "$distro.trash-${System.currentTimeMillis()}")
             Os.rename(backup.path, trash.path)
             runCatching { deleteEnvironment(trash) }
@@ -287,6 +289,12 @@ internal class LinuxEnvironment(private val context: Context) {
 
     private fun deleteEnvironment(file: File) {
         if (!file.exists()) return
+        val basePath = base.canonicalFile.path + File.separator
+        val target = file.canonicalFile.path
+        check(target.startsWith(basePath) && !isSymbolicLink(file)) {
+            "Refusing to remove outside the Linux folder"
+        }
+        requireUnmounted(file)
         try {
             deleteTree(file)
             if (!file.exists()) return
@@ -294,9 +302,7 @@ internal class LinuxEnvironment(private val context: Context) {
             // Chroot package managers can leave root-owned files behind.
         }
         val su = findSu() ?: throw IllegalStateException("Could not remove ${file.name}")
-        val basePath = base.canonicalFile.path + File.separator
-        val target = file.canonicalFile.path
-        check(target.startsWith(basePath)) { "Refusing to remove outside the Linux folder" }
+        requireUnmounted(file)
         val result = runHost(
             listOf(su.path, "-M", "-c", "rm -rf -- ${shellQuote(target)}"),
             60,
@@ -426,12 +432,17 @@ internal class LinuxEnvironment(private val context: Context) {
                 )
                 check(target !in mountSnapshot()) { "Could not unmount $target" }
             }
-            val remaining = mountSnapshot().filter {
-                it == directory.path || it.startsWith(directory.path + "/")
-            }
-            check(remaining.isEmpty()) {
-                "Mount points remain before removing ${directory.name}: ${remaining.joinToString()}"
-            }
+            requireUnmounted(directory)
+        }
+    }
+
+    private fun requireUnmounted(directory: File) {
+        val paths = setOf(directory.path, directory.canonicalFile.path)
+        val remaining = mountSnapshot().filter { target ->
+            paths.any { target == it || target.startsWith("$it/") }
+        }
+        check(remaining.isEmpty()) {
+            "Mount points remain before removing ${directory.name}: ${remaining.joinToString()}"
         }
     }
 
@@ -471,14 +482,14 @@ internal class LinuxEnvironment(private val context: Context) {
             1 shl 20,
         ).let { result ->
             if (result.exitCode == 0) {
-                result.stdout
+                if (result.truncated) null else result.stdout
             } else {
                 val fallback = runHost(
                     listOf(su.path, "-c", "cat /proc/mounts"),
                     12,
                     1 shl 20,
                 )
-                if (fallback.exitCode == 0) fallback.stdout else null
+                if (fallback.exitCode == 0 && !fallback.truncated) fallback.stdout else null
             }
         } ?: return null
         return output.lines().mapNotNull { line ->
@@ -676,6 +687,7 @@ internal class LinuxEnvironment(private val context: Context) {
     }
 
     fun close() {
+        cancelRunning()
         executor.shutdownNow()
     }
 

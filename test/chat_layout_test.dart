@@ -21,6 +21,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('invalid stored model context limit falls back to an estimate', () {
+    final usage = computeContextUsage(
+      const AppSettings(modelContextWindow: 0, modelContextApproximate: false),
+      const [],
+      '',
+    );
+    expect(usage.limit, 128000);
+    expect(usage.approximate, isTrue);
+  });
+
   testWidgets('Linux approval shows native arguments and explicit actions', (
     tester,
   ) async {

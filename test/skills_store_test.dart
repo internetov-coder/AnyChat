@@ -35,9 +35,31 @@ triggers: [nested]
 Use the nested instructions.
 ''');
 
+    File('${directory.path}/bad.md').writeAsBytesSync([0xff, 0xfe, 0xfd]);
     final skills = await const AgentSkillStore().list();
     expect(skills.single.name, 'nested-skill');
     expect(skills.single.description, 'Loaded from a nested skill folder.');
     expect(skills.single.triggers, ['nested']);
+
+    final store = const AgentSkillStore();
+    await expectLater(
+      store.save(AgentSkill.parse(skills.single.markdown)),
+      throwsFormatException,
+    );
+    final renamed = AgentSkill.parse(
+      skills.single.markdown.replaceFirst(
+        'name: nested-skill',
+        'name: renamed',
+      ),
+      enabled: false,
+    );
+    await store.save(
+      renamed,
+      previousName: skills.single.name,
+      sourcePath: skills.single.sourcePath,
+    );
+    expect((await store.list()).single.name, 'renamed');
+    expect((await store.list()).single.enabled, isFalse);
+    expect(File('${nested.path}/SKILL.md').existsSync(), isFalse);
   });
 }

@@ -9,7 +9,6 @@ import 'package:anychat/features/chat/domain/visualization_color.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_chart_card.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_markdown.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_math_plane.dart';
-import 'package:anychat/features/chat/presentation/widgets/visualization_card.dart';
 import 'package:anychat/features/chat/presentation/widgets/visualization_palette.dart';
 import 'package:anychat/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -52,12 +51,17 @@ String _block(String language, String input) => '```$language\n$input\n```';
 
 CustomPaint _canvasFor(WidgetTester tester, Type parent) {
   final card = find.byType(parent);
-  final area = parent == ChatMathPlaneCard
-      ? find.descendant(of: card, matching: find.byType(VisualizationGestures))
-      : card;
+  if (parent == ChatMathPlaneCard) {
+    return tester.widget<CustomPaint>(
+      find.descendant(
+        of: card,
+        matching: find.byKey(const ValueKey('math-plot')),
+      ),
+    );
+  }
   return tester
       .widgetList<CustomPaint>(
-        find.descendant(of: area, matching: find.byType(CustomPaint)),
+        find.descendant(of: card, matching: find.byType(CustomPaint)),
       )
       .firstWhere((widget) => widget.painter != null);
 }
@@ -259,7 +263,7 @@ void main() {
   });
 
   testWidgets(
-    'exact coordinates, drag, reset and pinch work inside selectable Markdown',
+    'model bounds remain fixed while swiping the graph scrolls the chat',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(800, 820);
@@ -274,40 +278,46 @@ void main() {
         isNot(contains(_outsidePoint.toARGB32())),
       );
       final bounds = tester.getRect(first);
-      final drag = await tester.startGesture(
-        Offset(bounds.left + 110, bounds.center.dy),
-      );
-      for (var i = 0; i < 26; i++) {
-        await drag.moveBy(const Offset(20, 0));
-        await tester.pump();
-      }
-      await drag.up();
-      await tester.pump();
-      expect(
-        await _paintedColors(tester, _canvasFinder(tester, ChatMathPlaneCard)),
-        contains(_outsidePoint.toARGB32()),
-      );
-      await tester.tap(find.byTooltip('Reset view'));
-      await tester.pump();
+      await tester.drag(first, const Offset(300, 0));
+      await tester.pumpAndSettle();
       expect(
         await _paintedColors(tester, _canvasFinder(tester, ChatMathPlaneCard)),
         isNot(contains(_outsidePoint.toARGB32())),
       );
-      final center = tester.getCenter(_canvasFinder(tester, ChatMathPlaneCard));
-      final left = await tester.startGesture(center - const Offset(100, 0));
-      final right = await tester.startGesture(center + const Offset(100, 0));
-      for (var i = 0; i < 4; i++) {
-        await left.moveBy(const Offset(20, 0));
-        await right.moveBy(const Offset(-20, 0));
-        await tester.pump();
-      }
+      final left = await tester.startGesture(
+        bounds.center - const Offset(100, 0),
+      );
+      final right = await tester.startGesture(
+        bounds.center + const Offset(100, 0),
+      );
+      await left.moveBy(const Offset(70, 0));
+      await right.moveBy(const Offset(-70, 0));
       await left.up();
       await right.up();
       await tester.pump();
       expect(
         await _paintedColors(tester, _canvasFinder(tester, ChatMathPlaneCard)),
-        contains(_outsidePoint.toARGB32()),
+        isNot(contains(_outsidePoint.toARGB32())),
       );
+      expect(find.byTooltip('Zoom in'), findsNothing);
+      expect(find.byTooltip('Reset view'), findsNothing);
+
+      await tester.pumpWidget(
+        _view(
+          '${_block('anychat-math', _math)}\n\n${List.filled(35, 'More text.').join('\n\n')}',
+          cases['light']!,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final scroll = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      await tester.drag(
+        _canvasFinder(tester, ChatMathPlaneCard),
+        const Offset(0, -160),
+      );
+      await tester.pumpAndSettle();
+      expect(scroll.pixels, greaterThan(0));
     },
   );
 

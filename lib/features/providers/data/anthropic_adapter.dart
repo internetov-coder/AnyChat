@@ -137,13 +137,13 @@ class AnthropicAdapter extends ProviderAdapter {
       final usage = message is Map ? message['usage'] : null;
       if (usage is Map && usage['input_tokens'] is num) {
         final target = lastUsage ??= ChatUsage();
-        final cached = usage['cache_read_input_tokens'] as num?;
-        final created = usage['cache_creation_input_tokens'] as num?;
-        target.cachedInputTokens = cached?.toInt();
+        final cached = usage['cache_read_input_tokens'];
+        final created = usage['cache_creation_input_tokens'];
+        target.cachedInputTokens = cached is num ? cached.toInt() : null;
         target.inputTokens =
             (usage['input_tokens'] as num).toInt() +
-            (cached?.toInt() ?? 0) +
-            (created?.toInt() ?? 0);
+            (cached is num ? cached.toInt() : 0) +
+            (created is num ? created.toInt() : 0);
       }
       return '';
     }
@@ -163,6 +163,9 @@ class AnthropicAdapter extends ProviderAdapter {
     if (type == 'message_stop') return null;
     if (type == 'content_block_start') {
       final block = decoded['content_block'];
+      if (block case {'type': 'text', 'text': final String text}) {
+        return text;
+      }
       if (block is Map && block['type'] == 'thinking') {
         if (block['thinking'] case final String text when text.isNotEmpty) {
           onReasoning?.call(text);

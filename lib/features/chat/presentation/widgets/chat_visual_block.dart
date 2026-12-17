@@ -29,11 +29,11 @@ Future<void> exportChatBlock(
       mimeType: mime ?? 'application/octet-stream',
     );
     if (path != null && messenger.mounted) {
-      messenger.showSnackBar(SnackBar(content: Text(l.chatExported)));
+      messenger.showSnackBar(SnackBar(content: Text(l.genExportSaved)));
     }
   } catch (_) {
     if (messenger.mounted) {
-      messenger.showSnackBar(SnackBar(content: Text(l.chatExportFailed)));
+      messenger.showSnackBar(SnackBar(content: Text(l.genExportFailed)));
     }
   }
 }

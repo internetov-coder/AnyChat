@@ -8,8 +8,7 @@ void main() {
     test('401 -> authError', () {
       final error = ApiError.fromResponse(
         statusCode: 401,
-        body:
-            '{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","code":"invalid_api_key"}}',
+        body: '{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","code":"invalid_api_key"}}',
         format: ApiFormat.openai,
       );
       expect(error.type, ApiErrorType.authError);
@@ -28,8 +27,7 @@ void main() {
     test('429 -> rateLimit with default retry_after', () {
       final error = ApiError.fromResponse(
         statusCode: 429,
-        body:
-            '{"error":{"message":"Rate limit reached for gpt-4o-mini","type":"requests"}}',
+        body: '{"error":{"message":"Rate limit reached for gpt-4o-mini","type":"requests"}}',
         format: ApiFormat.openai,
       );
       expect(error.type, ApiErrorType.rateLimit);
@@ -41,17 +39,34 @@ void main() {
         statusCode: 429,
         body: '{"error":{"message":"Slow down"}}',
         format: ApiFormat.openai,
-        headers: <String, List<String>>{'retry-after': <String>['7']},
+        headers: <String, List<String>>{
+          'retry-after': <String>['7'],
+        },
       );
       expect(error.type, ApiErrorType.rateLimit);
       expect(error.retryAfter, 7);
     });
 
+    test('429 retry delays use seconds instead of concatenating digits', () {
+      for (final (value, expected) in [
+        ('1.5s', 2),
+        ('500ms', 1),
+        ('7s', 7),
+        ('-5', 30),
+      ]) {
+        final error = ApiError.fromResponse(
+          statusCode: 429,
+          body: '{"error":{"retry_delay":"$value"}}',
+          format: ApiFormat.openai,
+        );
+        expect(error.retryAfter, expected);
+      }
+    });
+
     test('429 insufficient_quota -> quotaExceeded', () {
       final error = ApiError.fromResponse(
         statusCode: 429,
-        body:
-            '{"error":{"message":"You exceeded your current quota, please check your plan and billing details.","code":"insufficient_quota"}}',
+        body: '{"error":{"message":"You exceeded your current quota, please check your plan and billing details.","code":"insufficient_quota"}}',
         format: ApiFormat.openai,
       );
       expect(error.type, ApiErrorType.quotaExceeded);
@@ -60,8 +75,7 @@ void main() {
     test('400 context_length_exceeded -> contextLengthExceeded', () {
       final error = ApiError.fromResponse(
         statusCode: 400,
-        body:
-            '{"error":{"message":"This model maximum context length is 8192 tokens","code":"context_length_exceeded"}}',
+        body: '{"error":{"message":"This model maximum context length is 8192 tokens","code":"context_length_exceeded"}}',
         format: ApiFormat.openai,
       );
       expect(error.type, ApiErrorType.contextLengthExceeded);
@@ -70,8 +84,7 @@ void main() {
     test('404 model_not_found -> modelNotFound', () {
       final error = ApiError.fromResponse(
         statusCode: 404,
-        body:
-            '{"error":{"message":"The model foo does not exist","code":"model_not_found"}}',
+        body: '{"error":{"message":"The model foo does not exist","code":"model_not_found"}}',
         format: ApiFormat.openai,
       );
       expect(error.type, ApiErrorType.modelNotFound);
@@ -80,8 +93,7 @@ void main() {
     test('400 -> invalidRequest keeps provider details', () {
       final error = ApiError.fromResponse(
         statusCode: 400,
-        body:
-            '{"error":{"message":"messages must be non-empty","type":"invalid_request_error"}}',
+        body: '{"error":{"message":"messages must be non-empty","type":"invalid_request_error"}}',
         format: ApiFormat.openai,
       );
       expect(error.type, ApiErrorType.invalidRequest);
@@ -121,8 +133,7 @@ void main() {
     test('429 rate_limit_error -> rateLimit', () {
       final error = ApiError.fromResponse(
         statusCode: 429,
-        body:
-            '{"type":"error","error":{"type":"rate_limit_error","message":"Rate limit exceeded"}}',
+        body: '{"type":"error","error":{"type":"rate_limit_error","message":"Rate limit exceeded"}}',
         format: ApiFormat.anthropic,
       );
       expect(error.type, ApiErrorType.rateLimit);
@@ -131,8 +142,7 @@ void main() {
     test('400 prompt is too long -> contextLengthExceeded', () {
       final error = ApiError.fromResponse(
         statusCode: 400,
-        body:
-            '{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 5000 tokens > 1000 maximum"}}',
+        body: '{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 5000 tokens > 1000 maximum"}}',
         format: ApiFormat.anthropic,
       );
       expect(error.type, ApiErrorType.contextLengthExceeded);
@@ -141,8 +151,7 @@ void main() {
     test('401 -> authError', () {
       final error = ApiError.fromResponse(
         statusCode: 401,
-        body:
-            '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
+        body: '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
         format: ApiFormat.anthropic,
       );
       expect(error.type, ApiErrorType.authError);
@@ -151,8 +160,7 @@ void main() {
     test('529 overloaded -> serverError', () {
       final error = ApiError.fromResponse(
         statusCode: 529,
-        body:
-            '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+        body: '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
         format: ApiFormat.anthropic,
       );
       expect(error.type, ApiErrorType.serverError);
@@ -161,8 +169,7 @@ void main() {
     test('404 not_found_error -> modelNotFound', () {
       final error = ApiError.fromResponse(
         statusCode: 404,
-        body:
-            '{"type":"error","error":{"type":"not_found_error","message":"model: unknown-model"}}',
+        body: '{"type":"error","error":{"type":"not_found_error","message":"model: unknown-model"}}',
         format: ApiFormat.anthropic,
       );
       expect(error.type, ApiErrorType.modelNotFound);
@@ -173,8 +180,7 @@ void main() {
     test('429 billing quota -> quotaExceeded', () {
       final error = ApiError.fromResponse(
         statusCode: 429,
-        body:
-            '{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details.","status":"RESOURCE_EXHAUSTED"}}',
+        body: '{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details.","status":"RESOURCE_EXHAUSTED"}}',
         format: ApiFormat.gemini,
       );
       expect(error.type, ApiErrorType.quotaExceeded);
@@ -183,8 +189,7 @@ void main() {
     test('429 rate exhaustion -> rateLimit', () {
       final error = ApiError.fromResponse(
         statusCode: 429,
-        body:
-            '{"error":{"code":429,"message":"Resource has been exhausted (e.g. check quota).","status":"RESOURCE_EXHAUSTED"}}',
+        body: '{"error":{"code":429,"message":"Resource has been exhausted (e.g. check quota).","status":"RESOURCE_EXHAUSTED"}}',
         format: ApiFormat.gemini,
       );
       expect(error.type, ApiErrorType.rateLimit);
@@ -193,8 +198,7 @@ void main() {
     test('400 input token count -> contextLengthExceeded', () {
       final error = ApiError.fromResponse(
         statusCode: 400,
-        body:
-            '{"error":{"code":400,"message":"The input token count exceeds the maximum number of tokens allowed","status":"INVALID_ARGUMENT"}}',
+        body: '{"error":{"code":400,"message":"The input token count exceeds the maximum number of tokens allowed","status":"INVALID_ARGUMENT"}}',
         format: ApiFormat.gemini,
       );
       expect(error.type, ApiErrorType.contextLengthExceeded);
@@ -203,8 +207,7 @@ void main() {
     test('404 -> modelNotFound', () {
       final error = ApiError.fromResponse(
         statusCode: 404,
-        body:
-            '{"error":{"code":404,"message":"models/foo is not found or your API key does not have access","status":"NOT_FOUND"}}',
+        body: '{"error":{"code":404,"message":"models/foo is not found or your API key does not have access","status":"NOT_FOUND"}}',
         format: ApiFormat.gemini,
       );
       expect(error.type, ApiErrorType.modelNotFound);
@@ -213,8 +216,7 @@ void main() {
     test('503 overloaded -> serverError', () {
       final error = ApiError.fromResponse(
         statusCode: 503,
-        body:
-            '{"error":{"code":503,"message":"The model is overloaded.","status":"UNAVAILABLE"}}',
+        body: '{"error":{"code":503,"message":"The model is overloaded.","status":"UNAVAILABLE"}}',
         format: ApiFormat.gemini,
       );
       expect(error.type, ApiErrorType.serverError);
@@ -223,8 +225,7 @@ void main() {
     test('400 invalid payload -> invalidRequest', () {
       final error = ApiError.fromResponse(
         statusCode: 400,
-        body:
-            '{"error":{"code":400,"message":"Invalid JSON payload received.","status":"INVALID_ARGUMENT"}}',
+        body: '{"error":{"code":400,"message":"Invalid JSON payload received.","status":"INVALID_ARGUMENT"}}',
         format: ApiFormat.gemini,
       );
       expect(error.type, ApiErrorType.invalidRequest);
@@ -234,25 +235,31 @@ void main() {
 
   group('ApiError.fromDio', () {
     DioException build(DioExceptionType type) => DioException(
-          requestOptions: RequestOptions(path: '/chat'),
-          type: type,
-        );
+      requestOptions: RequestOptions(path: '/chat'),
+      type: type,
+    );
 
     test('connection timeout -> timeout', () {
-      final error =
-          ApiError.fromDio(build(DioExceptionType.connectionTimeout), ApiFormat.openai);
+      final error = ApiError.fromDio(
+        build(DioExceptionType.connectionTimeout),
+        ApiFormat.openai,
+      );
       expect(error.type, ApiErrorType.timeout);
     });
 
     test('receive timeout -> timeout', () {
-      final error =
-          ApiError.fromDio(build(DioExceptionType.receiveTimeout), ApiFormat.openai);
+      final error = ApiError.fromDio(
+        build(DioExceptionType.receiveTimeout),
+        ApiFormat.openai,
+      );
       expect(error.type, ApiErrorType.timeout);
     });
 
     test('connection error -> networkError', () {
-      final error =
-          ApiError.fromDio(build(DioExceptionType.connectionError), ApiFormat.openai);
+      final error = ApiError.fromDio(
+        build(DioExceptionType.connectionError),
+        ApiFormat.openai,
+      );
       expect(error.type, ApiErrorType.networkError);
     });
   });
