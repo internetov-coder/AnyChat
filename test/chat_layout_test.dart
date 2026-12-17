@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:anychat/core/widgets/choice_sheet.dart';
+import 'package:anychat/core/widgets/expressive_loader.dart';
 import 'package:anychat/features/agent/domain/agent_models.dart';
 import 'package:anychat/features/agent/domain/agent_result.dart';
 import 'package:anychat/features/agent/presentation/agent_approval.dart';
@@ -677,16 +678,18 @@ void main() {
     );
 
     await tester.pumpWidget(bubble(awaitingReply: true));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 200));
     final l10n = AppLocalizations.of(
       tester.element(find.byType(MessageBubble)),
     );
     expect(find.text(l10n.generating), findsOneWidget);
     expect(find.text(l10n.emptyReply), findsNothing);
+    expect(find.byType(ExpressiveLoader), findsOneWidget);
 
     await tester.pumpWidget(bubble(awaitingReply: false));
     await tester.pumpAndSettle();
     expect(find.text(l10n.emptyReply), findsOneWidget);
     expect(find.text(l10n.generating), findsNothing);
+    expect(find.byType(ExpressiveLoader), findsNothing);
   });
 }

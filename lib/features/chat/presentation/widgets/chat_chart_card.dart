@@ -381,15 +381,24 @@ class _ChartPainter extends CustomPainter {
       }
     }
     final last = chart.labels.length - 1;
-    final shown = {0, if (last >= 4 && bounds.width >= 160) last ~/ 2, last};
+    final middle = last ~/ 2;
+    final middlePosition = _relativeX(middle);
+    final shown = {
+      0,
+      if (last >= 4 &&
+          bounds.width >= 160 &&
+          middlePosition >= .3 &&
+          middlePosition <= .7)
+        middle,
+      last,
+    };
     for (final i in shown) {
-      final width = math.min(52.0, bounds.width);
-      final left = (x(i) - width / 2).clamp(bounds.left, bounds.right - width);
       _label(
         canvas,
         chart.labels[i],
-        Offset(left, bounds.bottom + 5),
-        maxWidth: width,
+        Offset(x(i), bounds.bottom + 5),
+        maxWidth: math.min(52.0, bounds.width / shown.length),
+        centerWithin: size.width,
       );
     }
   }
@@ -462,6 +471,7 @@ class _ChartPainter extends CustomPainter {
     String text,
     Offset offset, {
     required double maxWidth,
+    double? centerWithin,
   }) {
     final painter = TextPainter(
       text: TextSpan(
@@ -472,7 +482,13 @@ class _ChartPainter extends CustomPainter {
       maxLines: 1,
       ellipsis: '…',
     )..layout(maxWidth: maxWidth);
-    painter.paint(canvas, offset);
+    final left = centerWithin == null
+        ? offset.dx
+        : (offset.dx - painter.width / 2).clamp(
+            0.0,
+            centerWithin - painter.width,
+          );
+    painter.paint(canvas, Offset(left, offset.dy));
     painter.dispose();
   }
 
