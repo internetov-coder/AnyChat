@@ -179,17 +179,24 @@ void main() {
       var calls = 0;
       messenger.setMockMethodCallHandler(channel, (call) async {
         expect(call.method, 'render');
-        expect(call.arguments, {
-          'source': 'flowchart LR\nStart --> Result',
-          'dark': true,
-        });
+        expect(
+          call.arguments,
+          containsPair('source', 'flowchart LR\nStart --> Result'),
+        );
+        expect(call.arguments, containsPair('dark', true));
+        final colors = call.arguments['colors'] as List;
+        expect(colors.take(2), ['#ef4400', '#03a879']);
+        expect(colors.toSet(), hasLength(12));
         calls++;
         return base64Decode(
           'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMoyGz/DwAFDQJg+dARaQAAAABJRU5ErkJggg==',
         );
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      const open = '```mermaid\nflowchart LR\nStart --> Result\n';
+      const open =
+          '```mermaid\n'
+          r'{"source":"flowchart LR\nStart --> Result","colors":["#ef4400","#03A879"]}'
+          '\n';
       await tester.pumpWidget(_chat(open, streaming: true));
       expect(calls, 0);
       const closed = '$open```\n\n';

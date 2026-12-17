@@ -1,14 +1,16 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'visualization_color.dart';
+
 const chatChartLanguage = 'anychat-chart';
 
 const chatChartInstructions = r'''
 Use complete fenced blocks with these exact languages. Use given data or label examples. Localize labels.
-- anychat-chart: {"type":"line|bar|pie|scatter|histogram|heatmap","title":"...","labels":["A","B"],"series":[{"name":"...","values":[2,4]}]}. Optional xLabel, yLabel, xAxis/yAxis {"min":0,"max":5,"ticks":5}. Line and scatter can use numeric x; it must increase for lines and is required for scatter. For raw histograms omit labels and optionally set bins:10. Heatmap series are rows. Pie takes one nonnegative series with at most eight categories.
-- mermaid: flowchart, sequenceDiagram, classDiagram, erDiagram, mindmap, or stateDiagram-v2. Use standard source without frontmatter or directives.
+- anychat-chart: {"type":"line|bar|pie|scatter|histogram|heatmap","title":"...","labels":["A","B"],"series":[{"name":"...","values":[2,4]}]}. Optional xLabel, yLabel, xAxis/yAxis {"min":0,"max":5,"ticks":5}. Line and scatter can use numeric x; it must increase for lines and is required for scatter. For raw histograms omit labels and optionally set bins:10. Heatmap series are rows. Pie takes one nonnegative series with at most eight categories. Use optional series.color or chart colors (HEX): colors are slices for pie and gradient stops for heatmaps.
+- mermaid: flowchart, sequenceDiagram, classDiagram, erDiagram, mindmap, or stateDiagram-v2. Use standard source without frontmatter or directives. HEX in Mermaid style/classDef is supported. For a custom palette use JSON {"source":"flowchart LR\nA-->B","colors":["#1261BD","#B84608"]}.
 - LaTeX: $inline$ or \(inline\); $$display$$ or \[display\].
-- anychat-math: {"title":"...","bounds":[-10,10,-10,10],"functions":[{"label":"y = ax²","formula":"a*x^2"}],"coefficients":[{"name":"a","min":-3,"max":3,"value":1}],"points":[{"label":"O","x":0,"y":0}],"shapes":[{"type":"circle","center":[0,0],"radius":2}]}. Shapes also include ellipse with rx/ry and segment/polyline/polygon with vertices [[x,y],...]. Formulas use explicit *, /, %, ^, sin, cos, sqrt, exp and ln.
+- anychat-math: {"title":"...","bounds":[-10,10,-10,10],"functions":[{"label":"y = ax²","formula":"a*x^2"}],"coefficients":[{"name":"a","min":-3,"max":3,"value":1}],"points":[{"label":"O","x":0,"y":0}],"shapes":[{"type":"circle","center":[0,0],"radius":2}]}. Functions, points and shapes accept optional HEX color. Add point labels only when relevant, and keep the title distinct from the formula legend. Shapes also include ellipse with rx/ry and segment/polyline/polygon with vertices [[x,y],...]. Formulas use explicit *, /, %, ^, sin, cos, sqrt, exp and ln.
 - anychat-ui: {"version":1,"root":{...}}. All nodes have type plus these fields:
   text(text); card/column/list/form(title optional, children); tabs(tabs:[{label,child}]);
   slider(id,label,min,max,value,step optional); toggle(id,label,value); input(id,label,value,numeric optional);
@@ -16,7 +18,7 @@ Use complete fenced blocks with these exact languages. Use given data or label e
   table(columns,rows); progress(label,value:0.5 or binding:"controlId");
   calculator/simulation(title,formula,inputs:[slider or numeric input nodes]); formulas reference numeric control IDs;
   quiz(question,options,answer:zero-based index,explanation);
-  gallery(title,images:[{url,label}]) with HTTPS URLs; map(title,markers:[{lat,lon,label}]) on an offline world map.
+  gallery(title,images:[{url,label}]) with HTTPS URLs; map(title,markers:[{lat,lon,label,color optional HEX}]) on an offline world map.
 - svg: self-contained SVG with standard paths, shapes and local gradients. No scripts, links, imports or foreign objects.
 Supply valid JSON only inside JSON fences. Explain the result in normal Markdown.
 ''';
@@ -26,10 +28,11 @@ enum ChatChartType { line, bar, pie, scatter, histogram, heatmap }
 typedef ChartAxis = ({double? min, double? max, int ticks});
 
 class ChartSeries {
-  const ChartSeries(this.name, this.values);
+  const ChartSeries(this.name, this.values, {this.color});
 
   final String name;
   final List<double> values;
+  final int? color;
 }
 
 class ChatChart {
@@ -43,6 +46,7 @@ class ChatChart {
     this.yLabel,
     this.xAxis,
     this.yAxis,
+    this.colors = const [],
   });
 
   final ChatChartType type;
@@ -54,6 +58,7 @@ class ChatChart {
   final String? yLabel;
   final ChartAxis? xAxis;
   final ChartAxis? yAxis;
+  final List<int?> colors;
 
   bool get bars => type == ChatChartType.bar || type == ChatChartType.histogram;
 
@@ -98,7 +103,9 @@ class ChatChart {
       final name = _label(group['name'], 72);
       final values = _numbers(group['values'], labels.length);
       if (name == null || values == null) return null;
-      series.add(ChartSeries(name, values));
+      series.add(
+        ChartSeries(name, values, color: visualizationColor(group['color'])),
+      );
     }
     if (type == ChatChartType.pie) {
       if (series.length != 1 || labels.length > 8) return null;
@@ -138,6 +145,7 @@ class ChatChart {
       yLabel: _label(decoded['yLabel'], 72),
       xAxis: xAxis,
       yAxis: yAxis,
+      colors: visualizationColors(decoded['colors']),
     );
   }
 
@@ -189,7 +197,9 @@ class ChatChart {
         min = math.min(min, n);
         max = math.max(max, n);
       }
-      samples.add(ChartSeries(name, values));
+      samples.add(
+        ChartSeries(name, values, color: visualizationColor(group['color'])),
+      );
     }
     if (min == max) {
       min -= .5;
@@ -216,12 +226,17 @@ class ChatChart {
       ],
       series: [
         for (final group in samples)
-          ChartSeries(group.name, _bin(group.values, min, max, width, bins)),
+          ChartSeries(
+            group.name,
+            _bin(group.values, min, max, width, bins),
+            color: group.color,
+          ),
       ],
       xLabel: _label(json['xLabel'], 72),
       yLabel: _label(json['yLabel'], 72),
       xAxis: xAxis,
       yAxis: yAxis,
+      colors: visualizationColors(json['colors']),
     );
   }
 

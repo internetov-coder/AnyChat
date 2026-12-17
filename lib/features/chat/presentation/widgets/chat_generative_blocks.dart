@@ -3,6 +3,7 @@ import 'package:markdown/markdown.dart' as md;
 
 import '../../domain/chat_chart.dart';
 import '../../domain/chat_math.dart';
+import '../../domain/chat_mermaid.dart';
 import '../../domain/chat_svg.dart';
 import '../../domain/chat_ui.dart';
 import 'chat_chart_card.dart';
@@ -83,7 +84,9 @@ class GenerativeBlockCache {
             return ChatSvg(source: svg);
           }
         case 'mermaid':
-          return ChatDiagram(source: source, fallback: fallback);
+          if (ChatMermaid.parse(source) case final diagram?) {
+            return ChatDiagram(diagram: diagram, fallback: fallback);
+          }
       }
       return fallback;
     });

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'chat_math.dart';
+import 'visualization_color.dart';
 
 enum ChatUiKind {
   text,
@@ -109,7 +110,7 @@ class UiGallery extends ChatUiNode {
 class UiMap extends ChatUiNode {
   const UiMap(this.title, this.markers) : super(ChatUiKind.map);
   final String title;
-  final List<({double lat, double lon, String label})> markers;
+  final List<({double lat, double lon, String label, int? color})> markers;
 }
 
 class ChatUiDocument {
@@ -371,11 +372,12 @@ class _Schema {
         return UiMap(
           string(data['title']),
           list(data['markers'], 1, 32).map((raw) {
-            final point = object(raw, ['lat', 'lon', 'label']);
+            final point = object(raw, ['lat', 'lon', 'label', 'color']);
             return (
               lat: number(point['lat'], -90, 90),
               lon: number(point['lon'], -180, 180),
               label: string(point['label']),
+              color: visualizationColor(point['color']),
             );
           }).toList(),
         );

@@ -200,3 +200,48 @@ const _attributes = {
   'xml:space',
   'color',
 };
+
+/// Adds paint only where an SVG leaves it implicit. Explicit and inherited
+/// fills, strokes and gradient references keep their original values.
+String paletteChatSvg(String source, List<String> palette, String ink) {
+  final root = XmlDocument.parse(source).rootElement;
+  var index = 0;
+  for (final element in root.descendantElements) {
+    final tag = element.name.local;
+    if (!_drawable.contains(tag) && tag != 'text') continue;
+    final chain = [element]
+        .followedBy(element.ancestors.whereType<XmlElement>());
+    if (chain.any((node) => _definitionTags.contains(node.name.local))) {
+      continue;
+    }
+    if (chain.any(
+      (node) =>
+          node.getAttribute('fill') != null ||
+          node.getAttribute('stroke') != null,
+    )) {
+      continue;
+    }
+    if (tag == 'text') {
+      element.setAttribute('fill', ink);
+    } else {
+      final color = palette[index++ % palette.length];
+      if (tag == 'line' || tag == 'polyline') {
+        element.setAttribute('stroke', color);
+        element.setAttribute('fill', 'none');
+      } else {
+        element.setAttribute('fill', color);
+      }
+    }
+  }
+  return root.toXmlString();
+}
+
+const _drawable = {
+  'path',
+  'rect',
+  'circle',
+  'ellipse',
+  'line',
+  'polygon',
+  'polyline',
+};

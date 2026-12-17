@@ -12,6 +12,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.util.ArrayDeque
@@ -23,6 +24,7 @@ class MermaidRenderer(private val context: Context) {
     private data class Work(
         val source: String,
         val dark: Boolean,
+        val colors: List<String>,
         val result: MethodChannel.Result,
     )
 
@@ -56,7 +58,13 @@ class MermaidRenderer(private val context: Context) {
             result.error("diagram", "Invalid or unavailable diagram", null)
             return
         }
-        pending.add(Work(source, call.argument<Boolean>("dark") == true, result))
+        val colors = call.argument<List<*>>("colors").orEmpty().take(12)
+        val hex = Regex("#[a-fA-F0-9]{6}")
+        if (colors.size != 12 || colors.any { it !is String || !hex.matches(it) }) {
+            result.error("diagram", "Invalid diagram palette", null)
+            return
+        }
+        pending.add(Work(source, call.argument<Boolean>("dark") == true, colors.filterIsInstance<String>(), result))
         runNext()
     }
 
@@ -149,7 +157,8 @@ class MermaidRenderer(private val context: Context) {
         val job = current ?: return
         val web = view ?: return
         val encoded = JSONObject.quote(job.source).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
-        web.evaluateJavascript("window.anyChatRender($encoded, ${job.dark}); true") {
+        val palette = JSONArray(job.colors).toString()
+        web.evaluateJavascript("window.anyChatRender($encoded, ${job.dark}, $palette); true") {
             if (current === job && view === web) poll(web, job)
         }
     }

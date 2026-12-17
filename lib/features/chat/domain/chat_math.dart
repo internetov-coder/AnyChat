@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'visualization_color.dart';
+
 typedef MathPoint = ({double x, double y});
 typedef MathVariable = ({String name, double min, double max, double value});
 
@@ -126,6 +128,10 @@ class _Expression {
   }
 }
 
+typedef MathCurve = ({String label, MathFormula formula, int? color});
+typedef MathMarker = ({String? label, MathPoint position, int? color});
+typedef MathShape = ({List<MathPoint> vertices, bool closed, int? color});
+
 class ChatMathPlane {
   const ChatMathPlane(
     this.title,
@@ -137,10 +143,10 @@ class ChatMathPlane {
   );
   final String title;
   final (double, double, double, double) bounds;
-  final List<({String label, MathFormula formula})> curves;
+  final List<MathCurve> curves;
   final List<MathVariable> variables;
-  final List<({String label, MathPoint position})> points;
-  final List<({List<MathPoint> vertices, bool closed})> shapes;
+  final List<MathMarker> points;
+  final List<MathShape> shapes;
 
   static ChatMathPlane? parse(String source) {
     if (source.length > 16000) return null;
@@ -156,9 +162,9 @@ class ChatMathPlane {
       final markers = _list(json['points'], 40);
       final geometry = _list(json['shapes'], 12);
       final variables = <MathVariable>[];
-      final curves = <({String label, MathFormula formula})>[];
-      final points = <({String label, MathPoint position})>[];
-      final shapes = <({List<MathPoint> vertices, bool closed})>[];
+      final curves = <MathCurve>[];
+      final points = <MathMarker>[];
+      final shapes = <MathShape>[];
       final names = {'x'};
       for (final raw in params) {
         final p = raw as Map<String, dynamic>;
@@ -185,13 +191,15 @@ class ChatMathPlane {
         curves.add((
           label: _label(f['label'] ?? formula.source),
           formula: formula,
+          color: visualizationColor(f['color']),
         ));
       }
       for (final raw in markers) {
         final p = raw as Map<String, dynamic>;
         points.add((
-          label: _label(p['label']),
+          label: p['label'] == null ? null : _label(p['label']),
           position: _point([p['x'], p['y']]),
+          color: visualizationColor(p['color']),
         ));
       }
       for (final raw in geometry) {
@@ -204,6 +212,7 @@ class ChatMathPlane {
           if (rx <= 0 || ry <= 0) return null;
           shapes.add((
             closed: true,
+            color: visualizationColor(p['color']),
             vertices: [
               for (var i = 0; i < 72; i++)
                 (
@@ -218,7 +227,11 @@ class ChatMathPlane {
               (type == 'segment' && vertices.length != 2)) {
             return null;
           }
-          shapes.add((vertices: vertices, closed: type == 'polygon'));
+          shapes.add((
+            vertices: vertices,
+            closed: type == 'polygon',
+            color: visualizationColor(p['color']),
+          ));
         } else {
           return null;
         }

@@ -2,6 +2,18 @@
 
 Components are rendered from the assistant's stored Markdown. The source of a closed block stays in history, exports and backups. Control edits and quiz answers live in the open message. Code and diagrams can be saved from the message.
 
+## Data colors
+
+Plot colors, diagram accents and map markers have a dedicated palette. Material 3 supplies the card, controls, axis labels and grid styling. Color fields accept `#RRGGBB` or `#RGB`, with an optional `#`.
+
+| Format | Color fields |
+| --- | --- |
+| `anychat-chart` | Use `series[].color` for a line, bar, scatter or histogram series. The top-level `colors` array sets colors by series or pie slice. In heatmaps it defines an ordered gradient from low to high, with optional per-row `series[].color` for the high end. |
+| `anychat-math` | Each function, point and shape accepts `color`. A point can omit `label`. |
+| `mermaid` | Use standard `style` / `classDef` declarations or provide a JSON block such as `{"source":"flowchart LR\nA-->B","colors":["#1261BD","#B84608"]}`. |
+| `anychat-ui` | Map markers accept `color` alongside `lat`, `lon` and `label`. |
+| `svg` | Explicit or inherited fills, strokes and local gradients are preserved. Local shapes with implicit paint get palette colors. |
+
 ## Charts
 
 `anychat-chart` continues to accept the original line, bar and pie schemas. Scatter charts use a shared numeric `x` array. Heatmaps use series for rows and labels for columns. Raw histograms accept series of samples and optionally `bins`. Axis names are `xLabel` and `yLabel`. Numeric axes support optional `min`, `max` and `ticks` inside `xAxis` or `yAxis`. Tapping or hovering on a chart selects the data shown under the plot. The data action opens all values.
@@ -17,7 +29,7 @@ Use a `mermaid` fence for flowcharts, sequence, class, ER, mind-map and state di
 LaTeX supports inline `$…$` or `\(…\)` and display `$$…$$` or `\[…\]`. Wide equations scroll horizontally.
 
 ```anychat-math
-{"title":"Parabolas","bounds":[-4,4,-6,6],"functions":[{"label":"y = ax²","formula":"a*x^2"},{"label":"y = x","formula":"x"}],"coefficients":[{"name":"a","min":-2,"max":2,"value":1}],"points":[{"label":"Origin","x":0,"y":0}],"shapes":[{"type":"circle","center":[0,0],"radius":1}]}
+{"title":"Compare two functions","bounds":[-4,4,-6,6],"functions":[{"label":"y = ax²","formula":"a*x^2","color":"#1261BD"},{"label":"y = x","formula":"x","color":"#B84608"}],"coefficients":[{"name":"a","min":-2,"max":2,"value":1}],"points":[{"label":"Origin","x":0,"y":0}],"shapes":[{"type":"circle","center":[0,0],"radius":1}]}
 ```
 
 Use explicit multiplication in formulas. Supported operations include `+`, `-`, `*`, `/`, `%`, `^`, parentheses, `pi`, `e`, and ordinary trigonometric, logarithmic and rounding functions. Shape types are `segment`, `polyline`, `polygon`, `circle` and `ellipse`. SVG fences accept self-contained vector shapes, paths and local gradients.

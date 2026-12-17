@@ -7,6 +7,9 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/widgets/expressive_loader.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../domain/chat_mermaid.dart';
+import '../../domain/chat_svg.dart';
+import 'visualization_palette.dart';
 
 Future<void> exportChatBlock(
   BuildContext context,
@@ -34,8 +37,8 @@ Future<void> exportChatBlock(
 }
 
 class ChatDiagram extends StatefulWidget {
-  const ChatDiagram({super.key, required this.source, required this.fallback});
-  final String source;
+  const ChatDiagram({super.key, required this.diagram, required this.fallback});
+  final ChatMermaid diagram;
   final Widget fallback;
 
   @override
@@ -44,25 +47,43 @@ class ChatDiagram extends StatefulWidget {
 
 class _ChatDiagramState extends State<ChatDiagram> {
   static const _channel = MethodChannel('anychat/mermaid');
-  static final _renders = <(String, bool), Future<Uint8List?>>{};
+  static final _renders = <(String, Brightness, String), Future<Uint8List?>>{};
   late Future<Uint8List?> _future;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final input = (
-      widget.source,
-      Theme.of(context).brightness == Brightness.dark,
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatDiagram oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.diagram != widget.diagram) _load();
+  }
+
+  void _load() {
+    final brightness = Theme.of(context).brightness;
+    final colors = VisualizationPalette(brightness)
+        .hexColors(widget.diagram.colors);
+    final input = (widget.diagram.source, brightness, colors.join(','));
+    _future = _renders.putIfAbsent(
+      input,
+      () => _render(widget.diagram.source, brightness, colors),
     );
-    _future = _renders.putIfAbsent(input, () => _render(input));
     if (_renders.length > 9) _renders.remove(_renders.keys.first);
   }
 
-  static Future<Uint8List?> _render((String, bool) input) async {
+  static Future<Uint8List?> _render(
+    String source,
+    Brightness brightness,
+    List<String> colors,
+  ) async {
     try {
       return await _channel.invokeMethod<Uint8List>('render', {
-        'source': input.$1,
-        'dark': input.$2,
+        'source': source,
+        'dark': brightness == Brightness.dark,
+        'colors': colors,
       });
     } on PlatformException {
       return null;
@@ -100,20 +121,29 @@ class ChatSvg extends StatelessWidget {
   const ChatSvg({super.key, required this.source});
   final String source;
   @override
-  Widget build(BuildContext context) => _VisualCard(
-    label: 'SVG',
-    icon: Icons.polyline_outlined,
-    filename: 'anychat-vector.svg',
-    mime: 'image/svg+xml',
-    bytes: utf8.encode(source),
-    visual: SvgPicture.string(
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = VisualizationPalette(theme.brightness);
+    final svg = paletteChatSvg(
       source,
-      fit: BoxFit.contain,
-      semanticsLabel: 'SVG',
-      errorBuilder: (context, error, stack) =>
-          Center(child: Text(AppLocalizations.of(context).genInvalid)),
-    ),
-  );
+      palette.hexColors(const []),
+      visualizationHex(theme.colorScheme.onSurface),
+    );
+    return _VisualCard(
+      label: 'SVG',
+      icon: Icons.polyline_outlined,
+      filename: 'anychat-vector.svg',
+      mime: 'image/svg+xml',
+      bytes: utf8.encode(svg),
+      visual: SvgPicture.string(
+        svg,
+        fit: BoxFit.contain,
+        semanticsLabel: 'SVG',
+        errorBuilder: (context, error, stack) =>
+            Center(child: Text(AppLocalizations.of(context).genInvalid)),
+      ),
+    );
+  }
 }
 
 class _VisualCard extends StatelessWidget {

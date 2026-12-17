@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../../../core/widgets/expressive_loader.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../domain/chat_ui.dart';
+import 'visualization_palette.dart';
 
 class ChatNativeUi extends StatefulWidget {
   const ChatNativeUi({super.key, required this.document});
@@ -439,6 +440,30 @@ class _MapPanel extends StatefulWidget {
 class _MapPanelState extends State<_MapPanel> {
   static Future<Path>? _world;
   final _transform = TransformationController();
+  final _viewport = GlobalKey();
+
+  void _zoom(double factor) {
+    final viewport = _viewport.currentContext?.findRenderObject() as RenderBox?;
+    if (viewport == null) return;
+    final center = viewport.size.center(Offset.zero);
+    final scene = _transform.toScene(center);
+    final scale = (_transform.value.getMaxScaleOnAxis() * factor).clamp(
+      1.0,
+      12.0,
+    );
+    final dx = (center.dx - scene.dx * scale).clamp(
+      viewport.size.width * (1 - scale),
+      0.0,
+    );
+    final dy = (center.dy - scene.dy * scale).clamp(
+      viewport.size.height * (1 - scale),
+      0.0,
+    );
+    _transform.value = Matrix4.identity()
+      ..translateByDouble(dx, dy, 0, 1)
+      ..scaleByDouble(scale, scale, 1, 1);
+  }
+
   int? _active;
 
   static Future<Path> _loadLand() async {
@@ -477,7 +502,13 @@ class _MapPanelState extends State<_MapPanel> {
     final theme = Theme.of(context);
     final l = AppLocalizations.of(context);
     final map = widget.map;
-    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final palette = VisualizationPalette(theme.brightness);
+    final markerColors = palette.resolve([
+      for (final marker in map.markers) marker.color,
+    ]);
+    final water = dark ? const Color(0xff192935) : const Color(0xffeaf5fb);
+    final land = dark ? const Color(0xff3b5550) : const Color(0xffd6e4cd);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,
@@ -486,6 +517,7 @@ class _MapPanelState extends State<_MapPanel> {
         ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: AspectRatio(
+            key: _viewport,
             aspectRatio: 2,
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -494,7 +526,7 @@ class _MapPanelState extends State<_MapPanel> {
                   transformationController: _transform,
                   maxScale: 12,
                   child: ColoredBox(
-                    color: scheme.surfaceContainerHighest,
+                    color: water,
                     child: FutureBuilder<Path>(
                       future: _world ??= _loadLand(),
                       builder: (context, snapshot) {
@@ -508,10 +540,7 @@ class _MapPanelState extends State<_MapPanel> {
                           fit: StackFit.expand,
                           children: [
                             CustomPaint(
-                              painter: _LandPainter(
-                                snapshot.data!,
-                                scheme.secondaryContainer,
-                              ),
+                              painter: _LandPainter(snapshot.data!, land),
                             ),
                             for (final (index, marker) in map.markers.indexed)
                               Positioned(
@@ -535,9 +564,7 @@ class _MapPanelState extends State<_MapPanel> {
                                       child: Icon(
                                         Icons.place_rounded,
                                         size: _active == index ? 22 : 16,
-                                        color: _active == index
-                                            ? scheme.error
-                                            : scheme.primary,
+                                        color: markerColors[index],
                                       ),
                                     ),
                                   ),
@@ -559,6 +586,16 @@ class _MapPanelState extends State<_MapPanel> {
           children: [
             Expanded(
               child: Text('Natural Earth', style: theme.textTheme.labelSmall),
+            ),
+            IconButton(
+              tooltip: l.genZoomOut,
+              onPressed: () => _zoom(1 / 1.5),
+              icon: const Icon(Icons.remove_rounded),
+            ),
+            IconButton(
+              tooltip: l.genZoomIn,
+              onPressed: () => _zoom(1.5),
+              icon: const Icon(Icons.add_rounded),
             ),
             IconButton(
               tooltip: l.genReset,

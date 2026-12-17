@@ -6,6 +6,7 @@ import 'package:intl/intl.dart' show NumberFormat;
 
 import '../../../../l10n/app_localizations.dart';
 import '../../domain/chat_chart.dart';
+import 'visualization_palette.dart';
 
 class ChatChartCard extends StatefulWidget {
   const ChatChartCard({super.key, required this.chart});
@@ -58,16 +59,22 @@ class _ChatChartCardState extends State<ChatChartCard> {
       return label == x ? 'x = $x' : '$label · x = $x';
     }
 
-    final palette = [
-      color.primary,
-      color.tertiary,
-      color.secondary,
-      color.error,
-      color.inversePrimary,
-      color.onTertiaryContainer,
-      color.onSecondaryContainer,
-      color.outline,
-    ];
+    final palette = VisualizationPalette(theme.brightness);
+    final dataColors = palette.resolve(
+      pie
+          ? [
+              for (final (i, _) in chart.labels.indexed)
+                chart.colors.elementAtOrNull(i) ??
+                    (i == 0 ? chart.series.single.color : null),
+            ]
+          : [
+              for (final (i, series) in chart.series.indexed)
+                series.color ?? chart.colors.elementAtOrNull(i),
+            ],
+    );
+    final heat = chart.type == ChatChartType.heatmap
+        ? _HeatScale(chart, palette.heatColors(chart.colors))
+        : null;
     String summary(int index) => [
       pointLabel(index),
       for (final series in chart.series)
@@ -131,7 +138,9 @@ class _ChatChartCardState extends State<ChatChartCard> {
                 final size = Size(constraints.maxWidth, height);
                 final painter = _ChartPainter(
                   chart,
-                  palette,
+                  dataColors,
+                  heat,
+                  color.surfaceContainerLow,
                   color.outlineVariant,
                   color.onSurfaceVariant,
                   theme.textTheme.labelSmall ?? const TextStyle(fontSize: 11),
@@ -200,8 +209,8 @@ class _ChatChartCardState extends State<ChatChartCard> {
                             Icons.circle,
                             size: 8,
                             color:
-                                palette[(pie ? _active : index) %
-                                    palette.length],
+                                heat?.color(series, series.values[_active]) ??
+                                dataColors[pie ? _active : index],
                           ),
                           const SizedBox(width: 5),
                           Flexible(
@@ -289,6 +298,8 @@ class _ChartPainter extends CustomPainter {
   const _ChartPainter(
     this.chart,
     this.colors,
+    this.heat,
+    this.background,
     this.grid,
     this.ink,
     this.style,
@@ -298,6 +309,8 @@ class _ChartPainter extends CustomPainter {
 
   final ChatChart chart;
   final List<Color> colors;
+  final _HeatScale? heat;
+  final Color background;
   final Color grid;
   final Color ink;
   final TextStyle style;
@@ -358,6 +371,7 @@ class _ChartPainter extends CustomPainter {
     );
     for (final (index, series) in chart.series.indexed) {
       final paint = Paint()..color = colors[index];
+      final border = visualizationOutline(colors[index], background);
       if (bar) {
         final slot = bounds.width / chart.labels.length;
         final width = (slot * .76 / chart.series.length).clamp(.5, 24.0);
@@ -371,33 +385,47 @@ class _ChartPainter extends CustomPainter {
             px + width * .88,
             math.max(a, b),
           );
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(rect, const Radius.circular(3)),
-            paint,
-          );
+          final bar = RRect.fromRectAndRadius(rect, const Radius.circular(3));
+          if (border != null && !rect.isEmpty) {
+            canvas.drawRRect(bar.inflate(1), Paint()..color = border);
+          }
+          canvas.drawRRect(bar, paint);
         }
       } else if (scatter) {
         for (final (i, value) in series.values.indexed) {
-          canvas.drawCircle(Offset(x(i), y(value)), i == active ? 5 : 3, paint);
+          final point = Offset(x(i), y(value));
+          final radius = i == active ? 5.0 : 3.0;
+          if (border != null) {
+            canvas.drawCircle(point, radius + 1, Paint()..color = border);
+          }
+          canvas.drawCircle(point, radius, paint);
         }
       } else {
         final path = Path()..moveTo(x(0), y(series.values[0]));
         for (var i = 1; i < series.values.length; i++) {
           path.lineTo(x(i), y(series.values[i]));
         }
+        paint
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round;
+        final marker = Offset(x(active), y(series.values[active]));
+        if (border != null) {
+          canvas.drawPath(
+            path,
+            paint
+              ..strokeWidth = 4.25
+              ..color = border,
+          );
+          canvas.drawCircle(marker, 5, Paint()..color = border);
+        }
         canvas.drawPath(
           path,
           paint
-            ..style = PaintingStyle.stroke
             ..strokeWidth = 2.25
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round,
+            ..color = colors[index],
         );
-        canvas.drawCircle(
-          Offset(x(active), y(series.values[active])),
-          4,
-          paint..style = PaintingStyle.fill,
-        );
+        canvas.drawCircle(marker, 4, paint..style = PaintingStyle.fill);
       }
     }
     canvas.restore();
@@ -460,6 +488,18 @@ class _ChartPainter extends CustomPainter {
       final sweep = value / total * 2 * math.pi;
       if (sweep > 0) {
         final gap = math.min(.035, sweep * .25);
+        final stroke = radius * (i == active ? .52 : .39);
+        if (visualizationOutline(colors[i], background) case final outline?) {
+          canvas.drawArc(
+            ring,
+            start + gap / 2,
+            sweep - gap,
+            false,
+            paint
+              ..color = outline
+              ..strokeWidth = stroke + 2,
+          );
+        }
         canvas.drawArc(
           ring,
           start + gap / 2,
@@ -467,7 +507,7 @@ class _ChartPainter extends CustomPainter {
           false,
           paint
             ..color = colors[i]
-            ..strokeWidth = radius * (i == active ? .52 : .39),
+            ..strokeWidth = stroke,
         );
       }
       start += sweep;
@@ -557,7 +597,6 @@ class _ChartPainter extends CustomPainter {
   }
 
   void _heatmap(Canvas canvas, Size size, Rect bounds) {
-    final (min, max) = _range();
     final width = bounds.width / chart.labels.length;
     final height = bounds.height / chart.series.length;
     for (final (row, group) in chart.series.indexed) {
@@ -568,7 +607,6 @@ class _ChartPainter extends CustomPainter {
         maxWidth: 38,
       );
       for (final (col, value) in group.values.indexed) {
-        final fraction = ((value - min) / (max - min)).clamp(0.0, 1.0);
         final rect = Rect.fromLTWH(
           bounds.left + col * width,
           bounds.top + row * height,
@@ -579,11 +617,7 @@ class _ChartPainter extends CustomPainter {
           rect.deflate(math.min(.9, width / 4)),
           const Radius.circular(3),
         );
-        canvas.drawRRect(
-          cell,
-          Paint()
-            ..color = Color.lerp(grid, colors.first, .14 + fraction * .86)!,
-        );
+        canvas.drawRRect(cell, Paint()..color = heat!.color(group, value));
         if (col == active) {
           canvas.drawRRect(
             cell,
@@ -628,9 +662,40 @@ class _ChartPainter extends CustomPainter {
   bool shouldRepaint(covariant _ChartPainter oldDelegate) =>
       oldDelegate.chart != chart ||
       !listEquals(oldDelegate.colors, colors) ||
+      !listEquals(oldDelegate.heat?.colors, heat?.colors) ||
       oldDelegate.active != active ||
+      oldDelegate.background != background ||
       oldDelegate.grid != grid ||
       oldDelegate.ink != ink ||
       oldDelegate.style != style ||
       oldDelegate.format.locale != format.locale;
+}
+
+class _HeatScale {
+  _HeatScale(ChatChart chart, this.colors) {
+    final values = chart.series.expand((row) => row.values);
+    final lower = values.reduce(math.min);
+    final upper = values.reduce(math.max);
+    min = chart.yAxis?.min ?? lower;
+    max = chart.yAxis?.max ?? upper;
+    if (min >= max) {
+      if (chart.yAxis?.max != null) {
+        min = max - 1;
+      } else {
+        max = min + 1;
+      }
+    }
+  }
+
+  final List<Color> colors;
+  late double min, max;
+
+  Color color(ChartSeries group, double value) {
+    final progress = ((value - min) / (max - min)).clamp(0.0, 1.0);
+    if (group.color case final override?) {
+      final end = Color(override);
+      return Color.lerp(colors.first, end, progress)!;
+    }
+    return heatValue(colors, progress);
+  }
 }
