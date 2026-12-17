@@ -397,5 +397,22 @@
         "type": "String"
       }
     }
-  }
+  },
+  "genPreparing": "Подготовка интерактивного блока…",
+  "genZoomIn": "Приблизить",
+  "genZoomOut": "Отдалить",
+  "genReset": "Сбросить вид",
+  "genInvalid": "Не удалось отобразить содержимое",
+  "genShowValues": "Показать значения формы",
+  "genCorrect": "Верно",
+  "genIncorrect": "Неверно",
+  "genOn": "Вкл.",
+  "genOff": "Выкл.",
+  "genLoadImage": "Загрузить изображение",
+  "genPrevious": "Предыдущее изображение",
+  "genNext": "Следующее изображение",
+  "genFullscreen": "На весь экран",
+  "genExport": "Сохранить в файл",
+  "genCollapse": "Свернуть",
+  "genExpandCode": "Показать весь код"
 }

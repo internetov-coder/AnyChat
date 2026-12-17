@@ -397,5 +397,22 @@
         "type": "String"
       }
     }
-  }
+  },
+  "genPreparing": "Підготовка інтерактивного блока…",
+  "genZoomIn": "Наблизити",
+  "genZoomOut": "Віддалити",
+  "genReset": "Скинути вигляд",
+  "genInvalid": "Не вдалося відобразити вміст",
+  "genShowValues": "Показати значення форми",
+  "genCorrect": "Правильно",
+  "genIncorrect": "Неправильно",
+  "genOn": "Увімк.",
+  "genOff": "Вимк.",
+  "genLoadImage": "Завантажити зображення",
+  "genPrevious": "Попереднє зображення",
+  "genNext": "Наступне зображення",
+  "genFullscreen": "На весь екран",
+  "genExport": "Зберегти у файл",
+  "genCollapse": "Згорнути",
+  "genExpandCode": "Показати весь код"
 }

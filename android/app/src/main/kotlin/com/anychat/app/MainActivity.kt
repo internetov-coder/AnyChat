@@ -10,6 +10,7 @@ class MainActivity : FlutterActivity() {
     private var workspace: AgentWorkspace? = null
     private var environment: LinuxEnvironment? = null
     private var media: ChatMedia? = null
+    private var mermaid: MermaidRenderer? = null
     private var channels: List<MethodChannel> = emptyList()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -18,6 +19,7 @@ class MainActivity : FlutterActivity() {
         val workspace = AgentWorkspace(this).also { this.workspace = it }
         val environment = LinuxEnvironment(this).also { this.environment = it }
         val media = ChatMedia(this).also { this.media = it }
+        val mermaid = MermaidRenderer(this).also { this.mermaid = it }
         channels = listOf(
             MethodChannel(messenger, "anychat/skills").also { channel ->
                 channel.setMethodCallHandler { call, result ->
@@ -30,6 +32,9 @@ class MainActivity : FlutterActivity() {
             },
             MethodChannel(messenger, "anychat/environment").also {
                 it.setMethodCallHandler(environment::handle)
+            },
+            MethodChannel(messenger, "anychat/mermaid").also {
+                it.setMethodCallHandler(mermaid::handle)
             },
             MethodChannel(messenger, "anychat/chat-media").also {
                 it.setMethodCallHandler(media::handle)
@@ -48,6 +53,7 @@ class MainActivity : FlutterActivity() {
         workspace?.close()
         environment?.close()
         media?.close()
+        mermaid?.close()
         super.cleanUpFlutterEngine(flutterEngine)
     }
 }

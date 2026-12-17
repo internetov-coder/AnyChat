@@ -1,22 +1,29 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 const chatChartLanguage = 'anychat-chart';
 
-const chatChartInstructions = '''
-When the user asks for a chart or diagram of numeric data, put a fenced
-```anychat-chart JSON block in the answer so the chat can render it.
-Use this schema: {"type":"line|bar|pie","title":"Short title",
-"xLabel":"optional axis name","yLabel":"optional axis name",
-"labels":["A","B"],"series":[{"name":"Series","values":[2,4]}]}.
-Use up to 64 categories and four series. Each series has one finite numeric
-value per label. For a line chart you can add "x":[1,2] with strictly increasing
-numeric positions and use labels for their display. A pie chart takes one
-nonnegative series with a positive total and at most eight categories.
-Write chart labels in the user's language. Use the given data or clearly label
-illustrative data. Return plain JSON inside that fence without comments.
+const chatChartInstructions = r'''
+Use complete fenced blocks with these exact languages. Use given data or label examples. Localize labels.
+- anychat-chart: {"type":"line|bar|pie|scatter|histogram|heatmap","title":"...","labels":["A","B"],"series":[{"name":"...","values":[2,4]}]}. Optional xLabel, yLabel, xAxis/yAxis {"min":0,"max":5,"ticks":5}. Line and scatter can use numeric x; it must increase for lines and is required for scatter. For raw histograms omit labels and optionally set bins:10. Heatmap series are rows. Pie takes one nonnegative series with at most eight categories.
+- mermaid: flowchart, sequenceDiagram, classDiagram, erDiagram, mindmap, or stateDiagram-v2. Use standard source without frontmatter or directives.
+- LaTeX: $inline$ or \(inline\); $$display$$ or \[display\].
+- anychat-math: {"title":"...","bounds":[-10,10,-10,10],"functions":[{"label":"y = ax²","formula":"a*x^2"}],"coefficients":[{"name":"a","min":-3,"max":3,"value":1}],"points":[{"label":"O","x":0,"y":0}],"shapes":[{"type":"circle","center":[0,0],"radius":2}]}. Shapes also include ellipse with rx/ry and segment/polyline/polygon with vertices [[x,y],...]. Formulas use explicit *, /, %, ^, sin, cos, sqrt, exp and ln.
+- anychat-ui: {"version":1,"root":{...}}. All nodes have type plus these fields:
+  text(text); card/column/list/form(title optional, children); tabs(tabs:[{label,child}]);
+  slider(id,label,min,max,value,step optional); toggle(id,label,value); input(id,label,value,numeric optional);
+  button(label,action:{type:"reset"} or {type:"set",target:"controlId",value:1} or {type:"copy",value:"text"});
+  table(columns,rows); progress(label,value:0.5 or binding:"controlId");
+  calculator/simulation(title,formula,inputs:[slider or numeric input nodes]); formulas reference numeric control IDs;
+  quiz(question,options,answer:zero-based index,explanation);
+  gallery(title,images:[{url,label}]) with HTTPS URLs; map(title,markers:[{lat,lon,label}]) on an offline world map.
+- svg: self-contained SVG with standard paths, shapes and local gradients. No scripts, links, imports or foreign objects.
+Supply valid JSON only inside JSON fences. Explain the result in normal Markdown.
 ''';
 
-enum ChatChartType { line, bar, pie }
+enum ChatChartType { line, bar, pie, scatter, histogram, heatmap }
+
+typedef ChartAxis = ({double? min, double? max, int ticks});
 
 class ChartSeries {
   const ChartSeries(this.name, this.values);
@@ -34,6 +41,8 @@ class ChatChart {
     this.x,
     this.xLabel,
     this.yLabel,
+    this.xAxis,
+    this.yAxis,
   });
 
   final ChatChartType type;
@@ -43,6 +52,10 @@ class ChatChart {
   final List<double>? x;
   final String? xLabel;
   final String? yLabel;
+  final ChartAxis? xAxis;
+  final ChartAxis? yAxis;
+
+  bool get bars => type == ChatChartType.bar || type == ChatChartType.histogram;
 
   static ChatChart? tryParse(String source) {
     if (source.length > 24000) return null;
@@ -60,6 +73,9 @@ class ChatChart {
     final title = _label(decoded['title'], 140);
     final labels = decoded['labels'];
     final groups = decoded['series'];
+    if (type == ChatChartType.histogram && labels == null && title != null) {
+      return _histogram(title, groups, decoded);
+    }
     if (type == null ||
         title == null ||
         labels is! List ||
@@ -67,7 +83,7 @@ class ChatChart {
         labels.length > 64 ||
         groups is! List ||
         groups.isEmpty ||
-        groups.length > 4) {
+        groups.length > (type == ChatChartType.heatmap ? 12 : 4)) {
       return null;
     }
     final names = <String>[];
@@ -95,10 +111,22 @@ class ChatChart {
     List<double>? x;
     if (decoded['x'] != null) {
       x = _numbers(decoded['x'], labels.length);
-      if (type != ChatChartType.line || x == null) return null;
-      for (var i = 1; i < x.length; i++) {
-        if (x[i - 1] >= x[i]) return null;
+      if (x == null ||
+          (type != ChatChartType.line && type != ChatChartType.scatter)) {
+        return null;
       }
+      if (type == ChatChartType.line) {
+        for (var i = 1; i < x.length; i++) {
+          if (x[i - 1] >= x[i]) return null;
+        }
+      }
+    }
+    if (type == ChatChartType.scatter && x == null) return null;
+    final xAxis = _axis(decoded['xAxis']);
+    final yAxis = _axis(decoded['yAxis']);
+    if ((decoded['xAxis'] != null && xAxis == null) ||
+        (decoded['yAxis'] != null && yAxis == null)) {
+      return null;
     }
     return ChatChart(
       type: type,
@@ -108,7 +136,108 @@ class ChatChart {
       x: x,
       xLabel: _label(decoded['xLabel'], 72),
       yLabel: _label(decoded['yLabel'], 72),
+      xAxis: xAxis,
+      yAxis: yAxis,
     );
+  }
+
+  static ChartAxis? _axis(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final lo = raw['min'], hi = raw['max'], ticks = raw['ticks'] ?? 5;
+    bool valid(Object? n) => n is num && n.isFinite && n.abs() <= 1e12;
+    if ((lo != null && !valid(lo)) ||
+        (hi != null && !valid(hi)) ||
+        (lo is num && hi is num && lo >= hi) ||
+        ticks is! int ||
+        ticks < 2 ||
+        ticks > 9) {
+      return null;
+    }
+    return (
+      min: (lo as num?)?.toDouble(),
+      max: (hi as num?)?.toDouble(),
+      ticks: ticks,
+    );
+  }
+
+  static ChatChart? _histogram(
+    String title,
+    Object? groups,
+    Map<String, dynamic> json,
+  ) {
+    final bins = json['bins'] ?? 10;
+    if (bins is! int ||
+        bins < 2 ||
+        bins > 32 ||
+        groups is! List ||
+        groups.isEmpty ||
+        groups.length > 4) {
+      return null;
+    }
+    var min = double.infinity, max = double.negativeInfinity;
+    final samples = <ChartSeries>[];
+    for (final group in groups) {
+      if (group is! Map<String, dynamic>) return null;
+      final name = _label(group['name'], 72);
+      final raw = group['values'];
+      if (name == null || raw is! List || raw.isEmpty || raw.length > 1200) {
+        return null;
+      }
+      final values = _numbers(raw, raw.length);
+      if (values == null) return null;
+      for (final n in values) {
+        min = math.min(min, n);
+        max = math.max(max, n);
+      }
+      samples.add(ChartSeries(name, values));
+    }
+    if (min == max) {
+      min -= .5;
+      max += .5;
+    }
+    final xAxis = _axis(json['xAxis']);
+    final yAxis = _axis(json['yAxis']);
+    if ((json['xAxis'] != null && xAxis == null) ||
+        (json['yAxis'] != null && yAxis == null)) {
+      return null;
+    }
+    min = xAxis?.min ?? min;
+    max = xAxis?.max ?? max;
+    if (min >= max) return null;
+    final width = (max - min) / bins;
+    if (width <= 0 || !width.isFinite) return null;
+    String boundary(int i) =>
+        double.parse((min + i * width).toStringAsPrecision(8)).toString();
+    return ChatChart(
+      type: ChatChartType.histogram,
+      title: title,
+      labels: [
+        for (var i = 0; i < bins; i++) '${boundary(i)}–${boundary(i + 1)}',
+      ],
+      series: [
+        for (final group in samples)
+          ChartSeries(group.name, _bin(group.values, min, max, width, bins)),
+      ],
+      xLabel: _label(json['xLabel'], 72),
+      yLabel: _label(json['yLabel'], 72),
+      xAxis: xAxis,
+      yAxis: yAxis,
+    );
+  }
+
+  static List<double> _bin(
+    List<double> samples,
+    double min,
+    double max,
+    double width,
+    int bins,
+  ) {
+    final counts = List.filled(bins, 0.0);
+    for (final value in samples) {
+      if (value < min || value > max) continue;
+      counts[((value - min) / width).floor().clamp(0, bins - 1)]++;
+    }
+    return counts;
   }
 
   static String? _label(Object? value, int limit) {

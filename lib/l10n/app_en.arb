@@ -402,5 +402,22 @@
         "type": "String"
       }
     }
-  }
+  },
+  "genPreparing": "Preparing interactive content…",
+  "genZoomIn": "Zoom in",
+  "genZoomOut": "Zoom out",
+  "genReset": "Reset view",
+  "genInvalid": "Could not display this content",
+  "genShowValues": "Show form values",
+  "genCorrect": "Correct",
+  "genIncorrect": "Incorrect",
+  "genOn": "On",
+  "genOff": "Off",
+  "genLoadImage": "Load image",
+  "genPrevious": "Previous image",
+  "genNext": "Next image",
+  "genFullscreen": "Full screen",
+  "genExport": "Save to file",
+  "genCollapse": "Collapse",
+  "genExpandCode": "Show full code"
 }

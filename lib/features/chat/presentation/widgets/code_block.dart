@@ -1,18 +1,24 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:markdown/markdown.dart' as md;
 
-import '../../../../core/widgets/expressive_loader.dart';
 import '../../../../l10n/app_localizations.dart';
-import '../../domain/chat_chart.dart';
-import 'chat_chart_card.dart';
+import 'chat_generative_blocks.dart';
+import 'chat_visual_block.dart';
 
 class CodeBlockBuilder extends MarkdownElementBuilder {
-  CodeBlockBuilder({this.streaming = false, this.renderCharts = false});
+  CodeBlockBuilder({
+    this.streaming = false,
+    this.renderCharts = false,
+    this.generative,
+  });
 
   final bool streaming;
   final bool renderCharts;
+  final GenerativeBlockCache? generative;
 
   @override
   bool isBlockElement() => true;
@@ -35,23 +41,43 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
     final code = raw.endsWith('\n') ? raw.substring(0, raw.length - 1) : raw;
     final className = codeElement?.attributes['class'];
     final language = className != null && className.startsWith('language-')
-        ? className.substring('language-'.length)
+        ? className.substring('language-'.length).toLowerCase()
         : '';
-    final l10n = AppLocalizations.of(context);
-    if (renderCharts && language == chatChartLanguage) {
-      if (ChatChart.tryParse(code) case final chart?) {
-        return ChatChartCard(chart: chart);
+    final fallback = ChatCodeCard(code: code, language: language);
+    if (renderCharts && generativeLanguages.contains(language)) {
+      if (element.attributes['anychat-closed'] != '1') {
+        if (streaming) return const GenerativePending();
+        if (language != 'anychat-chart') return fallback;
       }
-      if (streaming) {
-        return Card(
-          child: ListTile(
-            leading: const ExpressiveLoader(size: 20),
-            title: Text(l10n.chartPreparing),
-          ),
-        );
-      }
+      return (generative ?? GenerativeBlockCache()).get(
+        language,
+        code,
+        fallback,
+      );
     }
-    if (code.isEmpty) return null;
+    return code.isEmpty ? null : fallback;
+  }
+}
+
+class ChatCodeCard extends StatefulWidget {
+  const ChatCodeCard({super.key, required this.code, required this.language});
+  final String code, language;
+  @override
+  State<ChatCodeCard> createState() => _ChatCodeCardState();
+}
+
+class _ChatCodeCardState extends State<ChatCodeCard> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final code = widget.code;
+    final language = widget.language;
+    final lines = const LineSplitter().convert(code);
+    final collapsible = lines.length > 20 || code.length > 1800;
+    final preview = collapsible && !_expanded;
+    final text = preview ? lines.take(16).join('\n') : code;
 
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -98,25 +124,78 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
                   },
                   icon: const Icon(Icons.content_copy_rounded, size: 16),
                 ),
+                IconButton(
+                  tooltip: l10n.genExport,
+                  onPressed: () => exportChatBlock(
+                    context,
+                    'anychat-code.${_extension(language)}',
+                    utf8.encode(code),
+                    mime: 'text/plain',
+                  ),
+                  icon: const Icon(Icons.download_rounded, size: 18),
+                ),
               ],
             ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(13, 11, 13, 13),
             child: Text.rich(
-              TextSpan(children: _spans(code, colors, language)),
+              TextSpan(
+                children: _spans(
+                  preview && text.length > 1500
+                      ? String.fromCharCodes(text.runes.take(1500))
+                      : text,
+                  colors,
+                  language,
+                ),
+              ),
               style: baseStyle,
               textDirection: TextDirection.ltr,
               softWrap: true,
             ),
           ),
+          if (collapsible)
+            TextButton.icon(
+              onPressed: () => setState(() => _expanded = !_expanded),
+              label: Text(_expanded ? l10n.genCollapse : l10n.genExpandCode),
+              icon: Icon(
+                _expanded
+                    ? Icons.expand_less_rounded
+                    : Icons.expand_more_rounded,
+              ),
+            ),
         ],
       ),
     );
   }
 
+  static String _extension(String language) => switch (language) {
+    'python' => 'py',
+    'javascript' => 'js',
+    'typescript' => 'ts',
+    'bash' || 'shell' => 'sh',
+    'kotlin' => 'kt',
+    'rust' => 'rs',
+    'markdown' => 'md',
+    'mermaid' => 'mmd',
+    _ => RegExp(r'^[a-z0-9]{1,12}$').hasMatch(language) ? language : 'txt',
+  };
+
   static final _token = RegExp(
-    r"""(?<comment>//[^\n]*|/\*[\s\S]*?\*/)|(?<string>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(?<number>\b\d+(?:\.\d+)?(?:[eE][-+]?\d+)?\b)|(?<keyword>\b(?:as|async|await|break|case|class|const|continue|def|do|else|enum|except|export|false|final|fn|for|from|function|if|import|in|interface|let|new|null|None|pass|return|self|struct|switch|throw|true|True|try|type|var|void|while|with|yield)\b)""",
+    r"""(?<comment><!--[\s\S]*?-->|//[^\n]*|/\*[\s\S]*?\*/)|(?<string>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(?<symbol></?[A-Za-z][\w:-]*|\b0[xX][a-fA-F0-9]+\b|\b[A-Za-z_]\w*(?=\s*\())|(?<number>\b\d+(?:\.\d+)?(?:[eE][-+]?\d+)?\b)|(?<keyword>\b(?:as|async|await|break|case|class|const|continue|def|do|else|enum|except|export|false|final|fn|for|from|function|if|import|in|interface|let|new|null|None|pass|return|self|struct|switch|throw|true|True|try|type|var|void|while|with|yield)\b)""",
+  );
+
+  static final _hashToken = RegExp(
+    _token.pattern.replaceFirst('(?<comment>', r'(?<comment>#[^\n]*|'),
+  );
+  static final _sqlToken = RegExp(
+    _token.pattern
+        .replaceFirst('(?<comment>', r'(?<comment>--[^\n]*|')
+        .replaceFirst(
+          '(?:as|async',
+          '(?:select|from|where|join|group|order|having|insert|update|create|table|limit|and|or|as|async',
+        ),
+    caseSensitive: false,
   );
 
   static List<TextSpan> _spans(
@@ -136,9 +215,27 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
         }.contains(language.toLowerCase())) {
       return [TextSpan(text: code)];
     }
+    final hash = const {
+      'python',
+      'py',
+      'bash',
+      'sh',
+      'shell',
+      'zsh',
+      'yaml',
+      'yml',
+      'ruby',
+      'rb',
+    }.contains(language);
+    final sql = language == 'sql';
+    final tokens = hash
+        ? _hashToken
+        : sql
+        ? _sqlToken
+        : _token;
     final spans = <TextSpan>[];
     var start = 0;
-    for (final match in _token.allMatches(code)) {
+    for (final match in tokens.allMatches(code)) {
       if (start < match.start) {
         spans.add(TextSpan(text: code.substring(start, match.start)));
       }
@@ -148,6 +245,8 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
           ? colors.tertiary
           : match.namedGroup('keyword') != null
           ? colors.primary
+          : match.namedGroup('symbol') != null
+          ? colors.onTertiaryContainer
           : colors.secondary;
       spans.add(
         TextSpan(

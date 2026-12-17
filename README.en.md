@@ -96,3 +96,5 @@ GitHub Actions builds the APK, checks its signature, and publishes alpha release
 ## License
 
 [MIT](LICENSE)
+
+[Interactive answer formats and examples](docs/generative-ui.md)

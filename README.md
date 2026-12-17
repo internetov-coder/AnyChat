@@ -96,3 +96,5 @@ GitHub Actions собирает и проверяет подпись APK для 
 ## Лицензия
 
 [MIT](LICENSE)
+
+[Форматы интерактивных ответов и примеры](docs/generative-ui.md)

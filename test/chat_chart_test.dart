@@ -31,14 +31,15 @@ void main() {
       ),
     );
     await tester.pumpWidget(reply(true));
-    expect(find.byType(MarkdownBody), findsNWidgets(2));
+    final markdown = find.byWidgetPredicate((widget) => widget is MarkdownBody);
+    expect(markdown, findsNWidgets(2));
     expect(find.text('100.'), findsOneWidget);
     final last = find.text('123.');
     expect(last, findsOneWidget);
     final position = tester.getTopLeft(last);
 
     await tester.pumpWidget(reply(false));
-    expect(find.byType(MarkdownBody), findsOneWidget);
+    expect(markdown, findsOneWidget);
     expect(tester.getTopLeft(last).dy, closeTo(position.dy, 1));
   });
 

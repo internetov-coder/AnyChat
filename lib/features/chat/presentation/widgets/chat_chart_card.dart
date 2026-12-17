@@ -39,7 +39,9 @@ class _ChatChartCardState extends State<ChatChartCard> {
     final pie = chart.type == ChatChartType.pie;
     final icon = switch (chart.type) {
       ChatChartType.line => Icons.show_chart_rounded,
-      ChatChartType.bar => Icons.bar_chart_rounded,
+      ChatChartType.bar || ChatChartType.histogram => Icons.bar_chart_rounded,
+      ChatChartType.scatter => Icons.scatter_plot_rounded,
+      ChatChartType.heatmap => Icons.grid_on_rounded,
       ChatChartType.pie => Icons.donut_large_rounded,
     };
     final locale = Localizations.localeOf(context).toLanguageTag();
@@ -60,6 +62,7 @@ class _ChatChartCardState extends State<ChatChartCard> {
     ];
     String summary(int index) => [
       chart.labels[index],
+      if (chart.x case final x?) 'x = ${number.format(x[index])}',
       for (final series in chart.series)
         '${series.name} · ${number.format(series.values[index])}',
     ].join('\n');
@@ -139,11 +142,17 @@ class _ChatChartCardState extends State<ChatChartCard> {
                       ? () => _select(_active + 1)
                       : null,
                   onDecrease: _active > 0 ? () => _select(_active - 1) : null,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapUp: (tap) =>
-                        _select(painter.indexAt(tap.localPosition, size)),
-                    child: CustomPaint(size: size, painter: painter),
+                  child: MouseRegion(
+                    onHover: (event) =>
+                        _select(painter.indexAt(event.localPosition, size)),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTapUp: (tap) =>
+                          _select(painter.indexAt(tap.localPosition, size)),
+                      onLongPressMoveUpdate: (tap) =>
+                          _select(painter.indexAt(tap.localPosition, size)),
+                      child: CustomPaint(size: size, painter: painter),
+                    ),
                   ),
                 );
               },
@@ -173,7 +182,9 @@ class _ChatChartCardState extends State<ChatChartCard> {
                   runSpacing: 6,
                   children: [
                     Text(
-                      chart.labels[_active],
+                      chart.x == null
+                          ? chart.labels[_active]
+                          : '${chart.labels[_active]} · x = ${number.format(chart.x![_active])}',
                       style: theme.textTheme.labelLarge,
                     ),
                     for (final (index, series) in chart.series.indexed)
@@ -183,7 +194,9 @@ class _ChatChartCardState extends State<ChatChartCard> {
                           Icon(
                             Icons.circle,
                             size: 8,
-                            color: palette[pie ? _active : index],
+                            color:
+                                palette[(pie ? _active : index) %
+                                    palette.length],
                           ),
                           const SizedBox(width: 5),
                           Flexible(
@@ -298,28 +311,24 @@ class _ChartPainter extends CustomPainter {
     }
 
     final bounds = _bounds(size);
-    final bar = chart.type == ChatChartType.bar;
-    var low = bar ? 0.0 : chart.series.first.values.first;
-    var high = low;
-    for (final group in chart.series) {
-      for (final value in group.values) {
-        low = math.min(low, value);
-        high = math.max(high, value);
-      }
+    if (chart.type == ChatChartType.heatmap) {
+      _heatmap(canvas, size, bounds);
+      return;
     }
-    if (low == high) {
-      final spread = math.max(low.abs() * .08, 1.0);
-      low -= spread;
-      high += spread;
-    }
+    final bar = chart.bars;
+    final scatter = chart.type == ChatChartType.scatter;
+    final (low, high) = _range();
+    final (xMin, xMax) = _xRange();
+    double x(int index) =>
+        bounds.left + _relativeX(index, xMin, xMax) * bounds.width;
     double y(double value) =>
         bounds.bottom - (value - low) / (high - low) * bounds.height;
-    double x(int index) => bounds.left + _relativeX(index) * bounds.width;
     final guide = Paint()
       ..color = grid
       ..strokeWidth = 1;
-    for (var i = 0; i <= 4; i++) {
-      final value = low + (high - low) * i / 4;
+    final ticks = (chart.yAxis?.ticks ?? 5) - 1;
+    for (var i = 0; i <= ticks; i++) {
+      final value = low + (high - low) * i / ticks;
       final vertical = y(value);
       canvas.drawLine(
         Offset(bounds.left, vertical),
@@ -333,6 +342,8 @@ class _ChartPainter extends CustomPainter {
         maxWidth: 38,
       );
     }
+    canvas.save();
+    canvas.clipRect(bounds.inflate(3));
     canvas.drawLine(
       Offset(x(active), bounds.top),
       Offset(x(active), bounds.bottom),
@@ -347,7 +358,7 @@ class _ChartPainter extends CustomPainter {
         final width = (slot * .76 / chart.series.length).clamp(.5, 24.0);
         for (var i = 0; i < series.values.length; i++) {
           final px = x(i) + (index - chart.series.length / 2) * width;
-          final a = y(0);
+          final a = y(0.0.clamp(low, high));
           final b = y(series.values[i]);
           final rect = Rect.fromLTRB(
             px,
@@ -359,6 +370,10 @@ class _ChartPainter extends CustomPainter {
             RRect.fromRectAndRadius(rect, const Radius.circular(3)),
             paint,
           );
+        }
+      } else if (scatter) {
+        for (final (i, value) in series.values.indexed) {
+          canvas.drawCircle(Offset(x(i), y(value)), i == active ? 5 : 3, paint);
         }
       } else {
         final path = Path()..moveTo(x(0), y(series.values[0]));
@@ -380,9 +395,32 @@ class _ChartPainter extends CustomPainter {
         );
       }
     }
+    canvas.restore();
+    if (chart.x != null && (chart.xAxis != null || scatter)) {
+      final ticks = (chart.xAxis?.ticks ?? 4) - 1;
+      for (var i = 0; i <= ticks; i++) {
+        _label(
+          canvas,
+          format.format(xMin + (xMax - xMin) * i / ticks),
+          Offset(bounds.left + bounds.width * i / ticks, bounds.bottom + 5),
+          maxWidth: math.min(52.0, bounds.width / (ticks + 1)),
+          centerWithin: size.width,
+        );
+      }
+      return;
+    }
+    _categories(canvas, size, bounds, x);
+  }
+
+  void _categories(
+    Canvas canvas,
+    Size size,
+    Rect bounds,
+    double Function(int) x,
+  ) {
     final last = chart.labels.length - 1;
     final middle = last ~/ 2;
-    final middlePosition = _relativeX(middle);
+    final middlePosition = (x(middle) - bounds.left) / bounds.width;
     final shown = {
       0,
       if (last >= 4 &&
@@ -446,24 +484,113 @@ class _ChartPainter extends CustomPainter {
     if (size.width < 64) return active;
     final bounds = _bounds(size);
     final ratio = (point.dx - bounds.left) / bounds.width;
+    final (xMin, xMax) = _xRange();
+    final (yMin, yMax) = _range();
     var nearest = 0;
-    for (var i = 1; i < chart.labels.length; i++) {
-      if ((_relativeX(i) - ratio).abs() < (_relativeX(nearest) - ratio).abs()) {
+    var best = double.infinity;
+    for (var i = 0; i < chart.labels.length; i++) {
+      final dx = (_relativeX(i, xMin, xMax) - ratio).abs() * bounds.width;
+      final distance = chart.type == ChatChartType.scatter
+          ? chart.series
+                .map((series) {
+                  final y =
+                      bounds.bottom -
+                      (series.values[i] - yMin) / (yMax - yMin) * bounds.height;
+                  return Offset(dx, y - point.dy).distanceSquared;
+                })
+                .reduce(math.min)
+          : dx;
+      if (distance < best) {
+        best = distance;
         nearest = i;
       }
     }
     return nearest;
   }
 
-  double _relativeX(int index) {
+  (double, double) _range() {
+    var low = chart.bars ? 0.0 : double.infinity;
+    var high = chart.bars ? 0.0 : double.negativeInfinity;
+    for (final group in chart.series) {
+      for (final n in group.values) {
+        low = math.min(low, n);
+        high = math.max(high, n);
+      }
+    }
+    return _withAxis(low, high, chart.yAxis);
+  }
+
+  (double, double) _xRange() {
+    final values = chart.x;
+    if (values == null) return (0.0, 1.0);
+    var min = values.first, max = min;
+    for (final n in values) {
+      min = math.min(min, n);
+      max = math.max(max, n);
+    }
+    return _withAxis(min, max, chart.xAxis);
+  }
+
+  static (double, double) _withAxis(double low, double high, ChartAxis? axis) {
+    final width = math.max(1.0, (high - low) * .08);
+    final min = axis?.min ?? low;
+    final max = axis?.max ?? high;
+    if (min < max) return (min, max);
+    if (axis?.min != null) return (min, min + width);
+    if (axis?.max != null) return (max - width, max);
+    return (min - width, max + width);
+  }
+
+  double _relativeX(int index, double xMin, double xMax) {
     final positions = chart.x;
     final count = chart.labels.length;
-    if (count == 1) return .5;
-    if (chart.type == ChatChartType.bar) return (index + .5) / count;
-    return positions == null
-        ? index / (count - 1)
-        : (positions[index] - positions.first) /
-              (positions.last - positions.first);
+    if (chart.bars || chart.type == ChatChartType.heatmap) {
+      return (index + .5) / count;
+    }
+    if (positions != null) return (positions[index] - xMin) / (xMax - xMin);
+    return count == 1 ? .5 : index / (count - 1);
+  }
+
+  void _heatmap(Canvas canvas, Size size, Rect bounds) {
+    final (min, max) = _range();
+    final width = bounds.width / chart.labels.length;
+    final height = bounds.height / chart.series.length;
+    for (final (row, group) in chart.series.indexed) {
+      _label(
+        canvas,
+        group.name,
+        Offset(0, bounds.top + height * (row + .5) - 6),
+        maxWidth: 38,
+      );
+      for (final (col, value) in group.values.indexed) {
+        final fraction = ((value - min) / (max - min)).clamp(0.0, 1.0);
+        final rect = Rect.fromLTWH(
+          bounds.left + col * width,
+          bounds.top + row * height,
+          width,
+          height,
+        );
+        final cell = RRect.fromRectAndRadius(
+          rect.deflate(math.min(.9, width / 4)),
+          const Radius.circular(3),
+        );
+        canvas.drawRRect(
+          cell,
+          Paint()
+            ..color = Color.lerp(grid, colors.first, .14 + fraction * .86)!,
+        );
+        if (col == active) {
+          canvas.drawRRect(
+            cell,
+            Paint()
+              ..color = ink
+              ..strokeWidth = 1.3
+              ..style = PaintingStyle.stroke,
+          );
+        }
+      }
+    }
+    _categories(canvas, size, bounds, (i) => bounds.left + (i + .5) * width);
   }
 
   void _label(

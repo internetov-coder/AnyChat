@@ -1,0 +1,91 @@
+import 'package:flutter/material.dart';
+import 'package:markdown/markdown.dart' as md;
+
+import '../../domain/chat_chart.dart';
+import '../../domain/chat_math.dart';
+import '../../domain/chat_svg.dart';
+import '../../domain/chat_ui.dart';
+import 'chat_chart_card.dart';
+import 'chat_math_plane.dart';
+import 'chat_native_ui.dart';
+import 'chat_visual_block.dart';
+
+const generativeLanguages = {
+  chatChartLanguage,
+  'anychat-math',
+  'anychat-ui',
+  'mermaid',
+  'svg',
+};
+
+final generativeOpening = RegExp(
+  '^ {0,3}(?:`{3,}|~{3,})(?:${generativeLanguages.join('|')})\\b',
+  multiLine: true,
+  caseSensitive: false,
+);
+
+/// Markdown normally treats the end of the stream as the end of a code block.
+class GenerativeFenceSyntax extends md.FencedCodeBlockSyntax {
+  const GenerativeFenceSyntax();
+
+  @override
+  md.Node parse(md.BlockParser parser) {
+    final opening = parser.current;
+    final marker = pattern.firstMatch(opening.content);
+    final node = super.parse(parser);
+    if (node is! md.Element || marker == null) return node;
+    final code = node.children?.whereType<md.Element>().firstOrNull;
+    final language = code?.attributes['class']?.toLowerCase();
+    if (!generativeLanguages.any((value) => language == 'language-$value')) {
+      return node;
+    }
+
+    final next = parser.isDone ? null : parser.current;
+    final end = next == null
+        ? parser.lines.length
+        : parser.lines.indexWhere((line) => identical(line, next));
+    if (end <= 0 || identical(opening, parser.lines[end - 1])) return node;
+    final close = parser.lines[end - 1].content;
+    final token = marker.namedGroup('backtick') ?? marker.namedGroup('tilde');
+    if (token != null &&
+        RegExp('^ {0,3}${token[0]}{${token.length},}[ \\t]*\$')
+            .hasMatch(close)) {
+      node.attributes['anychat-closed'] = '1';
+    }
+    return node;
+  }
+}
+
+class GenerativeBlockCache {
+  final _widgets = <(String, String), Widget>{};
+
+  Widget get(String language, String source, Widget fallback) {
+    final key = (language, source);
+    if (_widgets.length > 32 && !_widgets.containsKey(key)) {
+      _widgets.remove(_widgets.keys.first);
+    }
+    return _widgets.putIfAbsent(key, () {
+      switch (language) {
+        case chatChartLanguage:
+          if (ChatChart.tryParse(source) case final value?) {
+            return ChatChartCard(chart: value);
+          }
+        case 'anychat-math':
+          if (ChatMathPlane.parse(source) case final plane?) {
+            return ChatMathPlaneCard(plane: plane);
+          }
+        case 'anychat-ui':
+          if (ChatUiDocument.parse(source) case final document?) {
+            return ChatNativeUi(document: document);
+          }
+        case 'svg':
+          if (validatedChatSvg(source) case final svg?) {
+            return ChatSvg(source: svg);
+          }
+        case 'mermaid':
+          return ChatDiagram(source: source, fallback: fallback);
+      }
+      return fallback;
+    });
+  }
+}

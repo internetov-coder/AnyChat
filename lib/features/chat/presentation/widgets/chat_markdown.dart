@@ -4,6 +4,8 @@ import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../l10n/app_localizations.dart';
+import 'chat_generative_blocks.dart';
+import 'chat_latex.dart';
 import 'code_block.dart';
 
 class ChatMarkdown extends StatefulWidget {
@@ -36,6 +38,9 @@ class _ChatMarkdownState extends State<ChatMarkdown> {
   static final _nestedList = RegExp(r'<[ou]l(?:\s|>)');
 
   final _stable = <String>[];
+  final _generative = GenerativeBlockCache();
+  final _formulas = <(bool, String, TextStyle?), Widget>{};
+  static const _blockSyntaxes = [DisplayLatexSyntax(), GenerativeFenceSyntax()];
   int _offset = 0;
   int _retryAt = 1250;
 
@@ -48,7 +53,8 @@ class _ChatMarkdownState extends State<ChatMarkdown> {
   @override
   void didUpdateWidget(covariant ChatMarkdown oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.streaming || !widget.content.startsWith(oldWidget.content)) {
+    if ((!widget.streaming && !generativeOpening.hasMatch(widget.content)) ||
+        !widget.content.startsWith(oldWidget.content)) {
       _stable.clear();
       _offset = 0;
       _retryAt = 1250;
@@ -60,6 +66,8 @@ class _ChatMarkdownState extends State<ChatMarkdown> {
     source,
     extensionSet: md.ExtensionSet.gitHubFlavored,
     encodeHtml: false,
+    blockSyntaxes: _blockSyntaxes,
+    inlineSyntaxes: [InlineLatexSyntax()],
   );
 
   static bool _sameOrderedList(String whole, String head, String tail) {
@@ -92,6 +100,9 @@ class _ChatMarkdownState extends State<ChatMarkdown> {
     // structure and list numbering across the split.
     final head = tail.substring(0, cut);
     final rest = tail.substring(cut);
+    // Promote a whole interactive widget with its existing parent rather than
+    // moving an already visible block to a different Markdown fragment.
+    if (generativeOpening.hasMatch(rest)) return;
     final headHtml = _html(head);
     final restHtml = _html(rest);
     if (headHtml.isEmpty || restHtml.isEmpty) return;
@@ -187,10 +198,11 @@ class _ChatMarkdownState extends State<ChatMarkdown> {
       ),
     );
     Widget block(String data, {required Key key, required bool streaming}) =>
-        MarkdownBody(
+        _ChatMarkdownBody(
           key: key,
-          data: data,
-          fitContent: false,
+          data: streaming ? data : '$data\n',
+          blockSyntaxes: _blockSyntaxes,
+          inlineSyntaxes: [InlineLatexSyntax()],
           listItemCrossAxisAlignment: MarkdownListItemCrossAxisAlignment.start,
           onTapLink: (_, href, _) => _tapLink(context, href),
           bulletBuilder: (bullet) {
@@ -209,7 +221,18 @@ class _ChatMarkdownState extends State<ChatMarkdown> {
             );
           },
           builders: {
+            chatInlineMath: LatexBuilder(
+              display: false,
+              streaming: streaming,
+              cache: _formulas,
+            ),
+            chatDisplayMath: LatexBuilder(
+              display: true,
+              streaming: streaming,
+              cache: _formulas,
+            ),
             'pre': CodeBlockBuilder(
+              generative: _generative,
               streaming: streaming,
               renderCharts: widget.renderCharts,
             ),
@@ -223,10 +246,10 @@ class _ChatMarkdownState extends State<ChatMarkdown> {
         spacing: _blockSpacing,
         children: [
           for (final (index, data) in _stable.indexed)
-            block(data, key: ValueKey(('markdown', index)), streaming: false),
+            block(data, key: ValueKey(index), streaming: false),
           block(
             widget.content.substring(_offset),
-            key: ValueKey(('markdown-tail', _stable.length, widget.streaming)),
+            key: ValueKey(_stable.length),
             streaming: widget.streaming,
           ),
         ],
@@ -261,4 +284,25 @@ class _ChatMarkdownState extends State<ChatMarkdown> {
           .showSnackBar(SnackBar(content: Text(l10n.errUnknown(href))));
     }
   }
+}
+
+class _ChatMarkdownBody extends MarkdownBody {
+  const _ChatMarkdownBody({
+    super.key,
+    required super.data,
+    super.blockSyntaxes,
+    super.inlineSyntaxes,
+    super.listItemCrossAxisAlignment,
+    super.onTapLink,
+    super.bulletBuilder,
+    super.builders,
+    super.styleSheet,
+  }) : super(fitContent: false);
+
+  @override
+  Widget build(BuildContext context, List<Widget>? children) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: children ?? const [],
+  );
 }
