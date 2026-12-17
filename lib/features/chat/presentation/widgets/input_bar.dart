@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/expressive_loader.dart';
+
 import '../../../../core/widgets/choice_sheet.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../domain/models.dart';
@@ -136,7 +138,7 @@ class _InputBarState extends State<InputBar> {
         ? const SizedBox.square(
             key: ValueKey('send-pending'),
             dimension: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: ExpressiveLoader(size: 18),
           )
         : Icon(
             widget.canStop ? Icons.stop_rounded : Icons.arrow_upward_rounded,

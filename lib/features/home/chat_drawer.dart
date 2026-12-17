@@ -2,6 +2,9 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+
+import '../../core/widgets/expressive_loader.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app_providers.dart';
@@ -179,7 +182,7 @@ class _ChatDrawerState extends ConsumerState<ChatDrawer> {
               ),
             Expanded(
               child: chatsAsync.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
+                loading: () => const Center(child: ExpressiveLoader()),
                 error: (error, _) => Center(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(8),

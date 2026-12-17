@@ -44,16 +44,17 @@ void main() {
     final position = tester
         .state<ScrollableState>(find.byType(Scrollable))
         .position;
-    await tester.drag(find.byType(ListView), const Offset(0, 500));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 190));
     await tester.pumpAndSettle();
     expect(position.pixels, greaterThan(32));
-    final before = position.pixels;
+    final anchor = find.text('m17');
+    final before = tester.getTopLeft(anchor);
 
-    height.value = 300;
+    height.value = 265;
     await tester.pump();
     await tester.pump();
 
-    expect(position.pixels, closeTo(before, 1));
+    expect(tester.getTopLeft(anchor).dy, closeTo(before.dy, 1));
     await tester.tap(find.byTooltip('Jump to latest'));
     await tester.pumpAndSettle();
     expect(position.pixels, 0);
@@ -91,7 +92,7 @@ void main() {
       ),
     );
     expect(find.text('message 100').hitTestable(), findsOneWidget);
-    final scrollView = find.byType(ListView);
+    final scrollView = find.byType(CustomScrollView);
     final older = find.text('Load earlier messages');
     await tester.scrollUntilVisible(
       older,
@@ -104,6 +105,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(find.text('message 70')), before);
     expect(find.text('message 69').hitTestable(), findsOneWidget);
-    expect(tester.widget<ListView>(scrollView).reverse, isTrue);
+    expect(tester.widget<CustomScrollView>(scrollView).reverse, isTrue);
   });
 }

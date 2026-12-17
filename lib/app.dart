@@ -34,7 +34,7 @@ class AnyChatApp extends ConsumerWidget {
     final accentSeed = kAccentColors[settings.accentColor];
     final variant = switch (settings.accentColor) {
       'black' => DynamicSchemeVariant.monochrome,
-      'system' => DynamicSchemeVariant.neutral,
+      'system' => DynamicSchemeVariant.tonalSpot,
       _ => DynamicSchemeVariant.fidelity,
     };
     final lightScheme = ColorScheme.fromSeed(
@@ -95,7 +95,15 @@ class AnyChatApp extends ConsumerWidget {
       scaffoldBackgroundColor: scheme.surface,
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: scheme.primary,
+        circularTrackColor: scheme.secondaryContainer,
         linearTrackColor: scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(12),
+        trackGap: 3,
+        stopIndicatorColor: scheme.primary,
+        stopIndicatorRadius: 2,
+        // The pinned Flutter SDK keeps the legacy progress layout by default.
+        // ignore: deprecated_member_use
+        year2023: false,
       ),
       chipTheme: base.chipTheme.copyWith(
         side: BorderSide(color: scheme.outlineVariant),
@@ -192,7 +200,7 @@ class AnyChatApp extends ConsumerWidget {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size(48, 44),
-          shape: controlShape,
+          shape: const StadiumBorder(),
         ),
       ),
       inputDecorationTheme: InputDecorationThemeData(

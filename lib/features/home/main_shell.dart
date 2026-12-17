@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../core/widgets/expressive_loader.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/widgets/screen_notice.dart';
@@ -16,8 +19,7 @@ class MainShell extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final current = ref.watch(currentChatProvider);
     return current.when<Widget>(
-      loading: () =>
-          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      loading: () => const Scaffold(body: Center(child: ExpressiveLoader())),
       error: (error, _) => ChatScaffold(
         appBar: const ChatHeader(),
         body: Center(

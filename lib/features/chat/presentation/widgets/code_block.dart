@@ -3,18 +3,25 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import '../../../../core/widgets/expressive_loader.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../domain/chat_chart.dart';
+import 'chat_chart_card.dart';
 
-/// Custom `pre` builder: monospace card with soft-wrapped long lines.
-///
-/// Fenced blocks produced by models sometimes keep their fence markers
-/// (indented or nested fences the parser treats as plain code) - those
-/// stray fences are stripped here.
 class CodeBlockBuilder extends MarkdownElementBuilder {
-  CodeBlockBuilder();
+  CodeBlockBuilder({this.streaming = false, this.renderCharts = false});
+
+  final bool streaming;
+  final bool renderCharts;
 
   @override
   bool isBlockElement() => true;
+
+  // The Markdown builder needs an inline child to close its text frame.
+  // The code card replaces that frame at the end of the block.
+  @override
+  Widget visitText(md.Text text, TextStyle? preferredStyle) =>
+      const SizedBox.shrink();
 
   @override
   Widget? visitElementAfterWithContext(
@@ -23,51 +30,61 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
     TextStyle? preferredStyle,
     TextStyle? parentStyle,
   ) {
-    final theme = Theme.of(context);
-    final l10n = AppLocalizations.of(context);
-    final scheme = theme.colorScheme;
-    final code = _stripStrayFences(_textOf(element));
-    if (code.trim().isEmpty) return null;
     final codeElement = element.children?.whereType<md.Element>().firstOrNull;
+    final raw = (codeElement ?? element).textContent.replaceAll('\r\n', '\n');
+    final code = raw.endsWith('\n') ? raw.substring(0, raw.length - 1) : raw;
     final className = codeElement?.attributes['class'];
     final language = className != null && className.startsWith('language-')
         ? className.substring('language-'.length)
         : '';
-    final baseStyle = (preferredStyle ?? theme.textTheme.bodySmall)?.copyWith(
-      color: scheme.onSurface,
-      backgroundColor: Colors.transparent,
+    final l10n = AppLocalizations.of(context);
+    if (renderCharts && language == chatChartLanguage) {
+      if (ChatChart.tryParse(code) case final chart?) {
+        return ChatChartCard(chart: chart);
+      }
+      if (streaming) {
+        return Card(
+          child: ListTile(
+            leading: const ExpressiveLoader(size: 20),
+            title: Text(l10n.chartPreparing),
+          ),
+        );
+      }
+    }
+    if (code.isEmpty) return null;
+
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final baseStyle = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurface,
       fontFamily: 'monospace',
-      height: 1.45,
+      height: 1.55,
     );
-    return Container(
-      width: double.infinity,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        border: Border.all(color: scheme.outlineVariant),
-        borderRadius: BorderRadius.circular(18),
+    final title = language.isEmpty ? l10n.codeBlockLabel : language;
+    return Material(
+      color: colors.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(20),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
+        children: [
           ColoredBox(
-            color: scheme.surfaceContainerHigh,
+            color: colors.surfaceContainerHigh,
             child: Row(
               children: [
                 const SizedBox(width: 12),
-                Icon(
-                  Icons.code_rounded,
-                  size: 18,
-                  color: scheme.onSurfaceVariant,
-                ),
+                Icon(Icons.code_rounded, size: 18, color: colors.primary),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    language,
+                    title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colors.onSurfaceVariant,
                     ),
                   ),
                 ),
@@ -85,39 +102,62 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(code, style: baseStyle, softWrap: true),
+            padding: const EdgeInsets.fromLTRB(13, 11, 13, 13),
+            child: Text.rich(
+              TextSpan(children: _spans(code, colors, language)),
+              style: baseStyle,
+              textDirection: TextDirection.ltr,
+              softWrap: true,
+            ),
           ),
         ],
       ),
     );
   }
 
-  static String _textOf(md.Node node) {
-    if (node is md.Text) return node.text;
-    if (node is md.Element) {
-      final buffer = StringBuffer();
-      for (final child in node.children ?? const <md.Node>[]) {
-        buffer.write(_textOf(child));
-      }
-      return buffer.toString();
-    }
-    return '';
-  }
+  static final _token = RegExp(
+    r"""(?<comment>//[^\n]*|/\*[\s\S]*?\*/)|(?<string>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(?<number>\b\d+(?:\.\d+)?(?:[eE][-+]?\d+)?\b)|(?<keyword>\b(?:as|async|await|break|case|class|const|continue|def|do|else|enum|except|export|false|final|fn|for|from|function|if|import|in|interface|let|new|null|None|pass|return|self|struct|switch|throw|true|True|try|type|var|void|while|with|yield)\b)""",
+  );
 
-  static String _stripStrayFences(String raw) {
-    var text = raw.replaceAll('\r\n', '\n');
-    if (text.endsWith('\n')) {
-      text = text.substring(0, text.length - 1);
+  static List<TextSpan> _spans(
+    String code,
+    ColorScheme colors,
+    String language,
+  ) {
+    if (code.length > 16000 ||
+        language.isEmpty ||
+        const {
+          'text',
+          'txt',
+          'plain',
+          'log',
+          'md',
+          'markdown',
+        }.contains(language.toLowerCase())) {
+      return [TextSpan(text: code)];
     }
-    final lines = text.split('\n');
-    final fence = RegExp(r'^\s*(`{3,}|~{3,})');
-    while (lines.isNotEmpty && fence.hasMatch(lines.first)) {
-      lines.removeAt(0);
+    final spans = <TextSpan>[];
+    var start = 0;
+    for (final match in _token.allMatches(code)) {
+      if (start < match.start) {
+        spans.add(TextSpan(text: code.substring(start, match.start)));
+      }
+      final color = match.namedGroup('comment') != null
+          ? colors.onSurfaceVariant
+          : match.namedGroup('string') != null
+          ? colors.tertiary
+          : match.namedGroup('keyword') != null
+          ? colors.primary
+          : colors.secondary;
+      spans.add(
+        TextSpan(
+          text: match[0],
+          style: TextStyle(color: color),
+        ),
+      );
+      start = match.end;
     }
-    while (lines.isNotEmpty && fence.hasMatch(lines.last)) {
-      lines.removeLast();
-    }
-    return lines.join('\n');
+    if (start < code.length) spans.add(TextSpan(text: code.substring(start)));
+    return spans;
   }
 }

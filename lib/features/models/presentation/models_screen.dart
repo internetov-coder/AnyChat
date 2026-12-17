@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../../core/widgets/expressive_loader.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/errors/api_error.dart';
@@ -89,7 +92,7 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
     if (settings == null || !providersAsync.hasValue) {
       return Scaffold(
         appBar: AppBar(title: Text(l10n.modelsTitle)),
-        body: const Center(child: CircularProgressIndicator()),
+        body: const Center(child: ExpressiveLoader()),
       );
     }
     final providers = providersAsync.asData?.value ?? const <CustomProvider>[];
@@ -245,7 +248,7 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
                       loading: () => const SliverToBoxAdapter(
                         child: Padding(
                           padding: EdgeInsets.all(24),
-                          child: Center(child: CircularProgressIndicator()),
+                          child: Center(child: ExpressiveLoader()),
                         ),
                       ),
                       error: (error, _) => SliverToBoxAdapter(

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/expressive_loader.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app_providers.dart';
@@ -46,7 +48,7 @@ class ProvidersScreen extends ConsumerWidget {
         ],
       ),
       body: providersAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const Center(child: ExpressiveLoader()),
         error: (error, _) => Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
@@ -416,9 +418,8 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
       Navigator.of(context).pop();
     } on Exception {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.agentOperationFailed)),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.agentOperationFailed)));
       }
     } finally {
       if (mounted && !closed) setState(() => _saving = false);
@@ -544,10 +545,7 @@ class _ProviderEditorState extends ConsumerState<_ProviderEditor> {
           onPressed: () => Navigator.of(context).pop(),
           child: Text(l10n.cancel),
         ),
-        FilledButton(
-          onPressed: _saving ? null : _save,
-          child: Text(l10n.save),
-        ),
+        FilledButton(onPressed: _saving ? null : _save, child: Text(l10n.save)),
       ],
     );
   }

@@ -17,6 +17,7 @@ Android 7.0 and newer is supported. AnyChat is currently distributed as test alp
 ## Features
 
 - Streaming replies, generation stop, Markdown, and code blocks with language labels and a copy button.
+- Code blocks use monospace with lightweight syntax highlighting. Ask a model for a line, bar, or pie chart to see it in the reply and inspect its data.
 - Retry replies with variant switching, message editing, and conversation branching. **Compact history** creates a new chat with a summary.
 - Model catalog with pinned search, manual ID entry, and context and pricing details when the API provides them.
 - A collapsible reasoning card in replies with text or token counts when the API returns them.
@@ -75,7 +76,6 @@ The limit is 20 MB per file. Text files are added to the request as text. Photo,
 ## Limitations
 
 - The context indicator is an approximation. Reasoning levels depend on the model and API.
-- Code blocks use a monospace font without syntax highlighting.
 - Image generation and live voice conversations are not available yet.
 
 ## Development

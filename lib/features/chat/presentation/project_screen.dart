@@ -4,6 +4,9 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+
+import '../../../core/widgets/expressive_loader.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app_providers.dart';
@@ -172,7 +175,7 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
                   return Center(
                     child: snapshot.connectionState == ConnectionState.done
                         ? unavailable
-                        : const CircularProgressIndicator(),
+                        : const ExpressiveLoader(),
                   );
                 }
                 return InteractiveViewer(

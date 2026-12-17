@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/expressive_loader.dart';
 import '../../../../l10n/app_localizations.dart';
 
 class ReasoningPanel extends StatelessWidget {
@@ -25,23 +26,17 @@ class ReasoningPanel extends StatelessWidget {
     );
     final leading = DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.onSurface.withValues(alpha: .08),
+        color: colors.secondaryContainer,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Padding(
         padding: const EdgeInsets.all(6),
-        child: isThinking && !MediaQuery.disableAnimationsOf(context)
-            ? SizedBox.square(
-                dimension: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: colors.onSurface,
-                ),
-              )
+        child: isThinking
+            ? const ExpressiveLoader(size: 18)
             : Icon(
                 Icons.psychology_outlined,
                 size: 18,
-                color: colors.onSurface,
+                color: colors.onSecondaryContainer,
               ),
       ),
     );
@@ -57,13 +52,15 @@ class ReasoningPanel extends StatelessWidget {
     final tokenLine =
         subtitle ?? (isThinking ? l10n.reasoningTokensPending : null);
     final unavailable = !isThinking && content == null;
-    final detail = [?tokenLine, if (unavailable) l10n.reasoningTextUnavailable]
-        .join(' · ');
+    final detail = [
+      ?tokenLine,
+      if (unavailable) l10n.reasoningTextUnavailable,
+    ].join(' · ');
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: colors.surface,
+        color: colors.surfaceContainerLow,
         shape: shape,
         clipBehavior: Clip.antiAlias,
         child: content == null
@@ -83,8 +80,8 @@ class ReasoningPanel extends StatelessWidget {
             : ExpansionTile(
                 shape: shape,
                 collapsedShape: shape,
-                collapsedBackgroundColor: colors.surface,
-                backgroundColor: colors.surface,
+                collapsedBackgroundColor: colors.surfaceContainerLow,
+                backgroundColor: colors.surfaceContainerLow,
                 expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
                     ? AnimationStyle.noAnimation
                     : null,
@@ -94,7 +91,7 @@ class ReasoningPanel extends StatelessWidget {
                 expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
                 leading: leading,
                 title: title,
-                subtitle: Text(subtitle ?? ''),
+                subtitle: tokenLine == null ? null : Text(tokenLine),
                 children: [content],
               ),
       ),

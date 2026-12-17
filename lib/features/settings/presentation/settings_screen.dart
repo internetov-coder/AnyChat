@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/expressive_loader.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -278,7 +280,7 @@ class _SettingsSectionScreenState
       return Scaffold(
         appBar: AppBar(title: Text(title)),
         body: error == null
-            ? const Center(child: CircularProgressIndicator())
+            ? const Center(child: ExpressiveLoader())
             : Center(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(16),

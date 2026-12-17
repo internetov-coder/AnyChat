@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../core/widgets/expressive_loader.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app_providers.dart';
@@ -126,7 +129,7 @@ class _ChatHistorySearchState extends ConsumerState<ChatHistorySearch> {
                   }
                   if (snapshot.connectionState == ConnectionState.waiting &&
                       !snapshot.hasData) {
-                    return const Center(child: CircularProgressIndicator());
+                    return const Center(child: ExpressiveLoader());
                   }
                   final results = snapshot.data;
                   if (results == null || results.isEmpty) {

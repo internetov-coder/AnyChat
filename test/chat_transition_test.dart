@@ -4,6 +4,7 @@ import 'package:anychat/app_providers.dart';
 import 'package:anychat/core/errors/api_error.dart';
 import 'package:anychat/features/chat/data/chat_repository.dart';
 import 'package:anychat/features/chat/domain/models.dart';
+import 'package:anychat/features/chat/domain/chat_chart.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_error.dart';
 import 'package:anychat/features/chat/presentation/widgets/chat_header.dart';
 import 'package:anychat/features/chat/presentation/widgets/context_circle.dart';
@@ -93,7 +94,7 @@ void main() {
             chatHistoryEstimateProvider((
               branchId: 1,
               depth: null,
-              systemPrompt: '',
+              systemPrompt: '\n${chatChartInstructions.trim()}',
               includeAgentTools: false,
             )).overrideWith((ref) => Stream.value((used: 0, fileTokens: 0))),
             chatMessageIndexProvider(1).overrideWith((ref) => messages.stream),
@@ -151,7 +152,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byType(ChatWelcome), findsNothing);
-      expect(find.text('Partial reply▌'), findsOneWidget);
+      expect(find.text('Partial reply'), findsOneWidget);
       final panel = find.text('Model reasoning');
       expect(panel, findsOneWidget);
       final reasoning = find.text('Reasoning details from the test provider.');

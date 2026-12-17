@@ -1,12 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_markdown/flutter_markdown.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/errors/api_error.dart';
 import '../../../../core/errors/error_localizer.dart';
 import '../../../../core/theme/anychat_mark.dart';
+import '../../../../core/widgets/expressive_loader.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../agent/domain/agent_models.dart';
 import '../../../agent/domain/agent_result.dart';
@@ -17,7 +16,7 @@ import '../../data/chat_media.dart';
 import 'attachment_view.dart';
 import 'chat_error.dart';
 import 'chat_timeline.dart';
-import 'code_block.dart';
+import 'chat_markdown.dart';
 import 'reasoning_panel.dart';
 
 /// Compact `‹ 2/2 ›` switcher between regenerations of the same message.
@@ -35,7 +34,6 @@ class MessageBubble extends StatelessWidget {
     this.requestError,
     required this.streamingText,
     this.streamingReasoning,
-    this.liveReasoning,
     this.reasoningTokens,
     required this.isStreaming,
     required this.isLast,
@@ -56,7 +54,6 @@ class MessageBubble extends StatelessWidget {
   final ApiError? requestError;
   final String streamingText;
   final String? streamingReasoning;
-  final ValueListenable<String>? liveReasoning;
   final int? reasoningTokens;
   final bool isStreaming;
   final bool isLast;
@@ -158,7 +155,30 @@ class MessageBubble extends StatelessWidget {
           !showReasoning &&
           !agentThinking &&
           pendingAgentCalls.isEmpty)
-        Text(l10n.generating, style: generatingStyle)
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: scheme.secondaryContainer,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const ExpressiveLoader(size: 18),
+                const SizedBox(width: 9),
+                Flexible(
+                  child: Text(
+                    l10n.generating,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: scheme.onSecondaryContainer,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        )
       else if (text.isNotEmpty && pendingAgentCalls.isEmpty)
         _MessageBody(
           content: text,
@@ -323,35 +343,15 @@ class MessageBubble extends StatelessWidget {
     required bool agentThinking,
     required int? tokens,
   }) {
-    Widget? build(String current) {
-      if (current.isNotEmpty || (tokens ?? 0) > 0) {
-        return MessageReasoning(
-          key: PageStorageKey(('reasoning', message.id)),
-          isThinking: isThinking,
-          tokens: tokens,
-          text: current,
-        );
-      }
-      if (pendingAgentCalls.isNotEmpty) {
-        return MessageReasoning(
-          key: PageStorageKey(('reasoning', message.id)),
-          tokens: tokens,
-          text: '',
-        );
-      }
-      if (agentThinking) return AgentThinkingStatus(tokens: tokens);
-      return null;
+    if (text.isNotEmpty || (tokens ?? 0) > 0 || pendingAgentCalls.isNotEmpty) {
+      return MessageReasoning(
+        key: PageStorageKey(('reasoning', message.id)),
+        isThinking: isThinking,
+        tokens: tokens,
+        text: text,
+      );
     }
-
-    final live = liveReasoning;
-    if (live == null) return build(text);
-    return ValueListenableBuilder<String>(
-      valueListenable: live,
-      builder: (context, value, _) {
-        final current = value.trim().isNotEmpty ? value.trim() : text;
-        return build(current) ?? const SizedBox.shrink();
-      },
-    );
+    return agentThinking ? AgentThinkingStatus(tokens: tokens) : null;
   }
 
   List<Widget> _buildAgentStep(BuildContext context, Message step) {
@@ -434,7 +434,9 @@ class MessageReasoning extends StatelessWidget {
   Widget build(BuildContext context) => ReasoningPanel(
     isThinking: isThinking,
     tokens: tokens,
-    body: text.isEmpty ? null : _MessageBody(content: text, isUser: false),
+    body: text.isEmpty
+        ? null
+        : ChatMarkdown(content: text, renderCharts: false),
   );
 }
 
@@ -519,80 +521,17 @@ class _MessageBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final bodyStyle = theme.textTheme.bodyMedium?.copyWith(height: 1.55);
+    final bodyStyle = theme.textTheme.bodyLarge?.copyWith(height: 1.48);
     if (isUser) {
       return SelectableText(
         content,
         style: bodyStyle?.copyWith(color: theme.colorScheme.onPrimaryContainer),
       );
     }
-    final data = streaming ? '$content▌' : content;
-    return SelectionArea(
-      child: MarkdownBody(
-        data: data,
-        onTapLink: (String text, String? href, String title) {
-          final uri = Uri.tryParse(href ?? '');
-          if (uri?.scheme == 'anychat-pdf') {
-            final hash = uri!.path;
-            final page = int.tryParse(uri.fragment);
-            if (RegExp(r'^[a-f0-9]{64}$').hasMatch(hash) &&
-                page != null &&
-                page >= 1 &&
-                page <= 120) {
-              onPdfCitation?.call(hash, page);
-            }
-          } else {
-            _openLink(context, href);
-          }
-        },
-        builders: <String, MarkdownElementBuilder>{'pre': CodeBlockBuilder()},
-        styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-          p: bodyStyle,
-          blockSpacing: 12,
-          a: TextStyle(
-            color: scheme.primary,
-            decoration: TextDecoration.underline,
-          ),
-          code: theme.textTheme.bodySmall?.copyWith(
-            fontFamily: 'monospace',
-            backgroundColor: scheme.surfaceContainerHighest,
-          ),
-          codeblockDecoration: BoxDecoration(
-            color: scheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          blockquotePadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 10,
-          ),
-          blockquoteDecoration: BoxDecoration(
-            color: scheme.secondaryContainer.withValues(alpha: 0.45),
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-      ),
+    return ChatMarkdown(
+      content: content,
+      streaming: streaming,
+      onPdfCitation: onPdfCitation,
     );
-  }
-
-  static Future<void> _openLink(BuildContext context, String? href) async {
-    if (href == null || href.isEmpty) return;
-    final uri = Uri.tryParse(href);
-    if (uri == null ||
-        !{'http', 'https'}.contains(uri.scheme) ||
-        uri.host.isEmpty) {
-      return;
-    }
-    var opened = false;
-    try {
-      opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {
-      // Some Android builds throw when there is no app for the URL.
-    }
-    if (!opened && context.mounted) {
-      final l10n = AppLocalizations.of(context);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.errUnknown(href))));
-    }
   }
 }

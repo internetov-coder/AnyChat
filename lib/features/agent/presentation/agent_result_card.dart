@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../../core/widgets/expressive_loader.dart';
+
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -39,10 +42,7 @@ class AgentResultCard extends StatelessWidget {
         Icons.travel_explore_rounded,
       ),
       AgentTool.runShell => (l10n.agentLinuxCheck, Icons.terminal_rounded),
-      AgentTool.runRootShell => (
-        l10n.agentRootShell,
-        Icons.gpp_maybe_rounded,
-      ),
+      AgentTool.runRootShell => (l10n.agentRootShell, Icons.gpp_maybe_rounded),
       AgentTool.loadSkill => (l10n.agentSkillUsed, Icons.auto_awesome_outlined),
       AgentTool.mcpCall => (l10n.agentMcp, Icons.cable_rounded),
     };
@@ -69,12 +69,15 @@ class AgentResultCard extends StatelessWidget {
     );
     final isRootShell = call.tool == AgentTool.runRootShell;
     final isShell = call.tool == AgentTool.runShell || isRootShell;
-    final LinuxBackend? shellBackend = call.backend ??
+    final LinuxBackend? shellBackend =
+        call.backend ??
         switch (result?.data) {
-          {'backend': final String name} => LinuxBackend.values.asNameMap()[name],
+          {'backend': final String name} =>
+            LinuxBackend.values.asNameMap()[name],
           _ => null,
         };
-    final AgentDistro? shellDistro = call.distro ??
+    final AgentDistro? shellDistro =
+        call.distro ??
         switch (result?.data) {
           {'distro': final String name} => AgentDistro.values.asNameMap()[name],
           _ => null,
@@ -136,7 +139,7 @@ class AgentResultCard extends StatelessWidget {
             dimension: 18,
             child: MediaQuery.disableAnimationsOf(context)
                 ? Icon(icon, size: 18, color: colors.primary)
-                : const CircularProgressIndicator(strokeWidth: 2),
+                : const ExpressiveLoader(size: 18),
           )
         : Icon(icon, size: 20, color: colors.primary);
     final output = switch (result?.data) {
@@ -153,7 +156,8 @@ class AgentResultCard extends StatelessWidget {
           if (result?.data case {'truncated': true}) l10n.agentOutputTruncated,
         ].join('\n'),
       final String text
-          when call.tool == AgentTool.installPackage && text.trim().isNotEmpty =>
+          when call.tool == AgentTool.installPackage &&
+              text.trim().isNotEmpty =>
         text.trimRight(),
       _ => null,
     };

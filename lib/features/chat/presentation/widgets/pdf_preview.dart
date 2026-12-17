@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/expressive_loader.dart';
+
 import '../../../../l10n/app_localizations.dart';
 import '../../data/chat_media.dart';
 
@@ -86,9 +88,7 @@ class _PdfPreviewState extends State<_PdfPreview> {
                   final data = snapshot.data;
                   if (snapshot.connectionState != ConnectionState.done) {
                     return Center(
-                      child: CircularProgressIndicator(
-                        semanticsLabel: l10n.loading,
-                      ),
+                      child: ExpressiveLoader(semanticsLabel: l10n.loading),
                     );
                   }
                   if (data == null) {
