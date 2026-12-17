@@ -491,12 +491,16 @@ void main() {
     await tester.pump();
     expect(find.text('more reasoning from the provider'), findsOneWidget);
     pendingCall = call;
-    reasoning.value = '';
+    reasoning.value = 'Reasoning that precedes the tool call';
     await tester.pump();
     expect(status, findsNothing);
     final phase = find.text('Model reasoning');
     final tool = find.text('Using: Linux check');
     expect(tester.getTopLeft(phase).dy, lessThan(tester.getTopLeft(tool).dy));
+    reasoning.value = '';
+    await tester.pump();
+    expect(phase, findsNothing);
+    expect(tool, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
