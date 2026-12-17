@@ -50,6 +50,14 @@ class _ChatChartCardState extends State<ChatChartCard> {
       decimalDigits: 6,
     )..minimumFractionDigits = 0;
     final compact = NumberFormat.compact(locale: locale);
+    String pointLabel(int index) {
+      final label = chart.labels[index];
+      final positions = chart.x;
+      if (positions == null) return label;
+      final x = number.format(positions[index]);
+      return label == x ? 'x = $x' : '$label · x = $x';
+    }
+
     final palette = [
       color.primary,
       color.tertiary,
@@ -61,8 +69,7 @@ class _ChatChartCardState extends State<ChatChartCard> {
       color.outline,
     ];
     String summary(int index) => [
-      chart.labels[index],
-      if (chart.x case final x?) 'x = ${number.format(x[index])}',
+      pointLabel(index),
       for (final series in chart.series)
         '${series.name} · ${number.format(series.values[index])}',
     ].join('\n');
@@ -182,9 +189,7 @@ class _ChatChartCardState extends State<ChatChartCard> {
                   runSpacing: 6,
                   children: [
                     Text(
-                      chart.x == null
-                          ? chart.labels[_active]
-                          : '${chart.labels[_active]} · x = ${number.format(chart.x![_active])}',
+                      pointLabel(_active),
                       style: theme.textTheme.labelLarge,
                     ),
                     for (final (index, series) in chart.series.indexed)
@@ -343,7 +348,7 @@ class _ChartPainter extends CustomPainter {
       );
     }
     canvas.save();
-    canvas.clipRect(bounds.inflate(3));
+    canvas.clipRect(bounds.inflate(5));
     canvas.drawLine(
       Offset(x(active), bounds.top),
       Offset(x(active), bounds.bottom),

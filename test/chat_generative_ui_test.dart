@@ -228,6 +228,13 @@ $$
         .toList();
     expect(formulae, hasLength(4));
     expect(formulae.every((math) => math.parseError == null), isTrue);
+    final prose = tester.widgetList<Text>(find.byType(Text)).any((widget) {
+      final span = widget.textSpan;
+      return span is TextSpan &&
+          span.toPlainText().contains('here, and') &&
+          span.children?.whereType<WidgetSpan>().length == 2;
+    });
+    expect(prose, isTrue);
     expect(tester.takeException(), isNull);
   });
 

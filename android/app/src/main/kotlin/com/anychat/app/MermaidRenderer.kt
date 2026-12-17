@@ -45,7 +45,9 @@ class MermaidRenderer(private val context: Context) {
             return
         }
         val source = call.argument<String>("source")?.trim()
-        val prefix = source?.lineSequence()?.firstOrNull().orEmpty()
+        val prefix = source?.lineSequence()?.firstOrNull {
+            it.isNotBlank() && !it.trimStart().startsWith("%%")
+        }?.trimStart().orEmpty()
         val supported = Regex("^(flowchart|graph|sequenceDiagram|classDiagram|erDiagram|mindmap|stateDiagram(?:-v2)?)\\b")
         if (closed || source == null || source.length !in 1..12000 ||
             !supported.containsMatchIn(prefix) || source.contains("%%{") ||

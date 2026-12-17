@@ -93,7 +93,7 @@ class LatexBuilder extends MarkdownElementBuilder {
         textStyle: style,
         onErrorFallback: (_) => Text(source, style: style),
       );
-      return Semantics(
+      final body = Semantics(
         label: source,
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -103,6 +103,12 @@ class LatexBuilder extends MarkdownElementBuilder {
           child: formula,
         ),
       );
+      // A span keeps punctuation and surrounding prose in one text paragraph.
+      return display
+          ? body
+          : Text.rich(
+              WidgetSpan(alignment: PlaceholderAlignment.middle, child: body),
+            );
     });
   }
 }
