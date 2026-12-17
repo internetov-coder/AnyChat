@@ -40,14 +40,19 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
     final raw = (codeElement ?? element).textContent.replaceAll('\r\n', '\n');
     final code = raw.endsWith('\n') ? raw.substring(0, raw.length - 1) : raw;
     final className = codeElement?.attributes['class'];
-    final language = className != null && className.startsWith('language-')
+    final declared = className != null && className.startsWith('language-')
         ? className.substring('language-'.length).toLowerCase()
         : '';
+    final language = renderCharts
+        ? generativeLanguage(declared, code)
+        : declared;
     final fallback = ChatCodeCard(code: code, language: language);
     if (renderCharts && generativeLanguages.contains(language)) {
       if (element.attributes['anychat-closed'] != '1') {
         if (streaming) return const GenerativePending();
-        if (language != 'anychat-chart') return fallback;
+        if (language != 'anychat-chart' && language != 'mermaid') {
+          return fallback;
+        }
       }
       return (generative ?? GenerativeBlockCache()).get(
         language,

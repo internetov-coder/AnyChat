@@ -494,5 +494,29 @@ class OpenAIAdapter extends ProviderAdapter {
     return '';
   }
 
+  @override
+  String? completedResponseText(String data) {
+    if (!usesResponsesApi) return null;
+    final event = tryDecodeJson(data);
+    if (event is! Map) return null;
+    if (event['type'] != 'response.completed') return null;
+    final response = event['response'];
+    if (response is! Map || response['output'] is! List) return null;
+    return [
+      for (final item in (response['output'] as List).whereType<Map>())
+        if (item['type'] == 'message' &&
+            item['role'] == 'assistant' &&
+            item['content'] is List)
+          for (final part in (item['content'] as List).whereType<Map>())
+            if (part case {'type': 'output_text', 'text': final String text})
+              text
+            else if (part case {
+              'type': 'refusal',
+              'refusal': final String text,
+            })
+              text,
+    ].join();
+  }
+
   static int? _tokenCount(Object? value) => value is num ? value.toInt() : null;
 }

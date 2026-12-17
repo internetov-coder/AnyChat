@@ -735,6 +735,22 @@ void main() {
     },
   );
 
+  test('Responses recovers terminal output without duplicating streamed text', () async {
+    const end =
+        'data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Answer"}]}],"usage":{"input_tokens":9,"output_tokens":2}}}\n\n';
+    const delta =
+        'data: {"type":"response.output_text.delta","delta":"Answer"}\n\n';
+    final adapter = OpenAIAdapter(usesResponsesApi: true);
+    for (final body in [end, '$delta$end']) {
+      final fake = _FakeHttpAdapter(statusCode: 200, body: body);
+      expect(
+        await adapter.streamChat(_params(), dio: _dioWith(fake)).toList(),
+        ['Answer'],
+      );
+      expect(adapter.lastUsage?.inputTokens, 9);
+    }
+  });
+
   test('successful HTTP without reply text is a generation error', () async {
     final fake = _FakeHttpAdapter(statusCode: 200, body: 'data: [DONE]\n\n');
     await expectLater(

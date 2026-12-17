@@ -16,6 +16,8 @@ const generativeLanguages = {
   'anychat-math',
   'anychat-ui',
   'mermaid',
+  'mermaidjs',
+  'mmd',
   'svg',
 };
 
@@ -24,6 +26,15 @@ final generativeOpening = RegExp(
   multiLine: true,
   caseSensitive: false,
 );
+
+String generativeLanguage(String language, String source) => switch (language) {
+  'mmd' || 'mermaidjs' => 'mermaid',
+  '' ||
+  'text' ||
+  'plain' ||
+  'plaintext' when ChatMermaid.recognizesSource(source) => 'mermaid',
+  _ => language,
+};
 
 /// Markdown normally treats the end of the stream as the end of a code block.
 class GenerativeFenceSyntax extends md.FencedCodeBlockSyntax {
@@ -36,8 +47,15 @@ class GenerativeFenceSyntax extends md.FencedCodeBlockSyntax {
     final node = super.parse(parser);
     if (node is! md.Element || marker == null) return node;
     final code = node.children?.whereType<md.Element>().firstOrNull;
-    final language = code?.attributes['class']?.toLowerCase();
-    if (!generativeLanguages.any((value) => language == 'language-$value')) {
+    final raw =
+        code?.attributes['class']?.toLowerCase().replaceFirst(
+          'language-',
+          '',
+        ) ??
+        '';
+    if (!generativeLanguages.contains(
+      generativeLanguage(raw, code?.textContent ?? ''),
+    )) {
       return node;
     }
 
@@ -97,7 +115,6 @@ class GenerativeBlockCache {
             return ChatDiagram(
               key: ValueKey(key),
               diagram: diagram,
-              fallback: fallback,
               sourceView: sourceView,
             );
           }

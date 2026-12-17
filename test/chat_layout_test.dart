@@ -343,7 +343,13 @@ void main() {
     tester.view.physicalSize = const Size(320, 680);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
-    const call = AgentCall(AgentTool.runShell, 'fastfetch');
+    const call = AgentCall(
+      AgentTool.runShell,
+      'fastfetch',
+      backend: LinuxBackend.chroot,
+      distro: AgentDistro.alpine,
+    );
+    final terminal = List.filled(1500, 'OS: Alpine Linux').join('\n');
     await tester.pumpWidget(
       MaterialApp(
         locale: const Locale('en'),
@@ -379,12 +385,13 @@ void main() {
                     branchId: 1,
                     role: 'tool',
                     createdAt: DateTime.utc(2026),
-                    content: const AgentResult(
+                    reasoningTokens: 16,
+                    content: AgentResult(
                       call,
                       AgentOutcome.success,
                       data: {
                         'exitCode': 0,
-                        'stdout': 'OS: Alpine Linux',
+                        'stdout': '\u001b[32m$terminal\u001b[0m',
                         'stderr': '',
                       },
                     ).stored,
@@ -402,8 +409,9 @@ void main() {
     final panels = find.byType(MessageReasoning);
     expect(header, findsOneWidget);
     expect(panels, findsNWidgets(2));
+    expect(find.text('Alpine · Chroot (Root)'), findsOneWidget);
     expect(
-      find.text('The provider did not return reasoning text.'),
+      find.textContaining('The provider did not return reasoning text.'),
       findsOneWidget,
     );
     expect(
@@ -418,11 +426,15 @@ void main() {
       tester.getTopLeft(tool).dy,
       lessThan(tester.getTopLeft(panels.last).dy),
     );
-    final output = find.text('Exit code 0\nOS: Alpine Linux');
+    final output = find.text('Exit code 0\n$terminal');
     for (var cycle = 0; cycle < 2; cycle++) {
       await tester.tap(tool);
       await tester.pumpAndSettle();
       expect(output, findsOneWidget);
+      final terminalViewport = find
+          .ancestor(of: output, matching: find.byType(SingleChildScrollView))
+          .first;
+      expect(tester.getSize(terminalViewport).height, lessThanOrEqualTo(200));
       expect(tester.takeException(), isNull);
       await tester.tap(tool);
       await tester.pumpAndSettle();

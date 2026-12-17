@@ -215,6 +215,9 @@ abstract class ProviderAdapter {
     ProviderToolStream? toolCalls,
   });
 
+  /// Text returned in a terminal event by gateways that skipped text deltas.
+  String? completedResponseText(String data) => null;
+
   /// Filled by [parseStreamData] when the provider reports usage
   /// (Gemini `usageMetadata`, Anthropic `usage`, OpenAI `usage`).
   ChatUsage? lastUsage;
@@ -306,7 +309,14 @@ abstract class ProviderAdapter {
           reportedUsage = usage;
           onUsage?.call(usage);
         }
-        if (delta == null) break;
+        if (delta == null) {
+          final terminal = hasText ? null : completedResponseText(event.data);
+          if (terminal != null && terminal.trim().isNotEmpty) {
+            hasText = true;
+            yield terminal;
+          }
+          break;
+        }
         if (delta.isEmpty) continue;
         final answer = tagged?.add(delta, onReasoning) ?? delta;
         if (answer.trim().isNotEmpty) hasText = true;

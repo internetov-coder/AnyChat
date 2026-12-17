@@ -42,11 +42,10 @@ class ChatDiagram extends StatefulWidget {
   const ChatDiagram({
     super.key,
     required this.diagram,
-    required this.fallback,
     required this.sourceView,
   });
   final ChatMermaid diagram;
-  final Widget fallback, sourceView;
+  final Widget sourceView;
 
   @override
   State<ChatDiagram> createState() => _ChatDiagramState();
@@ -73,11 +72,12 @@ class _ChatDiagramState extends State<ChatDiagram>
     if (oldWidget.diagram != widget.diagram) _load();
   }
 
-  void _load() {
+  void _load({bool retry = false}) {
     final brightness = Theme.of(context).brightness;
     final colors = VisualizationPalette(brightness)
         .hexColors(widget.diagram.colors);
     final input = (widget.diagram.source, brightness, colors.join(','));
+    if (retry) _renders.remove(input);
     _future = _renders.putIfAbsent(
       input,
       () => _render(widget.diagram.source, brightness, colors),
@@ -110,13 +110,8 @@ class _ChatDiagramState extends State<ChatDiagram>
       future: _future,
       builder: (context, snapshot) {
         final png = snapshot.data;
-        if (png == null) {
-          return snapshot.connectionState == ConnectionState.done
-              ? widget.fallback
-              : const GenerativePending();
-        }
         final l = AppLocalizations.of(context);
-        final size = _pngSize(png);
+        final size = png == null ? Size.zero : _pngSize(png);
         return VisualizationCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -126,28 +121,30 @@ class _ChatDiagramState extends State<ChatDiagram>
                 title: 'Mermaid',
                 icon: Icons.account_tree_outlined,
                 actions: [
-                  IconButton(
-                    tooltip: l.genFullscreen,
-                    icon: const Icon(Icons.fullscreen_rounded),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (context) => Scaffold(
-                          appBar: AppBar(
-                            title: const Text('Mermaid'),
-                            actions: [_exportButton(png)],
-                          ),
-                          body: SafeArea(
-                            child: _DiagramViewport(
-                              bytes: png,
-                              imageSize: size,
-                              fullscreen: true,
+                  if (png != null) ...[
+                    IconButton(
+                      tooltip: l.genFullscreen,
+                      icon: const Icon(Icons.fullscreen_rounded),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (context) => Scaffold(
+                            appBar: AppBar(
+                              title: const Text('Mermaid'),
+                              actions: [_exportButton(png)],
+                            ),
+                            body: SafeArea(
+                              child: _DiagramViewport(
+                                bytes: png,
+                                imageSize: size,
+                                fullscreen: true,
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  _exportButton(png),
+                    _exportButton(png),
+                  ],
                 ],
               ),
               VisualizationMode(
@@ -160,24 +157,39 @@ class _ChatDiagramState extends State<ChatDiagram>
               VisualizationBody(
                 code: _showCode,
                 source: widget.sourceView,
-                visual: LayoutBuilder(
-                  builder: (context, bounds) {
-                    final cap = (MediaQuery.sizeOf(context).height * .46).clamp(
-                      160.0,
-                      345.0,
-                    );
-                    final height = (bounds.maxWidth * size.height / size.width)
-                        .clamp(68.0, cap);
-                    return SizedBox(
-                      height: height,
-                      child: _DiagramViewport(
-                        bytes: png,
-                        imageSize: size,
-                        onInteract: keepVisualization,
+                visual: png == null
+                    ? (snapshot.connectionState == ConnectionState.done
+                          ? Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(l.genInvalid),
+                                TextButton.icon(
+                                  onPressed: () =>
+                                      setState(() => _load(retry: true)),
+                                  icon: const Icon(Icons.refresh_rounded),
+                                  label: Text(l.retry),
+                                ),
+                              ],
+                            )
+                          : const GenerativePending())
+                    : LayoutBuilder(
+                        builder: (context, bounds) {
+                          final cap = (MediaQuery.sizeOf(context).height * .46)
+                              .clamp(160.0, 345.0);
+                          final height =
+                              (bounds.maxWidth * size.height / size.width)
+                                  .clamp(68.0, cap);
+                          return SizedBox(
+                            height: height,
+                            child: _DiagramViewport(
+                              bytes: png,
+                              imageSize: size,
+                              onInteract: keepVisualization,
+                            ),
+                          );
+                        },
                       ),
-                    );
-                  },
-                ),
               ),
             ],
           ),

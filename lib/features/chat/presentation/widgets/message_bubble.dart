@@ -343,7 +343,7 @@ class MessageBubble extends StatelessWidget {
     required bool agentThinking,
     required int? tokens,
   }) {
-    if (text.isNotEmpty || (tokens ?? 0) > 0 || pendingAgentCalls.isNotEmpty) {
+    if (text.isNotEmpty || (tokens ?? 0) > 0) {
       return MessageReasoning(
         key: PageStorageKey(('reasoning', message.id)),
         isThinking: isThinking,
@@ -359,13 +359,17 @@ class MessageBubble extends StatelessWidget {
     final result = native?.result ?? AgentResult.decode(step.content);
     if (native == null && result == null) return const [];
     final text = native?.assistant?.content.trim() ?? '';
+    final reasoning = step.reasoningText?.trim() ?? '';
+    final hasReasoning =
+        reasoning.isNotEmpty || (step.reasoningTokens ?? 0) > 0;
     return [
-      if (native == null
-          ? result?.continuesBatch != true
-          : native.assistant != null)
+      if (hasReasoning &&
+          (native == null
+              ? result?.continuesBatch != true
+              : native.assistant != null))
         MessageReasoning(
           key: PageStorageKey(('step', step.id)),
-          text: step.reasoningText?.trim() ?? '',
+          text: reasoning,
           tokens: step.reasoningTokens,
         ),
       if (text.isNotEmpty)

@@ -221,6 +221,28 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Mermaid recovers a completed plain fence and keeps code available after a failed render',
+    (tester) async {
+      const channel = MethodChannel('anychat/mermaid');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      const answer = '```text\nflowchart TD\nInput --> Output';
+      await tester.pumpWidget(_chat(answer, streaming: true));
+      expect(find.byType(ChatDiagram), findsNothing);
+      await tester.pumpWidget(_chat(answer));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatDiagram), findsOneWidget);
+      expect(find.text('Visualization'), findsOneWidget);
+      expect(find.byIcon(Icons.refresh_rounded), findsOneWidget);
+      await tester.tap(find.text('Code'));
+      await tester.pumpAndSettle();
+      expect(find.text('mermaid'), findsOneWidget);
+    },
+  );
+
   testWidgets('inline and display LaTeX parse and render at a narrow width', (
     tester,
   ) async {

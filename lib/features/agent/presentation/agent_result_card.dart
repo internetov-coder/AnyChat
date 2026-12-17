@@ -20,6 +20,10 @@ class AgentResultCard extends StatelessWidget {
   final AgentResult? result;
   final bool inline;
 
+  static final _terminalDecoration = RegExp(
+    r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))|\r(?!\n)',
+  );
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -96,6 +100,8 @@ class AgentResultCard extends StatelessWidget {
               if (status != null) Text(status),
               SelectableText(
                 arg,
+                key: const PageStorageKey('tool-command-scroll'),
+                maxLines: inline ? 3 : null,
                 style: theme.textTheme.bodySmall?.copyWith(
                   fontFamily: 'monospace',
                 ),
@@ -154,11 +160,11 @@ class AgentResultCard extends StatelessWidget {
           if (stdout.trim().isNotEmpty) stdout.trimRight(),
           if (stderr.trim().isNotEmpty) stderr.trimRight(),
           if (result?.data case {'truncated': true}) l10n.agentOutputTruncated,
-        ].join('\n'),
+        ].join('\n').replaceAll(_terminalDecoration, ''),
       final String text
           when call.tool == AgentTool.installPackage &&
               text.trim().isNotEmpty =>
-        text.trimRight(),
+        text.trimRight().replaceAll(_terminalDecoration, ''),
       _ => null,
     };
     final expandable = hits.isNotEmpty || output != null;
@@ -183,11 +189,18 @@ class AgentResultCard extends StatelessWidget {
                   if (output != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(12, 2, 12, 12),
-                      child: SelectionArea(
-                        child: Text(
-                          output,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontFamily: 'monospace',
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 200),
+                        child: SingleChildScrollView(
+                          key: const PageStorageKey('tool-output-scroll'),
+                          primary: false,
+                          child: SelectionArea(
+                            child: Text(
+                              output,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontFamily: 'monospace',
+                              ),
+                            ),
                           ),
                         ),
                       ),
