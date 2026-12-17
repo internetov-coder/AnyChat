@@ -262,40 +262,61 @@ class _DiagramViewportState extends State<_DiagramViewport> {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(widget.fullscreen ? 0 : 12),
-            child: VisualizationGestures(
-              panEnabled:
-                  base.width * _scale > viewport.width + 1 ||
-                  base.height * _scale > viewport.height + 1,
-              onStart: (event) =>
-                  _gesture = (_scale, _offset, event.localFocalPoint - center),
-              onUpdate: (event) {
-                final (scale, offset, anchor) = _gesture;
-                final next = (scale * event.scale).clamp(1.0, 9.0);
-                _change(
-                  next,
-                  event.localFocalPoint -
-                      center -
-                      (anchor - offset) * (next / scale),
-                  base,
-                  viewport,
-                );
-              },
-              child: Center(
-                child: Transform.translate(
-                  offset: _offset,
-                  child: Transform.scale(
-                    scale: _scale,
-                    child: OverflowBox(
-                      minWidth: base.width,
-                      maxWidth: base.width,
-                      minHeight: base.height,
-                      maxHeight: base.height,
-                      child: Image.memory(
-                        widget.bytes,
-                        fit: BoxFit.fill,
-                        gaplessPlayback: true,
-                        filterQuality: FilterQuality.medium,
-                        semanticLabel: 'Mermaid',
+            child: Semantics(
+              onIncrease: _scale < 9
+                  ? () => _change(
+                      (_scale * 1.5).clamp(1.0, 9.0),
+                      _offset,
+                      base,
+                      viewport,
+                    )
+                  : null,
+              onDecrease: _scale > 1
+                  ? () => _change(
+                      (_scale / 1.5).clamp(1.0, 9.0),
+                      _offset,
+                      base,
+                      viewport,
+                    )
+                  : null,
+              child: VisualizationGestures(
+                panEnabled:
+                    base.width * _scale > viewport.width + 1 ||
+                    base.height * _scale > viewport.height + 1,
+                onStart: (event) => _gesture = (
+                  _scale,
+                  _offset,
+                  event.localFocalPoint - center,
+                ),
+                onUpdate: (event) {
+                  final (scale, offset, anchor) = _gesture;
+                  final next = (scale * event.scale).clamp(1.0, 9.0);
+                  _change(
+                    next,
+                    event.localFocalPoint -
+                        center -
+                        (anchor - offset) * (next / scale),
+                    base,
+                    viewport,
+                  );
+                },
+                child: Center(
+                  child: Transform.translate(
+                    offset: _offset,
+                    child: Transform.scale(
+                      scale: _scale,
+                      child: OverflowBox(
+                        minWidth: base.width,
+                        maxWidth: base.width,
+                        minHeight: base.height,
+                        maxHeight: base.height,
+                        child: Image.memory(
+                          widget.bytes,
+                          fit: BoxFit.fill,
+                          gaplessPlayback: true,
+                          filterQuality: FilterQuality.medium,
+                          semanticLabel: 'Mermaid',
+                        ),
                       ),
                     ),
                   ),
@@ -303,27 +324,32 @@ class _DiagramViewportState extends State<_DiagramViewport> {
               ),
             ),
           ),
-          PositionedDirectional(
-            end: 3,
-            bottom: 3,
-            child: Tooltip(
-              message: _scale > 1 ? l.genReset : l.genZoomIn,
-              child: IconButton.filledTonal(
-                style: const ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  minimumSize: WidgetStatePropertyAll(Size.square(34)),
+          if (widget.fullscreen || _scale > 1)
+            PositionedDirectional(
+              end: 3,
+              bottom: 3,
+              child: Tooltip(
+                message: _scale > 1 ? l.genReset : l.genZoomIn,
+                child: IconButton.filledTonal(
+                  style: const ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    minimumSize: WidgetStatePropertyAll(Size.square(34)),
+                  ),
+                  icon: Icon(
+                    _scale > 1
+                        ? Icons.center_focus_strong_rounded
+                        : Icons.zoom_in_rounded,
+                    size: 18,
+                  ),
+                  onPressed: () => _change(
+                    _scale > 1 ? 1 : 1.7,
+                    Offset.zero,
+                    base,
+                    viewport,
+                  ),
                 ),
-                icon: Icon(
-                  _scale > 1
-                      ? Icons.center_focus_strong_rounded
-                      : Icons.zoom_in_rounded,
-                  size: 18,
-                ),
-                onPressed: () =>
-                    _change(_scale > 1 ? 1 : 1.7, Offset.zero, base, viewport),
               ),
             ),
-          ),
         ],
       );
     },

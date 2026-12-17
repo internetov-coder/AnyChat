@@ -159,6 +159,8 @@ class _ChatWorldMapState extends State<ChatWorldMap>
     final colors = VisualizationPalette(theme.brightness)
         .resolve([for (final marker in markers) marker.color]);
     final locale = Localizations.localeOf(context);
+    final labelStyle = theme.textTheme.labelSmall ?? const TextStyle();
+    final textScaler = MediaQuery.textScalerOf(context);
     final coordinates = NumberFormat.decimalPatternDigits(
       locale: locale.toLanguageTag(),
       decimalDigits: 4,
@@ -251,6 +253,8 @@ class _ChatWorldMapState extends State<ChatWorldMap>
                                           clusters,
                                           theme.brightness,
                                           locale.languageCode,
+                                          labelStyle,
+                                          textScaler,
                                         ),
                                       );
                                     },
@@ -484,12 +488,16 @@ class _WorldPainter extends CustomPainter {
     this.clusters,
     this.brightness,
     this.language,
+    this.labelStyle,
+    this.textScaler,
   );
   final _WorldLayer layer;
   final _Camera camera;
   final List<_MapCluster> clusters;
   final Brightness brightness;
   final String language;
+  final TextStyle labelStyle;
+  final TextScaler textScaler;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -541,7 +549,7 @@ class _WorldPainter extends CustomPainter {
       final text = TextPainter(
         text: TextSpan(
           text: place.label(language),
-          style: TextStyle(
+          style: labelStyle.copyWith(
             color: ink,
             fontSize: country ? 10 : 9.5,
             fontWeight: country ? FontWeight.w700 : FontWeight.w500,
@@ -552,6 +560,8 @@ class _WorldPainter extends CustomPainter {
           ),
         ),
         textDirection: TextDirection.ltr,
+        textScaler: textScaler,
+        locale: Locale(language),
         maxLines: 1,
         ellipsis: '…',
       )..layout(maxWidth: 110);
@@ -606,5 +616,7 @@ class _WorldPainter extends CustomPainter {
       old.camera != camera ||
       old.clusters != clusters ||
       old.brightness != brightness ||
-      old.language != language;
+      old.language != language ||
+      old.labelStyle != labelStyle ||
+      old.textScaler != textScaler;
 }
