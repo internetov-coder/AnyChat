@@ -48,6 +48,7 @@ AppSettings settingsForProject(AppSettings settings, ChatProjectRow? project) {
     modelModalities: const {},
     modelReasoningEfforts: const [],
     modelReasoningSupported: null,
+    modelToolCallsSupported: null,
     reasoningEffort: '',
   );
 }

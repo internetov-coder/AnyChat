@@ -8,10 +8,15 @@ import 'provider_adapter.dart';
 import '../domain/provider_tool.dart';
 
 class OpenAIAdapter extends ProviderAdapter {
-  OpenAIAdapter({this.usesApiKeyHeader = false, this.usesResponsesApi = false});
+  OpenAIAdapter({
+    this.usesApiKeyHeader = false,
+    this.usesResponsesApi = false,
+    this.modelToolCallsSupported,
+  });
 
   final bool usesApiKeyHeader;
   final bool usesResponsesApi;
+  final bool? modelToolCallsSupported;
 
   Map<String, String> _auth(String key) =>
       usesApiKeyHeader ? {'api-key': key} : {'Authorization': 'Bearer $key'};
@@ -23,7 +28,11 @@ class OpenAIAdapter extends ProviderAdapter {
   bool get supportsTaggedReasoning => !usesResponsesApi;
 
   @override
-  bool get supportsToolCalls => !usesResponsesApi;
+  bool get supportsToolCalls =>
+      !usesResponsesApi && modelToolCallsSupported != false;
+
+  @override
+  bool get supportsStreamUsageOption => !usesResponsesApi;
 
   @override
   bool supportsAttachment(chat.ChatAttachment attachment) =>
@@ -43,12 +52,13 @@ class OpenAIAdapter extends ProviderAdapter {
             _messageFor(
               turn,
               includeReasoning:
+                  supportsToolCalls &&
                   params.tools.isNotEmpty &&
                   params.model.toLowerCase().contains('deepseek'),
             ),
         ],
         'stream': true,
-        if (params.tools.isNotEmpty) ...{
+        if (supportsToolCalls && params.tools.isNotEmpty) ...{
           'tools': [
             for (final tool in params.tools)
               {'type': 'function', 'function': tool.function},
@@ -223,6 +233,7 @@ class OpenAIAdapter extends ProviderAdapter {
           modalities: mediaModalitiesFor(id, declared: declared),
           reasoningEfforts: reasoningEfforts,
           reasoningSupported: reasoningSupported,
+          toolCallsSupported: _toolCallsSupported(item),
         ),
       );
     }
@@ -295,6 +306,25 @@ class OpenAIAdapter extends ProviderAdapter {
       if (item[flag] == true) out.add(ModelModality.image);
     }
     return out;
+  }
+
+  static bool? _toolCallsSupported(Map item) {
+    final caps = item['capabilities'];
+    final declared = [
+      item['tool_call'],
+      item['supports_tool_calls'],
+      if (caps is Map) caps['tool_use'],
+      if (caps is Map) caps['tool_calls'],
+    ].whereType<bool>();
+    // Explicitly unsupported takes precedence over hints in the catalog.
+    if (declared.contains(false)) return false;
+    if (declared.contains(true)) return true;
+    if (item['supported_parameters'] case final List parameters
+        when parameters.contains('tools') ||
+            parameters.contains('tool_choice')) {
+      return true;
+    }
+    return null;
   }
 
   static (bool?, List<String>) _reasoningMetadata(Map item) {
@@ -388,7 +418,8 @@ class OpenAIAdapter extends ProviderAdapter {
       final prompt = usage['prompt_tokens_details'];
       final cached =
           (prompt is Map ? prompt['cached_tokens'] : null) ??
-          usage['prompt_cache_hit_tokens'];
+          usage['prompt_cache_hit_tokens'] ??
+          usage['cached_tokens'];
       if (cached is num) target.cachedInputTokens = cached.toInt();
       final details = usage['completion_tokens_details'];
       final thinking =

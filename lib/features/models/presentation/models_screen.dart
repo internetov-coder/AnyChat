@@ -147,7 +147,7 @@ class _ModelsScreenState extends ConsumerState<ModelsScreen> {
       try {
         await ref
             .read(settingsControllerProvider.notifier)
-            .refreshModelReasoning(providerId, model);
+            .refreshModelCapabilities(providerId, model);
       } catch (error) {
         if (context.mounted) {
           ScaffoldMessenger.of(context)

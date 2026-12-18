@@ -101,6 +101,7 @@ class SettingsController extends _$SettingsController {
     Set<ModelModality> modalities = const <ModelModality>{},
     List<String> reasoningEfforts = const <String>[],
     bool? reasoningSupported,
+    bool? toolCallsSupported,
   }) {
     return _update(
       (s) => s.copyWith(
@@ -113,6 +114,7 @@ class SettingsController extends _$SettingsController {
         modelModalities: modalities,
         modelReasoningEfforts: reasoningEfforts,
         modelReasoningSupported: reasoningSupported,
+        modelToolCallsSupported: toolCallsSupported,
         reasoningEffort:
             reasoningSupported != false &&
                 s.selectedProviderId == providerId &&
@@ -134,28 +136,40 @@ class SettingsController extends _$SettingsController {
         modalities: model.modalities,
         reasoningEfforts: model.reasoningEfforts,
         reasoningSupported: model.reasoningSupported,
+        toolCallsSupported: model.toolCallsSupported,
       );
 
-  Future<void> refreshModelReasoning(String providerId, ModelInfo model) =>
-      _update((settings) {
-        final support = model.reasoningSupported;
-        final levels = model.reasoningEfforts;
-        if (settings.selectedProviderId != providerId ||
-            settings.selectedModelId != model.id ||
-            (support == null && levels.isEmpty) ||
-            (support == settings.modelReasoningSupported &&
-                listEquals(levels, settings.modelReasoningEfforts))) {
-          return settings;
-        }
-        final current = settings.reasoningEffort;
-        return settings.copyWith(
-          modelReasoningSupported: support,
-          modelReasoningEfforts: levels,
-          reasoningEffort:
-              support == false ||
-                  (levels.isNotEmpty && !levels.contains(current))
-              ? ''
-              : current,
-        );
-      });
+  Future<void> refreshModelCapabilities(
+    String providerId,
+    ModelInfo model,
+  ) => _update((settings) {
+    if (settings.selectedProviderId != providerId ||
+        settings.selectedModelId != model.id) {
+      return settings;
+    }
+    final hasReasoningMetadata =
+        model.reasoningSupported != null || model.reasoningEfforts.isNotEmpty;
+    final support = hasReasoningMetadata
+        ? model.reasoningSupported
+        : settings.modelReasoningSupported;
+    final levels = hasReasoningMetadata
+        ? model.reasoningEfforts
+        : settings.modelReasoningEfforts;
+    final tools = model.toolCallsSupported ?? settings.modelToolCallsSupported;
+    if (support == settings.modelReasoningSupported &&
+        listEquals(levels, settings.modelReasoningEfforts) &&
+        tools == settings.modelToolCallsSupported) {
+      return settings;
+    }
+    final current = settings.reasoningEffort;
+    return settings.copyWith(
+      modelReasoningSupported: support,
+      modelReasoningEfforts: levels,
+      modelToolCallsSupported: tools,
+      reasoningEffort:
+          support == false || (levels.isNotEmpty && !levels.contains(current))
+          ? ''
+          : current,
+    );
+  });
 }

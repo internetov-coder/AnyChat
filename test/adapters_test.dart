@@ -229,6 +229,60 @@ void main() {
     );
   });
 
+  test('OpenAI catalogs preserve explicit native tool capability flags', () {
+    final models = OpenAIAdapter().parseModels(
+      '{"data":[{"id":"nous","tool_call":false,"capabilities":{"tool_use":false},"supported_parameters":["reasoning","stream"]},{"id":"other","capabilities":{"tool_use":true}},{"id":"conflict","tool_call":false,"supported_parameters":["tools"]},{"id":"unknown"},{"id":"legacy","supported_parameters":["tools"]}]}',
+    );
+    expect(models.map((m) => m.toolCallsSupported), [
+      false,
+      true,
+      false,
+      null,
+      true,
+    ]);
+    final noTools = adapterFor(
+      ApiFormat.openai,
+      modelToolCallsSupported: false,
+    );
+    expect(noTools.supportsToolCalls, isFalse);
+    expect(noTools.supportsStreamUsageOption, isTrue);
+    expect(adapterFor(ApiFormat.openai).supportsToolCalls, isTrue);
+    expect(
+      adapterFor(
+        ApiFormat.openai,
+        usesResponsesApi: true,
+        modelToolCallsSupported: true,
+      ).supportsToolCalls,
+      isFalse,
+    );
+
+    final request = noTools.buildChatRequest(
+      const ChatParams(
+        apiKey: 'fixture',
+        baseUrl: 'https://example.test/v1',
+        model: 'nous',
+        turns: [ChatTurn(role: 'user', content: 'Hi')],
+        requestUsage: true,
+        tools: [ProviderTool('demo', 'Example', {})],
+      ),
+    );
+    expect(request.body.containsKey('tools'), isFalse);
+    expect(request.body.containsKey('tool_choice'), isFalse);
+    expect(request.body['stream_options'], {'include_usage': true});
+  });
+
+  test('OpenAI reads Nous top-level cached tokens and respects standard precedence', () {
+    final adapter = OpenAIAdapter();
+    adapter.parseStreamData(
+      '{"choices":[],"usage":{"prompt_tokens":44,"completion_tokens":18,"cached_tokens":12}}',
+    );
+    expect(adapter.lastUsage?.cachedInputTokens, 12);
+    adapter.parseStreamData(
+      '{"choices":[],"usage":{"cached_tokens":7,"prompt_cache_hit_tokens":3,"prompt_tokens_details":{"cached_tokens":0}}}',
+    );
+    expect(adapter.lastUsage?.cachedInputTokens, 0);
+  });
+
   group('adapterFor', () {
     test('maps every wire format to its adapter', () {
       expect(adapterFor(ApiFormat.openai), isA<OpenAIAdapter>());

@@ -16,6 +16,7 @@ import '../../agent/state/agent_state.dart';
 import '../../../core/errors/api_error.dart';
 import '../../providers/domain/model_info.dart';
 import '../../providers/domain/provider_tool.dart';
+import '../../providers/state/providers_state.dart';
 import '../../../core/storage/token_estimator.dart';
 import '../../../core/errors/debug_log.dart';
 import '../../../features/providers/data/provider_adapter.dart';
@@ -580,6 +581,7 @@ class ChatSession extends _$ChatSession {
         provider.format,
         usesApiKeyHeader: provider.usesApiKeyHeader,
         usesResponsesApi: provider.usesResponsesApi,
+        modelToolCallsSupported: settings.modelToolCallsSupported,
       ),
       apiKey: key.trim(),
       baseUrl: provider.baseUrl,
@@ -779,6 +781,34 @@ class ChatSession extends _$ChatSession {
     ];
   }
 
+  Future<bool> _supportsNativeTools(_Session session) async {
+    if (!session.adapter.supportsToolCalls) return false;
+    if (session.settings.modelToolCallsSupported != null) {
+      return session.settings.modelToolCallsSupported!;
+    }
+    final providerId = session.settings.selectedProviderId;
+    ModelInfo? model;
+    try {
+      final catalog = await ref
+          .read(providerModelsProvider(providerId).future)
+          .timeout(const Duration(seconds: 5));
+      model = catalog.where((entry) => entry.id == session.model).firstOrNull;
+    } on Exception {
+      // Custom providers may lack model catalogs. Keep the existing fallback.
+      return session.adapter.supportsToolCalls;
+    }
+    if (model != null) {
+      try {
+        await ref
+            .read(settingsControllerProvider.notifier)
+            .refreshModelCapabilities(providerId, model);
+      } on Exception {
+        // Failure to save preferences cannot override a declared capability.
+      }
+    }
+    return model?.toolCallsSupported != false;
+  }
+
   Future<void> _generateReply(
     _Session session,
     List<Message> messages, {
@@ -786,7 +816,7 @@ class ChatSession extends _$ChatSession {
     int? retryMessageId,
     List<Message> previousSteps = const [],
   }) async {
-    final native = tools != null && session.adapter.supportsToolCalls;
+    final native = tools != null && await _supportsNativeTools(session);
     final turns = [
       ...await _historyTurns(session, messages, withNativeTools: native),
       if (native) ...replayAgentToolTurns(previousSteps),
@@ -817,6 +847,7 @@ class ChatSession extends _$ChatSession {
         tools,
         retryMessageId: retryMessageId,
         previousSteps: previousSteps,
+        nativeTools: native,
         prompt:
             messages.reversed
                 .where((message) => message.role == 'user')
@@ -862,6 +893,7 @@ class ChatSession extends _$ChatSession {
     AgentTools tools, {
     int? retryMessageId,
     required List<Message> previousSteps,
+    required bool nativeTools,
     required String prompt,
   }) async {
     final repo = ref.read(messageRepositoryProvider);
@@ -919,8 +951,8 @@ class ChatSession extends _$ChatSession {
     publish();
     try {
       final activeTools = await tools.discoverMcp(token);
-      var native = session.adapter.supportsToolCalls;
-      var requestUsageOption = session.adapter.supportsToolCalls;
+      var native = nativeTools;
+      var requestUsageOption = session.adapter.supportsStreamUsageOption;
       final turns = [
         ChatTurn(role: 'system', content: activeTools.instructions),
         ...history,
@@ -991,7 +1023,7 @@ class ChatSession extends _$ChatSession {
                 allowToolCalls: !atLimit,
               ),
               cancelToken: token,
-              onToolCalls: (calls) => nativeCalls = calls,
+              onToolCalls: native ? (calls) => nativeCalls = calls : null,
               onUsage: (usage) {
                 requestUsage = usage;
                 publish();

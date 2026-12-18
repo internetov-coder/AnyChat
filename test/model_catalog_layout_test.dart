@@ -43,6 +43,7 @@ void main() {
                 id: 'model-$index',
                 name: 'Model $index',
                 reasoningSupported: index == 23 ? true : null,
+                toolCallsSupported: index == 23 ? false : true,
               ),
             ),
           ),
@@ -104,6 +105,10 @@ void main() {
     expect(
       prefs.getString('settings_snapshot'),
       contains('"model_reasoning_supported":true'),
+    );
+    expect(
+      prefs.getString('settings_snapshot'),
+      contains('"model_tool_calls_supported":false'),
     );
     scroll.jumpTo(0);
     await tester.pumpAndSettle();

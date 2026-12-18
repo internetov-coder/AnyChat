@@ -16,6 +16,7 @@ import 'package:anychat/features/agent/skills/agent_skills.dart';
 import 'package:anychat/features/chat/domain/agent_timeline.dart';
 import 'package:anychat/features/chat/domain/agent_tool_turn.dart';
 import 'package:anychat/features/chat/state/chat_session.dart';
+import 'package:anychat/features/settings/state/settings_controller.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -107,6 +108,7 @@ void main() {
       'Retried successfully.',
       'Agent regenerated.',
       'Agent edited.',
+      'Text-only model replied.',
     ];
     final requests = <String>[];
     final finalDelta = Completer<void>();
@@ -135,6 +137,23 @@ void main() {
       ],
     });
     model.listen((request) async {
+      if (request.method == 'GET' && request.uri.path == '/v1/models') {
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'data': [
+              {'id': 'deepseek-test-model', 'tool_call': true},
+              {
+                'id': 'nous-test-model',
+                'tool_call': false,
+                'capabilities': {'tool_use': false},
+              },
+            ],
+          }),
+        );
+        await request.response.close();
+        return;
+      }
       final payload = await utf8.decoder.bind(request).join();
       if (payload.contains('Create a very short chat title')) {
         request.response
@@ -212,6 +231,11 @@ void main() {
           })}\n\n',
         );
       }
+      if (answer == 'Text-only model replied.') {
+        request.response.write(
+          'data: {"choices":[],"usage":{"prompt_tokens":30,"completion_tokens":5,"cached_tokens":9}}\n\n',
+        );
+      }
       request.response.write('data: [DONE]\n\n');
       await request.response.close();
     });
@@ -237,6 +261,12 @@ void main() {
       'selected_provider': gateway.id,
       'selected_model': 'deepseek-test-model',
     });
+    final settingsSubscription = container.listen(
+      settingsControllerProvider,
+      (_, _) {},
+    );
+    addTearDown(settingsSubscription.close);
+    await container.read(settingsControllerProvider.future);
     final chats = container.read(chatRepositoryProvider);
     final chat = await chats.createChat(title: 'Agent');
     final platform = _AndroidFixture();
@@ -440,5 +470,37 @@ void main() {
           .any((message) => message.id == prompt.id),
       isTrue,
     );
+
+    final settings = container.read(settingsControllerProvider.notifier);
+    await settings.selectModel(
+      providerId: gateway.id,
+      modelId: 'nous-test-model',
+    );
+    expect(
+      await session.sendWithAgent(
+        chat.chatId,
+        'Reply with text.',
+        [],
+        tools: tools,
+      ),
+      isTrue,
+    );
+    final nousRequest = jsonDecode(requests.last) as Map;
+    expect(nousRequest['model'], 'nous-test-model');
+    expect(nousRequest.containsKey('tools'), isFalse);
+    expect(nousRequest.containsKey('tool_choice'), isFalse);
+    expect(nousRequest['stream_options'], {'include_usage': true});
+    expect(
+      (nousRequest['messages'] as List).where(
+        (message) =>
+            message['role'] == 'tool' || message.containsKey('tool_calls'),
+      ),
+      isEmpty,
+    );
+    expect(
+      container.read(settingsControllerProvider).value?.modelToolCallsSupported,
+      isFalse,
+    );
+    expect((await chats.getChat(chat.chatId))!.usageCacheRead, 59);
   });
 }

@@ -87,12 +87,14 @@ ProviderAdapter adapterFor(
   ApiFormat format, {
   bool usesApiKeyHeader = false,
   bool usesResponsesApi = false,
+  bool? modelToolCallsSupported,
 }) {
   switch (format) {
     case ApiFormat.openai:
       return OpenAIAdapter(
         usesApiKeyHeader: usesApiKeyHeader,
         usesResponsesApi: usesResponsesApi,
+        modelToolCallsSupported: modelToolCallsSupported,
       );
     case ApiFormat.anthropic:
       return AnthropicAdapter();
@@ -182,6 +184,8 @@ abstract class ProviderAdapter {
   bool get supportsTaggedReasoning => false;
 
   bool get supportsToolCalls => false;
+
+  bool get supportsStreamUsageOption => false;
 
   bool isToolSetupUnsupported(ApiError error) {
     if (error.statusCode != 400 && error.statusCode != 422) return false;

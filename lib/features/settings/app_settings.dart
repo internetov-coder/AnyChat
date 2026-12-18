@@ -30,6 +30,7 @@ class AppSettings {
     this.modelModalities = const <ModelModality>{},
     this.modelReasoningEfforts = const <String>[],
     this.modelReasoningSupported,
+    this.modelToolCallsSupported,
   });
 
   static const Object _unspecified = Object();
@@ -64,6 +65,7 @@ class AppSettings {
 
   final List<String> modelReasoningEfforts;
   final bool? modelReasoningSupported;
+  final bool? modelToolCallsSupported;
 
   factory AppSettings.fromPrefs(SharedPreferences prefs) {
     Map<String, dynamic>? snapshot;
@@ -109,6 +111,7 @@ class AppSettings {
       modelOutputPricePerM: read<double>('model_output_price'),
       modelModalities: _parseModalities(read<String>('model_modalities')),
       modelReasoningSupported: read<bool>('model_reasoning_supported'),
+      modelToolCallsSupported: read<bool>('model_tool_calls_supported'),
       modelReasoningEfforts: _parseTokens(
         read<String>('model_reasoning_efforts'),
       ),
@@ -156,6 +159,7 @@ class AppSettings {
     Set<ModelModality>? modelModalities,
     List<String>? modelReasoningEfforts,
     Object? modelReasoningSupported = _unspecified,
+    Object? modelToolCallsSupported = _unspecified,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -204,6 +208,9 @@ class AppSettings {
       modelReasoningSupported: identical(modelReasoningSupported, _unspecified)
           ? this.modelReasoningSupported
           : modelReasoningSupported as bool?,
+      modelToolCallsSupported: identical(modelToolCallsSupported, _unspecified)
+          ? this.modelToolCallsSupported
+          : modelToolCallsSupported as bool?,
     );
   }
 
@@ -217,6 +224,7 @@ class AppSettings {
       modelModalities: const <ModelModality>{},
       modelReasoningEfforts: const <String>[],
       modelReasoningSupported: null,
+      modelToolCallsSupported: null,
       reasoningEffort: '',
     );
   }
@@ -251,6 +259,7 @@ class AppSettings {
             .join(' '),
         'model_reasoning_efforts': modelReasoningEfforts.join(' '),
         'model_reasoning_supported': modelReasoningSupported,
+        'model_tool_calls_supported': modelToolCallsSupported,
       }),
     );
     if (!saved) throw StateError('Could not save app settings');

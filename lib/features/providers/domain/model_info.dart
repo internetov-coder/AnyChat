@@ -164,6 +164,7 @@ class ModelInfo {
     this.modalities = const <ModelModality>{},
     this.reasoningEfforts = const <String>[],
     this.reasoningSupported,
+    this.toolCallsSupported,
   });
 
   final String id;
@@ -182,6 +183,7 @@ class ModelInfo {
 
   final List<String> reasoningEfforts;
   final bool? reasoningSupported;
+  final bool? toolCallsSupported;
 
   bool get supportsReasoning =>
       reasoningSupported ??
