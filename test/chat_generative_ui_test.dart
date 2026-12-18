@@ -293,8 +293,8 @@ $$
       slider.onChanged!(2);
       await tester.pump();
       expect(tester.widget<Slider>(find.byType(Slider)).value, 2);
-      await tester.tap(find.byTooltip('Zoom in'));
-      await tester.pump();
+      expect(find.byTooltip('Zoom in'), findsNothing);
+      expect(find.byTooltip('Reset view'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
