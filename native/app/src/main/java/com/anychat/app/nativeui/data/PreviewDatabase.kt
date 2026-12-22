@@ -36,7 +36,7 @@ data class PreviewChat(
     val usageCacheRead: Long?,
 )
 
-@Entity(primaryKeys = ["archiveId", "legacyId"], indices = [Index("archiveId", "chatId")])
+@Entity(primaryKeys = ["archiveId", "legacyId"], indices = [Index(value = ["archiveId", "chatId"])])
 data class PreviewBranch(
     val archiveId: String,
     val legacyId: Long,
@@ -45,7 +45,7 @@ data class PreviewBranch(
     val forkedFromMessageId: Long?,
 )
 
-@Entity(primaryKeys = ["archiveId", "legacyId"], indices = [Index("archiveId", "branchId")])
+@Entity(primaryKeys = ["archiveId", "legacyId"], indices = [Index(value = ["archiveId", "branchId"])])
 data class PreviewMessage(
     val archiveId: String,
     val legacyId: Long,

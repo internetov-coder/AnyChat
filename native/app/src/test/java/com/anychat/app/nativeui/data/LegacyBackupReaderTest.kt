@@ -4,6 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.time.LocalDateTime
+import java.time.ZoneId
+import com.google.gson.JsonParser
+import com.google.gson.JsonArray
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
 
@@ -54,12 +58,63 @@ class LegacyBackupReaderTest {
         assertEquals(1700000000000L, archive.chats.single().lastUserAt)
     }
 
+    @Test fun acceptsLegacyLocalTimestamp() {
+        val timestamp = "2023-11-14T22:13:20.000"
+        val expected = LocalDateTime.parse(timestamp).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val archive = read(fixture.replace("1700000000000", "\"$timestamp\""))
+        assertEquals(expected, archive.chats.single().lastUserAt)
+    }
+
+    @Test fun acceptsVersionOneDocumentReferenceWithoutBlob() {
+        val root = JsonParser.parseString(fixture).asJsonObject
+        root.addProperty("version", 1)
+        val metadata = root.getAsJsonArray("messages")[0].asJsonObject.remove("attachments")
+        root.getAsJsonArray("documents")[0].asJsonObject.add("attachments", metadata)
+        root.add("blobs", JsonArray())
+        val archive = read(root.toString())
+        assertEquals(0, archive.attachmentCount)
+        assertEquals(1, archive.documentCount)
+    }
+
+    @Test fun verifiesDocumentOnlyBlobInVersionTwo() {
+        val root = JsonParser.parseString(fixture).asJsonObject
+        val metadata = root.getAsJsonArray("messages")[0].asJsonObject.remove("attachments")
+        root.getAsJsonArray("documents")[0].asJsonObject.add("attachments", metadata)
+        assertEquals(1, read(root.toString()).attachmentCount)
+        root.add("blobs", JsonArray())
+        assertThrows(BackupFormatException::class.java) { read(root.toString()) }
+    }
+
+    @Test fun toleratesMalformedLegacyAttachmentMetadata() {
+        val root = JsonParser.parseString(fixture).asJsonObject
+        root.getAsJsonArray("messages")[0].asJsonObject.addProperty("attachments", "{invalid")
+        root.add("blobs", JsonArray())
+        assertTrue(read(root.toString()).messages.first().attachmentNames.isEmpty())
+    }
+
     @Test fun digestIsStableForSameArchive() {
         val bytes = zip(fixture)
         assertEquals(
             LegacyBackupReader().read(bytes.inputStream()).digest,
             LegacyBackupReader().read(bytes.inputStream()).digest,
         )
+    }
+
+    @Test fun sameDecodedArchiveHasSameDigestAcrossGzipHeaders() {
+        val bytes = zip(fixture)
+        val repacked = bytes.copyOf()
+        repacked[4] = 1 // A different gzip modification timestamp.
+        assertEquals(
+            LegacyBackupReader().read(bytes.inputStream()).digest,
+            LegacyBackupReader().read(repacked.inputStream()).digest,
+        )
+    }
+
+    @Test fun rejectsCompressedInputOverLimitEvenAfterGzipMember() {
+        val bytes = zip(fixture) + ByteArray(4096)
+        assertThrows(java.io.IOException::class.java) {
+            LegacyBackupReader(maxBytes = 3000).read(bytes.inputStream())
+        }
     }
 
     @Test fun rejectsInvalidAttachmentChecksum() {

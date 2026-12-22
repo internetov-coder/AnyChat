@@ -13,6 +13,9 @@ import java.nio.charset.CodingErrorAction
 import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeParseException
 import java.util.zip.GZIPInputStream
 
 data class LegacyChat(
@@ -79,98 +82,114 @@ class LegacyBackupReader(
         val projects = linkedMapOf<Long, LegacyProject>()
         val documents = linkedMapOf<Long, Long>()
         val hashes = hashSetOf<String>()
-        val references = hashSetOf<String>()
+        val messageReferences = hashSetOf<String>()
+        val documentReferences = hashSetOf<String>()
         val sections = hashSetOf<String>()
         var format: String? = null
         var version = 0
 
-        val compressed = LimitedStream(DigestInputStream(input, digest), maxBytes)
+        val compressed = LimitedStream(input, maxBytes)
         val decoder = Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
-        JsonReader(InputStreamReader(LimitedStream(GZIPInputStream(compressed), maxBytes), decoder)).use { reader ->
-            reader.strictness = Strictness.STRICT
-            reader.beginObject()
-            while (reader.hasNext()) {
-                val field = reader.nextName()
-                requireBackup(sections.add(field), "Duplicate backup field")
-                when (field) {
-                    "format" -> format = reader.nextString()
-                    "version" -> version = reader.nextInt()
-                    "projects" -> reader.rows { row ->
-                        val id = row.id("id")
-                        projects.addUnique(id, LegacyProject(id, row.text("name")))
+        compressed.use { source ->
+            val gzip = GZIPInputStream(object : FilterInputStream(source) {
+                override fun close() = Unit
+            })
+            val decoded = DigestInputStream(LimitedStream(gzip, maxBytes), digest)
+            JsonReader(InputStreamReader(decoded, decoder)).use { reader ->
+                reader.strictness = Strictness.STRICT
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    val field = reader.nextName()
+                    requireBackup(sections.add(field), "Duplicate backup field")
+                    when (field) {
+                        "format" -> format = reader.nextString()
+                        "version" -> version = reader.nextInt()
+                        "projects" -> reader.rows { row ->
+                            val id = row.id("id")
+                            projects.addUnique(id, LegacyProject(id, row.text("name")))
+                        }
+                        "documents" -> reader.rows { row ->
+                            val id = row.id("id")
+                            documents.addUnique(id, row.id("projectId"))
+                            row.attachments(documentReferences)
+                        }
+                        "chats" -> reader.rows { row ->
+                            val id = row.id("id")
+                            chats.addUnique(
+                                id,
+                                LegacyChat(
+                                    id = id,
+                                    title = row.text("title"),
+                                    projectId = row.number("projectId"),
+                                    activeBranchId = row.number("activeBranchId"),
+                                    lastUserAt = row.date("lastUserAt") ?: row.date("createdAt") ?: 0,
+                                    lastUserMessageId = row.number("lastUserMessageId"),
+                                    usageInput = row.number("usageInput") ?: 0,
+                                    usageOutput = row.number("usageOutput") ?: 0,
+                                    usageThinking = row.number("usageThinking") ?: 0,
+                                    usageCacheRead = row.number("usageCacheRead"),
+                                ),
+                            )
+                        }
+                        "branches" -> reader.rows { row ->
+                            val id = row.id("id")
+                            branches.addUnique(
+                                id,
+                                LegacyBranch(id, row.id("chatId"), row.text("name"), row.number("forkedFromMessageId")),
+                            )
+                        }
+                        "messages" -> reader.rows { row ->
+                            val id = row.id("id")
+                            val content = row.text("content")
+                            val reasoning = row.optionalText("reasoningText")
+                            messages.addUnique(
+                                id,
+                                LegacyMessage(
+                                    id = id,
+                                    chatId = row.id("chatId"),
+                                    branchId = row.id("branchId"),
+                                    parentId = row.number("parentId"),
+                                    role = row.text("role"),
+                                    content = content.take(PREVIEW_TEXT_LIMIT),
+                                    reasoning = reasoning?.take(PREVIEW_TEXT_LIMIT),
+                                    model = row.optionalText("model"),
+                                    reasoningTokens = row.number("reasoningTokens"),
+                                    attachmentNames = row.attachments(messageReferences),
+                                    truncated = content.length > PREVIEW_TEXT_LIMIT ||
+                                        (reasoning?.length ?: 0) > PREVIEW_TEXT_LIMIT,
+                                ),
+                            )
+                        }
+                        "blobs" -> reader.rows { row ->
+                            val hash = row.text("hash")
+                            val payload = row.text("data")
+                            requireBackup(hash.matches(HASH_PATTERN), "Invalid attachment hash")
+                            requireBackup(hashes.add(hash), "Duplicate attachment blob")
+                            val calculated = MessageDigest.getInstance("SHA-256")
+                                .digest(payload.toByteArray(Charsets.UTF_8)).hex()
+                            requireBackup(calculated == hash, "Attachment checksum mismatch")
+                        }
+                        else -> reader.skipValue()
                     }
-                    "documents" -> reader.rows { row ->
-                        val id = row.id("id")
-                        documents.addUnique(id, row.id("projectId"))
-                        row.attachments(references)
-                    }
-                    "chats" -> reader.rows { row ->
-                        val id = row.id("id")
-                        chats.addUnique(
-                            id,
-                            LegacyChat(
-                                id = id,
-                                title = row.text("title"),
-                                projectId = row.number("projectId"),
-                                activeBranchId = row.number("activeBranchId"),
-                                lastUserAt = row.date("lastUserAt") ?: row.date("createdAt") ?: 0,
-                                lastUserMessageId = row.number("lastUserMessageId"),
-                                usageInput = row.number("usageInput") ?: 0,
-                                usageOutput = row.number("usageOutput") ?: 0,
-                                usageThinking = row.number("usageThinking") ?: 0,
-                                usageCacheRead = row.number("usageCacheRead"),
-                            ),
-                        )
-                    }
-                    "branches" -> reader.rows { row ->
-                        val id = row.id("id")
-                        branches.addUnique(
-                            id,
-                            LegacyBranch(id, row.id("chatId"), row.text("name"), row.number("forkedFromMessageId")),
-                        )
-                    }
-                    "messages" -> reader.rows { row ->
-                        val id = row.id("id")
-                        val content = row.text("content")
-                        val reasoning = row.optionalText("reasoningText")
-                        messages.addUnique(
-                            id,
-                            LegacyMessage(
-                                id = id,
-                                chatId = row.id("chatId"),
-                                branchId = row.id("branchId"),
-                                parentId = row.number("parentId"),
-                                role = row.text("role"),
-                                content = content.take(PREVIEW_TEXT_LIMIT),
-                                reasoning = reasoning?.take(PREVIEW_TEXT_LIMIT),
-                                model = row.optionalText("model"),
-                                reasoningTokens = row.number("reasoningTokens"),
-                                attachmentNames = row.attachments(references),
-                                truncated = content.length > PREVIEW_TEXT_LIMIT ||
-                                    (reasoning?.length ?: 0) > PREVIEW_TEXT_LIMIT,
-                            ),
-                        )
-                    }
-                    "blobs" -> reader.rows { row ->
-                        val hash = row.text("hash")
-                        val payload = row.text("data")
-                        requireBackup(hash.matches(HASH_PATTERN), "Invalid attachment hash")
-                        requireBackup(hashes.add(hash), "Duplicate attachment blob")
-                        val calculated = MessageDigest.getInstance("SHA-256")
-                            .digest(payload.toByteArray(Charsets.UTF_8)).hex()
-                        requireBackup(calculated == hash, "Attachment checksum mismatch")
-                    }
-                    else -> reader.skipValue()
                 }
+                reader.endObject()
+                requireBackup(reader.peek() == JsonToken.END_DOCUMENT, "Trailing archive data")
             }
-            reader.endObject()
-            requireBackup(reader.peek() == JsonToken.END_DOCUMENT, "Trailing archive data")
+            // Account for bytes after the gzip member as well as decoder read-ahead.
+            val buffer = ByteArray(8192)
+            while (source.read(buffer) != -1) {
+                // The bounded stream enforces the complete compressed size.
+            }
         }
         requireBackup(format == "anychat-backup" && version in 1..2, "Unsupported AnyChat backup")
         requireBackup(sections.containsAll(REQUIRED_ARRAYS), "Missing backup table")
-        requireBackup(hashes == references, "Missing or unreferenced attachments")
+        val allReferences = messageReferences + documentReferences
+        // Version 1 only exported blobs referenced by messages.
+        val requiredReferences = if (version == 1) messageReferences else allReferences
+        requireBackup(hashes.containsAll(requiredReferences) && allReferences.containsAll(hashes),
+            "Missing or unreferenced attachments")
 
         for ((_, projectId) in documents) {
             requireBackup(projects.containsKey(projectId), "Invalid document project")
@@ -264,16 +283,21 @@ class LegacyBackupReader(
 
     private fun JsonObject.attachments(refs: MutableSet<String>): List<String> {
         val source = optionalText("attachments") ?: return emptyList()
-        val list = JsonParser.parseString(source)
-        requireBackup(list.isJsonArray, "Invalid attachment metadata")
-        return list.asJsonArray.map { item ->
-            requireBackup(item.isJsonObject, "Invalid attachment metadata")
+        val list = try {
+            JsonParser.parseString(source)
+        } catch (_: com.google.gson.JsonParseException) {
+            return emptyList()
+        }
+        if (!list.isJsonArray) return emptyList()
+        return list.asJsonArray.mapNotNull { item ->
+            if (!item.isJsonObject) return@mapNotNull null
             val row = item.asJsonObject
-            row.optionalText("ref")?.let {
+            row.get("ref")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.let {
                 requireBackup(it.matches(HASH_PATTERN), "Invalid attachment reference")
                 refs.add(it)
             }
-            row.text("name").take(1024)
+            row.get("name")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                ?.asString?.take(1024)
         }
     }
 
@@ -294,7 +318,11 @@ private fun requireBackup(value: Boolean, message: String) {
 
 private fun ByteArray.hex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
-private fun parseLegacyDate(value: String): Long = Instant.parse(value).toEpochMilli()
+private fun parseLegacyDate(value: String): Long = try {
+    Instant.parse(value).toEpochMilli()
+} catch (_: DateTimeParseException) {
+    LocalDateTime.parse(value).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+}
 
 private class LimitedStream(input: InputStream, private val limit: Long) : FilterInputStream(input) {
     private var total = 0L
