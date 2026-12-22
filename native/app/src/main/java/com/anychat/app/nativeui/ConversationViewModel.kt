@@ -361,10 +361,16 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         private var lastPublish = 0L
 
         @Synchronized fun accept(update: StreamUpdate) {
+            usage = usage.merge(update.usage)
+            val remaining = 512 * 1024 - text.length - reasoning.length
+            if (update.text.length + update.thinking.length > remaining) {
+                val textPart = update.text.take(remaining)
+                text.append(textPart)
+                reasoning.append(update.thinking.take(remaining - textPart.length))
+                throw ProviderFailure(detail = "Response exceeds size limit")
+            }
             text.append(update.text)
             reasoning.append(update.thinking)
-            usage = usage.merge(update.usage)
-            if (text.length + reasoning.length > 512 * 1024) throw ProviderFailure(detail = "Response exceeds size limit")
             val now = SystemClock.elapsedRealtime()
             if (now - lastPublish >= 35) {
                 flow.value = snapshot()

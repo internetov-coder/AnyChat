@@ -52,7 +52,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val provider by model.provider.collectAsStateWithLifecycle()
     val conversations by model.conversations.collectAsStateWithLifecycle()
     val selected by model.conversationId.collectAsStateWithLifecycle()
-    val turns by model.turns.collectAsStateWithLifecycle()
+    val loadedTurns by model.turns.collectAsStateWithLifecycle()
+    val turns = remember(loadedTurns, selected) { loadedTurns.filter { it.conversationId == selected } }
     val live by model.live.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val pageSize by model.loadedPageSize.collectAsStateWithLifecycle()
@@ -68,6 +69,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     var draft by rememberSaveable(selected) { mutableStateOf("") }
     var imageMode by rememberSaveable { mutableStateOf(false) }
     var imageSize by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(provider?.wireFormat) {
+        if (provider?.wireFormat !in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) imageMode = false
+    }
 
     val noticeText = notice?.let {
         stringResource(when (it) {
@@ -283,7 +287,7 @@ private fun Composer(
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(selected = imageMode, onClick = { onImageMode(!imageMode) }, enabled = imageSupported && !busy,
+                    FilterChip(selected = imageMode, onClick = { onImageMode(!imageMode) }, enabled = (imageSupported || imageMode) && !busy,
                         label = { Text(stringResource(R.string.image_mode)) })
                     if (!imageMode && provider?.reasoningSupported != false && provider?.wireFormat in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES, ProviderFormat.GEMINI)) {
                         Box {
@@ -434,7 +438,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
             val output = usage?.output ?: turn.outputTokens
             val thinking = usage?.reasoning ?: turn.reasoningTokens
             val cached = usage?.cached ?: turn.cachedTokens
-            if (input + output + thinking + cached > 0) Text(
+            if (listOf(input, output, thinking, cached).any { it > 0 }) Text(
                 stringResource(R.string.usage_summary, input, output, thinking, cached),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(top = 5.dp),

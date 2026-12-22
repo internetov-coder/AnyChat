@@ -140,7 +140,10 @@ class ProviderApi {
                         try {
                             if (!response.isSuccessful) {
                                 val body = response.body?.let { runCatching { it.boundedBytes(64 * 1024).toString(Charsets.UTF_8) }.getOrDefault("") }.orEmpty()
-                                val detail = runCatching { JsonParser.parseString(body).obj().field("error").obj().str("message") }.getOrNull().orEmpty()
+                                val detail = runCatching {
+                                    val root = JsonParser.parseString(body).obj()
+                                    root.field("error").obj().str("message") ?: root.str("error") ?: root.str("message")
+                                }.getOrNull().orEmpty()
                                 throw ProviderFailure(response.code, sanitize(detail, key))
                             }
                             val value = decode(response)
