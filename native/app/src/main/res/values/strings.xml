@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AnyChat Preview</string>
+    <string name="appearance">Appearance</string>
+    <string name="back">Back</string>
+    <string name="settings">Settings</string>
+    <string name="import_success">Chat preview imported.</string>
+    <string name="import_duplicate">This archive is already imported.</string>
+    <string name="import_failed">Could not read the AnyChat backup. Check the file and try again.</string>
+    <string name="importing">Importing chat history…</string>
+    <string name="welcome_title">Your conversations</string>
+    <string name="welcome_description">Import an AnyChat backup to explore your conversations in the new native interface.</string>
+    <string name="import_backup">Import backup</string>
+    <string name="preview_description">Native history preview. The original archive stays intact; attachments and long messages may be shown partially.</string>
+    <string name="search_chats">Search chats</string>
+    <string name="no_chats">No matching chats</string>
+    <string name="chat_usage_short">Input %1$d · Output %2$d</string>
+    <string name="chat_usage">Input %1$d · Output %2$d · Reasoning %3$d</string>
+    <string name="cached_tokens">Cached tokens %1$d</string>
+    <string name="empty_chat">No messages in this branch</string>
+    <string name="load_older">Load older messages</string>
+    <string name="role_user">You</string>
+    <string name="role_tool">Tool</string>
+    <string name="hide_reasoning">Hide reasoning</string>
+    <string name="show_reasoning">Show reasoning</string>
+    <string name="reasoning_tokens">Reasoning tokens %1$d</string>
+    <string name="expand_text">Show more</string>
+    <string name="collapse_text">Show less</string>
+    <string name="attachments">Attachments</string>
+    <string name="preview_truncated">Part of this message is available in the original backup.</string>
+    <string name="theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="dynamic_colors">Dynamic colors</string>
+    <string name="dynamic_description">Use system colors on Android 12 or later.</string>
+</resources>

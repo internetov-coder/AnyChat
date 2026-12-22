@@ -1,0 +1,50 @@
+name: Native Preview
+
+on:
+  push:
+    branches: [native/migration]
+    paths:
+      - "native/**"
+      - ".github/workflows/native-preview.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: Kotlin native preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-37" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.6.0
+      - name: Test and lint
+        run: gradle -p native :app:testDebugUnitTest :app:lintDebug --no-daemon
+      - name: Build standalone preview
+        run: gradle -p native :app:assembleDebug --no-daemon
+      - name: Upload preview APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AnyChat-native-preview
+          path: native/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Upload validation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-validation-reports
+          path: |
+            native/app/build/reports/tests/
+            native/app/build/reports/lint-results-debug.*
+            native/app/schemas/
+          if-no-files-found: ignore

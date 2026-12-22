@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AnyChat Preview</string>
+    <string name="appearance">Оформлення</string>
+    <string name="back">Назад</string>
+    <string name="settings">Налаштування</string>
+    <string name="import_success">Попередній перегляд чатів імпортовано.</string>
+    <string name="import_duplicate">Цей архів уже імпортовано.</string>
+    <string name="import_failed">Не вдалося прочитати резервну копію AnyChat. Перевірте файл і спробуйте ще раз.</string>
+    <string name="importing">Імпорт історії чатів…</string>
+    <string name="welcome_title">Ваші діалоги</string>
+    <string name="welcome_description">Імпортуйте резервну копію AnyChat, щоб переглянути діалоги в новому нативному інтерфейсі.</string>
+    <string name="import_backup">Імпорт копії</string>
+    <string name="preview_description">Попередній перегляд історії. Початковий архів зберігається; вкладення й довгі повідомлення можуть відображатися частково.</string>
+    <string name="search_chats">Пошук чатів</string>
+    <string name="no_chats">Чати не знайдено</string>
+    <string name="chat_usage_short">Вхід %1$d · Вихід %2$d</string>
+    <string name="chat_usage">Вхід %1$d · Вихід %2$d · Міркування %3$d</string>
+    <string name="cached_tokens">Токени кешу %1$d</string>
+    <string name="empty_chat">У цій гілці немає повідомлень</string>
+    <string name="load_older">Завантажити попередні повідомлення</string>
+    <string name="role_user">Ви</string>
+    <string name="role_tool">Інструмент</string>
+    <string name="hide_reasoning">Приховати міркування</string>
+    <string name="show_reasoning">Показати міркування</string>
+    <string name="reasoning_tokens">Токени міркувань %1$d</string>
+    <string name="expand_text">Показати повністю</string>
+    <string name="collapse_text">Згорнути</string>
+    <string name="attachments">Вкладення</string>
+    <string name="preview_truncated">Частина повідомлення доступна в початковій копії.</string>
+    <string name="theme">Тема</string>
+    <string name="theme_system">Системна</string>
+    <string name="theme_light">Світла</string>
+    <string name="theme_dark">Темна</string>
+    <string name="dynamic_colors">Динамічні кольори</string>
+    <string name="dynamic_description">Системні кольори на Android 12 та новіших версіях.</string>
+</resources>

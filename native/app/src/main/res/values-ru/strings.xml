@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AnyChat Preview</string>
+    <string name="appearance">Оформление</string>
+    <string name="back">Назад</string>
+    <string name="settings">Настройки</string>
+    <string name="import_success">Предпросмотр чатов импортирован.</string>
+    <string name="import_duplicate">Этот архив уже импортирован.</string>
+    <string name="import_failed">Не удалось прочитать резервную копию AnyChat. Проверьте файл и повторите попытку.</string>
+    <string name="importing">Импорт истории чатов…</string>
+    <string name="welcome_title">Ваши диалоги</string>
+    <string name="welcome_description">Импортируйте резервную копию AnyChat, чтобы просмотреть диалоги в новом нативном интерфейсе.</string>
+    <string name="import_backup">Импорт копии</string>
+    <string name="preview_description">Предпросмотр истории. Исходный архив сохраняется; вложения и длинные сообщения могут отображаться частично.</string>
+    <string name="search_chats">Поиск чатов</string>
+    <string name="no_chats">Чаты не найдены</string>
+    <string name="chat_usage_short">Вход %1$d · Выход %2$d</string>
+    <string name="chat_usage">Вход %1$d · Выход %2$d · Размышления %3$d</string>
+    <string name="cached_tokens">Токены кэша %1$d</string>
+    <string name="empty_chat">В этой ветке нет сообщений</string>
+    <string name="load_older">Загрузить ранние сообщения</string>
+    <string name="role_user">Вы</string>
+    <string name="role_tool">Инструмент</string>
+    <string name="hide_reasoning">Скрыть размышления</string>
+    <string name="show_reasoning">Показать размышления</string>
+    <string name="reasoning_tokens">Токены размышлений %1$d</string>
+    <string name="expand_text">Показать полностью</string>
+    <string name="collapse_text">Свернуть</string>
+    <string name="attachments">Вложения</string>
+    <string name="preview_truncated">Часть сообщения доступна в исходной копии.</string>
+    <string name="theme">Тема</string>
+    <string name="theme_system">Системная</string>
+    <string name="theme_light">Светлая</string>
+    <string name="theme_dark">Тёмная</string>
+    <string name="dynamic_colors">Динамические цвета</string>
+    <string name="dynamic_description">Системные цвета на Android 12 и новее.</string>
+</resources>
