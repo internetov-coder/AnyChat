@@ -10,6 +10,7 @@ object SseDecoder {
         val line = StringBuilder()
         val data = StringBuilder()
         var skipLf = false
+        var first = true
 
         fun dispatch(): Boolean {
             if (data.isEmpty()) return true
@@ -37,6 +38,10 @@ object SseDecoder {
                 return
             }
             val char = next.toChar()
+            if (first) {
+                first = false
+                if (char == '\uFEFF') continue
+            }
             if (skipLf) {
                 skipLf = false
                 if (char == '\n') continue

@@ -11,6 +11,7 @@ data class CatalogModel(
     val label: String,
     val reasoning: Boolean,
     val toolCalls: Boolean?,
+    val reasoningSupport: Boolean? = if (reasoning) true else null,
 )
 
 data class PromptMessage(val role: String, val content: String)
@@ -71,24 +72,34 @@ object ProviderProtocol {
             val id = if (format == ProviderFormat.GEMINI) rawId.removePrefix("models/") else rawId
             if (id.isBlank()) return@mapNotNull null
             val capabilities = row.field("capabilities").obj()
-            val toolHints = listOf(row.bool("tool_call"), row.bool("supports_tool_calls"), capabilities.bool("tool_use"), capabilities.bool("tools"))
+            val parameters = row.field("supported_parameters").arr().mapNotNull { it.takeIf { value -> value.isJsonPrimitive }?.asString }
+            val toolHints = listOf(row.bool("tool_call"), row.bool("supports_tool_calls"), capabilities.bool("tool_use"), capabilities.bool("tool_calls"))
             val tools = when {
                 false in toolHints -> false
-                true in toolHints -> true
+                true in toolHints || "tools" in parameters || "tool_choice" in parameters -> true
                 else -> null
             }
-            val reasoningHints = listOf(row.bool("reasoning"), row.bool("supports_reasoning"), capabilities.bool("reasoning"))
-            val levels = row.field("reasoning").obj().field("supported_efforts").arr()
-            val reasoning = when {
-                false in reasoningHints -> false
-                true in reasoningHints || levels.isNotEmpty() || row.field("reasoning_efforts").arr().isNotEmpty() -> true
-                else -> Regex("(?i)(reasoner|thinking|qwen[34]|qwen-[34]|gpt-5|(^|[/ -])o[134](-|$))").containsMatchIn(id)
+            val declarations = listOf(row.field("reasoning"), row.field("supports_reasoning"), capabilities.field("reasoning"))
+            val reasoningHints = declarations.flatMap { value ->
+                listOfNotNull(
+                    value?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean,
+                    value.obj().bool("supported"), value.obj().bool("enabled")?.takeIf { it },
+                )
             }
-            CatalogModel(id, row.str("display_name") ?: row.str("displayName") ?: id, reasoning, tools)
+            val levels = declarations.flatMap { it.obj().field("supported_efforts").arr() } + row.field("reasoning_efforts").arr()
+            val options = row.field("reasoning_options").arr()
+            val reasoningSupport: Boolean? = when {
+                true in reasoningHints || levels.isNotEmpty() || options.any { it.obj().str("type") == "effort" } -> true
+                false in reasoningHints -> false
+                "reasoning" in parameters || "reasoning_effort" in parameters || options.any { it.obj().str("type") == "toggle" } ||
+                    row.field("capabilities").arr().any { it.isJsonPrimitive && it.asString == "reasoning" } -> true
+                else -> true.takeIf { Regex("(?i)(reasoner|thinking|qwen[34]|qwen-[34]|gpt-5|(^|[/ -])o[134](-|$))").containsMatchIn(id) }
+            }
+            CatalogModel(id, row.str("display_name") ?: row.str("displayName") ?: id, reasoningSupport == true, tools, reasoningSupport)
         }.distinctBy { it.id }
     }
 
-    fun chatRequest(format: ProviderFormat, model: String, messages: List<PromptMessage>, effort: String, includeUsage: Boolean): JsonObject {
+    fun chatRequest(format: ProviderFormat, model: String, messages: List<PromptMessage>, effort: String, includeUsage: Boolean, includeThoughts: Boolean = false): JsonObject {
         val encoded = jsonArray(messages.map { message ->
             jsonObject { addProperty("role", message.role); addProperty("content", message.content) }
         })
@@ -128,6 +139,21 @@ object ProviderProtocol {
                         add("parts", jsonArray(listOf(jsonObject { addProperty("text", message.content) })))
                     }
                 }))
+                if (effort.isNotBlank() || includeThoughts) {
+                    add("generationConfig", jsonObject {
+                        add("thinkingConfig", jsonObject {
+                            if (effort.isNotBlank()) {
+                                if (model.substringAfterLast('/').startsWith("gemini-3", ignoreCase = true)) {
+                                    addProperty("thinkingLevel", effort.uppercase())
+                                } else {
+                                    val budget = when (effort) { "low" -> 512; "medium" -> 2048; else -> 8192 }
+                                    addProperty("thinkingBudget", budget)
+                                }
+                            }
+                            if (includeThoughts) addProperty("includeThoughts", true)
+                        })
+                    })
+                }
             }
         }
     }
@@ -154,13 +180,8 @@ class ProtocolStream(private val format: ProviderFormat) {
         val root = JsonParser.parseString(payload).obj() ?: throw ProviderFailure(detail = "Invalid response")
         val error = root.field("error").obj()
         if (error != null || root.str("type") == "error") {
-            val type = error.str("type") ?: root.str("type")
-            val code = error.long("code")?.toInt() ?: when (type) {
-                "rate_limit_error" -> 429
-                "overloaded_error" -> 503
-                else -> null
-            }
-            throw ProviderFailure(code, error.str("message") ?: root.str("message") ?: "")
+            throw providerError(error ?: root)
+
         }
         val update = when (format) {
             ProviderFormat.OPENAI -> openAi(root, plainJson)
@@ -176,9 +197,11 @@ class ProtocolStream(private val format: ProviderFormat) {
 
     private fun openAi(root: JsonObject, plain: Boolean): StreamUpdate {
         val choice = root.field("choices").arr().firstOrNull().obj()
-        val delta = choice.field(if (plain) "message" else "delta").obj() ?: choice.field("message").obj()
-        val content = delta.str("content") ?: delta.field("content").arr().joinToString("") { it.obj().str("text").orEmpty() }
-        val reasoning = delta.str("reasoning_content") ?: delta.str("reasoning")
+        val streamed = choice.field("delta").obj()
+        val delta = if (plain) choice.field("message").obj() else streamed ?: choice.field("message").obj()
+        val content = if (!plain && streamed == null && hasText) "" else
+            delta.str("content") ?: delta.field("content").arr().joinToString("") { it.obj().str("text").orEmpty() }
+        val reasoning = if (!plain && streamed == null && hasReasoning) "" else delta.str("reasoning_content") ?: delta.str("reasoning")
             ?: delta.field("reasoning_details").arr().joinToString("") { it.obj().str("text").orEmpty() }
         val finish = choice.str("finish_reason")
         if (finish != null) completed = true
@@ -186,7 +209,7 @@ class ProtocolStream(private val format: ProviderFormat) {
         val usage = root.field("usage").obj()
         return StreamUpdate(content, reasoning, TokenUsage(
             usage.long("prompt_tokens"), usage.long("completion_tokens"),
-            usage.field("completion_tokens_details").obj().long("reasoning_tokens"),
+            usage.field("completion_tokens_details").obj().long("reasoning_tokens") ?: usage.long("reasoning_tokens"),
             usage.field("prompt_tokens_details").obj().long("cached_tokens")
                 ?: usage.long("prompt_cache_hit_tokens") ?: usage.long("cached_tokens"),
         ))
@@ -196,7 +219,7 @@ class ProtocolStream(private val format: ProviderFormat) {
         val type = root.str("type")
         val response = root.field("response").obj() ?: root
         if (type == "response.failed" || response.str("status") == "failed") {
-            throw ProviderFailure(detail = response.field("error").obj().str("message").orEmpty())
+            throw providerError(response.field("error").obj() ?: response)
         }
         var text = if (type in listOf("response.output_text.delta", "response.refusal.delta")) root.str("delta").orEmpty() else ""
         var thinking = if (type in listOf("response.reasoning_summary_text.delta", "response.reasoning_text.delta")) root.str("delta").orEmpty() else ""
@@ -228,6 +251,16 @@ class ProtocolStream(private val format: ProviderFormat) {
         val input = usage.long("input_tokens")?.let { it + (usage.long("cache_read_input_tokens") ?: 0) + (usage.long("cache_creation_input_tokens") ?: 0) }
         return StreamUpdate(text, thinking, TokenUsage(input, usage.long("output_tokens"),
             usage.field("output_tokens_details").obj().long("thinking_tokens"), usage.long("cache_read_input_tokens")))
+    }
+
+    private fun providerError(error: JsonObject): ProviderFailure {
+        val codes = listOf(error.str("type"), error.str("code"), error.str("status"))
+        val status = (error.long("code") ?: error.long("status"))?.toInt() ?: when {
+            codes.any { it in listOf("rate_limit_error", "rate_limit_exceeded", "insufficient_quota", "RESOURCE_EXHAUSTED") } -> 429
+            codes.any { it in listOf("overloaded_error", "server_error", "UNAVAILABLE", "no_available_workers") } -> 503
+            else -> null
+        }
+        return ProviderFailure(status, error.str("message").orEmpty())
     }
 
     private fun gemini(root: JsonObject, plain: Boolean): StreamUpdate {

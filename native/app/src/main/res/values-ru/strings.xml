@@ -111,4 +111,6 @@
     <string name="clear_api_key">Удалить сохранённый API-ключ</string>
     <string name="api_key_header">Заголовок api-key</string>
     <string name="cleartext_provider">HTTP передаёт ключ без шифрования соединения.</string>
+    <string name="previous_variant">Предыдущий ответ</string>
+    <string name="next_variant">Следующий ответ</string>
 </resources>

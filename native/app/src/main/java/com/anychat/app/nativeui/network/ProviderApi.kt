@@ -1,6 +1,6 @@
 package com.anychat.app.nativeui.network
 
-import android.util.Base64
+import okio.ByteString.Companion.decodeBase64
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
 import com.google.gson.JsonObject
@@ -49,7 +49,9 @@ class ProviderApi {
                 ProviderFormat.GEMINI -> endpoint(provider, "models/${provider.model.removePrefix("models/")}:streamGenerateContent")
                     .newBuilder().addQueryParameter("alt", "sse").build()
             }
-            val body = ProviderProtocol.chatRequest(format, provider.model, messages, provider.reasoningEffort, includeUsage)
+            val includeThoughts = format == ProviderFormat.GEMINI && url.host == "generativelanguage.googleapis.com" &&
+                (provider.reasoningSupported == true || provider.model.contains("gemini-2.5") || provider.model.contains("gemini-3"))
+            val body = ProviderProtocol.chatRequest(format, provider.model, messages, provider.reasoningEffort, includeUsage, includeThoughts)
             val request = request(provider, key, url, body)
             execute(request, key) { response ->
                 val parser = ProtocolStream(format)
@@ -58,7 +60,7 @@ class ProviderApi {
                 val source = responseBody.source()
                 // Some compatible servers return a complete JSON object despite stream:true.
                 val isJson = mediaType?.subtype?.contains("json", ignoreCase = true) == true ||
-                    (source.request(1) && source.buffer[0] == '{'.code.toByte())
+                    looksLikeJson(source)
                 fun emit(update: StreamUpdate) {
                     emitted = emitted || update.text.isNotEmpty() || update.thinking.isNotEmpty()
                     onUpdate(update)
@@ -95,7 +97,7 @@ class ProviderApi {
             data
         }
         image.str("b64_json")?.let { encoded ->
-            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            val bytes = encoded.decodeBase64()?.toByteArray() ?: throw ProviderFailure(detail = "Invalid image data")
             if (bytes.size > MAX_IMAGE_BYTES) throw ProviderFailure(detail = "Image exceeds size limit")
             return bytes
         }
@@ -166,6 +168,18 @@ class ProviderApi {
                 base.endsWith(it)
             }?.let { base = base.removeSuffix(it) }
             return url.newBuilder().encodedPath("$base/$path").build()
+        }
+
+        private fun looksLikeJson(source: okio.BufferedSource): Boolean {
+            val peek = source.peek()
+            if (peek.request(3) && peek.buffer[0] == 0xef.toByte() &&
+                peek.buffer[1] == 0xbb.toByte() && peek.buffer[2] == 0xbf.toByte()) peek.skip(3)
+            repeat(1024) {
+                if (peek.exhausted()) return false
+                val char = peek.readByte().toInt().toChar()
+                if (!char.isWhitespace()) return char == '{'
+            }
+            return false
         }
 
         private fun sanitize(text: String, key: String): String =

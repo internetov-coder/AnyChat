@@ -111,4 +111,6 @@
     <string name="clear_api_key">Clear saved API key</string>
     <string name="api_key_header">Use api-key header</string>
     <string name="cleartext_provider">HTTP sends credentials without transport encryption.</string>
+    <string name="previous_variant">Previous response</string>
+    <string name="next_variant">Next response</string>
 </resources>

@@ -285,7 +285,7 @@ private fun Composer(
                     verticalAlignment = Alignment.CenterVertically) {
                     FilterChip(selected = imageMode, onClick = { onImageMode(!imageMode) }, enabled = imageSupported && !busy,
                         label = { Text(stringResource(R.string.image_mode)) })
-                    if (!imageMode && provider?.wireFormat in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) {
+                    if (!imageMode && provider?.reasoningSupported != false && provider?.wireFormat in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES, ProviderFormat.GEMINI)) {
                         Box {
                             FilterChip(selected = provider?.reasoningEffort?.isNotBlank() == true, onClick = { effortMenu = true },
                                 enabled = !busy, label = { Text(stringResource(effortLabel(provider?.reasoningEffort.orEmpty()))) })
@@ -439,11 +439,22 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(top = 5.dp),
             )
-            if (latest && !busy && turn.status != "streaming") {
-                TextButton(onClick = { model.retry(turn.id) }) {
-                    Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.retry))
+            if (!busy && turn.status != "streaming" && latest) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (turn.variantCount > 1) {
+                        IconButton(onClick = { model.switchVariant(turn.id, -1) }, enabled = turn.variantIndex > 0, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Default.ArrowBack, stringResource(R.string.previous_variant), Modifier.size(18.dp))
+                        }
+                        Text("${turn.variantIndex + 1}/${turn.variantCount}", style = MaterialTheme.typography.labelMedium)
+                        IconButton(onClick = { model.switchVariant(turn.id, 1) }, enabled = turn.variantIndex < turn.variantCount - 1, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Default.ArrowForward, stringResource(R.string.next_variant), Modifier.size(18.dp))
+                        }
+                    }
+                    if (latest) TextButton(onClick = { model.retry(turn.id) }) {
+                        Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.retry))
+                    }
                 }
             }
         }

@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
 import com.anychat.app.nativeui.data.Conversation
+import com.anychat.app.nativeui.data.AnswerVariant
 import com.anychat.app.nativeui.data.ConversationDatabase
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
@@ -130,12 +131,22 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun setModel(id: String) {
         val config = provider.value ?: return
         if (id.isBlank()) return
-        viewModelScope.launch { dao.saveProvider(config.copy(model = id.trim())) }
+        viewModelScope.launch {
+            val capability = mutableCatalog.value.models.firstOrNull { it.id == id }?.reasoningSupport
+            val current = dao.provider(config.id) ?: return@launch
+            dao.saveProvider(current.copy(
+                model = id.trim(), reasoningSupported = capability,
+                reasoningEffort = if (current.model == id && capability != false) current.reasoningEffort else "",
+            ))
+        }
     }
 
     fun setEffort(effort: String) {
         val config = provider.value ?: return
-        viewModelScope.launch { dao.saveProvider(config.copy(reasoningEffort = effort)) }
+        viewModelScope.launch {
+            val current = dao.provider(config.id) ?: return@launch
+            if (current.reasoningSupported != false) dao.saveProvider(current.copy(reasoningEffort = effort))
+        }
     }
 
     fun loadModels() {
@@ -184,6 +195,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 throw cancelled
             } catch (_: Exception) {
                 mutableNotice.value = WorkspaceNotice.SAVE_FAILED
+            } finally {
+                withContext(NonCancellable) { runCatching { dao.recoverInterruptedTurns() } }
             }
         }.also { job ->
             job.invokeOnCompletion {
@@ -205,15 +218,21 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val old = history.lastOrNull()?.takeIf { it.id == turnId && it.role == "assistant" } ?: return@launch
                 val prompt = history.getOrNull(history.lastIndex - 1)?.takeIf { it.role == "user" }?.content ?: return@launch
                 if (old.imageRequest && config.wireFormat !in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) return@launch
-                val pending = old.copy(content = "", reasoning = "", imagePath = null, status = "streaming", model = config.model,
-                    inputTokens = 0, outputTokens = 0, reasoningTokens = 0, cachedTokens = 0, error = null)
-                dao.updateTurn(pending)
-                old.imagePath?.let { withContext(Dispatchers.IO) { File(it).delete() } }
+                val pending = db.withTransaction {
+                    dao.saveVariant(AnswerVariant.from(old))
+                    val next = old.copy(content = "", reasoning = "", imagePath = null, status = "streaming", model = config.model,
+                        inputTokens = 0, outputTokens = 0, reasoningTokens = 0, cachedTokens = 0, error = null,
+                        variantIndex = old.variantCount, variantCount = old.variantCount + 1)
+                    dao.updateTurn(next)
+                    next
+                }
                 generate(pending, config, prompt)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 mutableNotice.value = WorkspaceNotice.SAVE_FAILED
+            } finally {
+                withContext(NonCancellable) { runCatching { dao.recoverInterruptedTurns() } }
             }
         }.also { job ->
             job.invokeOnCompletion {
@@ -231,7 +250,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             val key = withContext(Dispatchers.IO) { vault.decrypt(config.encryptedKey) }
             if (pending.imageRequest) {
                 val bytes = api.generateImage(config, key, prompt, pending.imageSize)
-                result = result.copy(imagePath = withContext(Dispatchers.IO) { persistImage(bytes) })
+                withContext(NonCancellable + Dispatchers.IO) {
+                    result = result.copy(imagePath = persistImage(bytes))
+                }
             } else {
                 val history = dao.turns(pending.conversationId)
                     .filter { it.id < pending.id && !it.imageRequest && (it.role == "user" || it.content.isNotBlank()) }
@@ -256,16 +277,36 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 inputTokens = snapshot.usage.input ?: 0, outputTokens = snapshot.usage.output ?: 0,
                 reasoningTokens = snapshot.usage.reasoning ?: 0, cachedTokens = snapshot.usage.cached ?: 0,
             )
-            withContext(NonCancellable) { dao.updateTurn(result) }
+            withContext(NonCancellable) {
+                db.withTransaction {
+                    dao.updateTurn(result)
+                    if (result.variantCount > 1) dao.saveVariant(AnswerVariant.from(result))
+                }
+            }
         }
     }
 
     fun stop() { generation?.cancel() }
 
+    fun switchVariant(turnId: Long, offset: Int) {
+        if (mutableBusy.value) return
+        viewModelScope.launch {
+            db.withTransaction {
+                val turn = dao.turn(turnId) ?: return@withTransaction
+                if (dao.latestTurn(turn.conversationId)?.id != turnId) return@withTransaction
+                val targetIndex = turn.variantIndex + offset
+                if (targetIndex !in 0 until turn.variantCount) return@withTransaction
+                dao.saveVariant(AnswerVariant.from(turn))
+                val variant = dao.variant(turnId, targetIndex) ?: return@withTransaction
+                dao.updateTurn(variant.applyTo(turn))
+            }
+        }
+    }
+
     fun removeConversation(id: String) {
         if (mutableBusy.value) return
         viewModelScope.launch {
-            val files = dao.turns(id).mapNotNull { it.imagePath }
+            val files = (dao.turns(id).mapNotNull { it.imagePath } + dao.variantImages(id)).distinct()
             dao.deleteConversation(id)
             withContext(Dispatchers.IO) { files.forEach { File(it).delete() } }
             if (selected.value == id) openChat(null)

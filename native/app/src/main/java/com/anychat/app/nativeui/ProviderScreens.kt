@@ -110,7 +110,9 @@ internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, S
             onClick = {
                 val base = initial ?: ProviderConfig(name = "", baseUrl = "", model = "")
                 onSave(base.copy(name = name, baseUrl = url, model = model, userAgent = agent, format = format.name,
-                    apiKeyHeader = header, encryptedKey = if (clearKey) null else base.encryptedKey), key)
+                    apiKeyHeader = header, encryptedKey = if (clearKey) null else base.encryptedKey,
+                    reasoningSupported = if (base.model == model && base.wireFormat == format) base.reasoningSupported else null,
+                    reasoningEffort = if (base.model == model && base.wireFormat == format) base.reasoningEffort else ""), key)
             },
             enabled = name.isNotBlank() && url.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),

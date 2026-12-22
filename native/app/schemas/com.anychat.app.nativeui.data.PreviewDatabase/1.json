@@ -1,0 +1,272 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "f0784c2a3112a11e963ea725bc3f20ef",
+    "entities": [
+      {
+        "tableName": "ImportedArchive",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`archiveId` TEXT NOT NULL, `importedAt` INTEGER NOT NULL, `version` INTEGER NOT NULL, `documentCount` INTEGER NOT NULL, `attachmentCount` INTEGER NOT NULL, PRIMARY KEY(`archiveId`))",
+        "fields": [
+          {
+            "fieldPath": "archiveId",
+            "columnName": "archiveId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "importedAt",
+            "columnName": "importedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "version",
+            "columnName": "version",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "documentCount",
+            "columnName": "documentCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "attachmentCount",
+            "columnName": "attachmentCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "archiveId"
+          ]
+        }
+      },
+      {
+        "tableName": "PreviewChat",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`archiveId` TEXT NOT NULL, `legacyId` INTEGER NOT NULL, `title` TEXT NOT NULL, `projectName` TEXT, `activeBranchId` INTEGER, `lastUserAt` INTEGER NOT NULL, `usageInput` INTEGER NOT NULL, `usageOutput` INTEGER NOT NULL, `usageThinking` INTEGER NOT NULL, `usageCacheRead` INTEGER, PRIMARY KEY(`archiveId`, `legacyId`))",
+        "fields": [
+          {
+            "fieldPath": "archiveId",
+            "columnName": "archiveId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "legacyId",
+            "columnName": "legacyId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "projectName",
+            "columnName": "projectName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "activeBranchId",
+            "columnName": "activeBranchId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastUserAt",
+            "columnName": "lastUserAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "usageInput",
+            "columnName": "usageInput",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "usageOutput",
+            "columnName": "usageOutput",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "usageThinking",
+            "columnName": "usageThinking",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "usageCacheRead",
+            "columnName": "usageCacheRead",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "archiveId",
+            "legacyId"
+          ]
+        }
+      },
+      {
+        "tableName": "PreviewBranch",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`archiveId` TEXT NOT NULL, `legacyId` INTEGER NOT NULL, `chatId` INTEGER NOT NULL, `name` TEXT NOT NULL, `forkedFromMessageId` INTEGER, PRIMARY KEY(`archiveId`, `legacyId`))",
+        "fields": [
+          {
+            "fieldPath": "archiveId",
+            "columnName": "archiveId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "legacyId",
+            "columnName": "legacyId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "chatId",
+            "columnName": "chatId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "forkedFromMessageId",
+            "columnName": "forkedFromMessageId",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "archiveId",
+            "legacyId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_PreviewBranch_archiveId_chatId",
+            "unique": false,
+            "columnNames": [
+              "archiveId",
+              "chatId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_PreviewBranch_archiveId_chatId` ON `${TABLE_NAME}` (`archiveId`, `chatId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "PreviewMessage",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`archiveId` TEXT NOT NULL, `legacyId` INTEGER NOT NULL, `branchId` INTEGER NOT NULL, `chatId` INTEGER NOT NULL, `parentId` INTEGER, `role` TEXT NOT NULL, `content` TEXT NOT NULL, `reasoning` TEXT, `model` TEXT, `reasoningTokens` INTEGER, `attachmentNames` TEXT NOT NULL, `truncated` INTEGER NOT NULL, PRIMARY KEY(`archiveId`, `legacyId`))",
+        "fields": [
+          {
+            "fieldPath": "archiveId",
+            "columnName": "archiveId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "legacyId",
+            "columnName": "legacyId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "branchId",
+            "columnName": "branchId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "chatId",
+            "columnName": "chatId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "parentId",
+            "columnName": "parentId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "role",
+            "columnName": "role",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "content",
+            "columnName": "content",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reasoning",
+            "columnName": "reasoning",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "model",
+            "columnName": "model",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "reasoningTokens",
+            "columnName": "reasoningTokens",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "attachmentNames",
+            "columnName": "attachmentNames",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "truncated",
+            "columnName": "truncated",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "archiveId",
+            "legacyId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_PreviewMessage_archiveId_branchId",
+            "unique": false,
+            "columnNames": [
+              "archiveId",
+              "branchId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_PreviewMessage_archiveId_branchId` ON `${TABLE_NAME}` (`archiveId`, `branchId`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f0784c2a3112a11e963ea725bc3f20ef')"
+    ]
+  }
+}

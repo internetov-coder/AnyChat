@@ -85,6 +85,34 @@ class ProviderProtocolTest {
         }
     }
 
+    @Test fun nestedReasoningMetadataAndTerminalFallback() {
+        val model = ProviderProtocol.parseModels("""{"data":[{"id":"sample","capabilities":{"reasoning":{"supported":true},"tool_calls":false}}]}""", ProviderFormat.OPENAI).single()
+        assertTrue(model.reasoning)
+        assertEquals(false, model.toolCalls)
+        val parser = ProtocolStream(ProviderFormat.OPENAI)
+        assertEquals("Hi", parser.accept("""{"choices":[{"delta":{"content":"Hi"}}]}""").text)
+        assertEquals("", parser.accept("""{"choices":[{"message":{"content":"Hi"},"finish_reason":"stop"}],"usage":{"reasoning_tokens":4}}""").text)
+    }
+
+    @Test fun streamedErrorsPreserveStatus() {
+        val rate = assertThrows(ProviderFailure::class.java) {
+            ProtocolStream(ProviderFormat.OPENAI).accept("""{"error":{"code":"rate_limit_exceeded","message":"busy"}}""")
+        }
+        assertEquals(429, rate.status)
+        val unavailable = assertThrows(ProviderFailure::class.java) {
+            ProtocolStream(ProviderFormat.RESPONSES).accept("""{"type":"response.failed","response":{"error":{"code":"server_error","message":"busy"}}}""")
+        }
+        assertEquals(503, unavailable.status)
+    }
+
+    @Test fun geminiThinkingConfigUsesLevelsAndBudgets() {
+        val messages = listOf(PromptMessage("user", "Hi"))
+        val three = ProviderProtocol.chatRequest(ProviderFormat.GEMINI, "gemini-3-pro", messages, "high", true, true)
+        assertEquals("HIGH", three["generationConfig"].asJsonObject["thinkingConfig"].asJsonObject["thinkingLevel"].asString)
+        val two = ProviderProtocol.chatRequest(ProviderFormat.GEMINI, "gemini-2.5-pro", messages, "medium", true)
+        assertEquals(2048, two["generationConfig"].asJsonObject["thinkingConfig"].asJsonObject["thinkingBudget"].asInt)
+    }
+
     @Test fun requestShapesMatchProviderFormats() {
         val messages = listOf(PromptMessage("system", "Rules"), PromptMessage("user", "Hi"))
         val openAi = ProviderProtocol.chatRequest(ProviderFormat.OPENAI, "model", messages, "high", true)
