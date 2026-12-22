@@ -89,7 +89,7 @@ class ProviderApi {
 
     suspend fun generateImage(provider: ProviderConfig, key: String, prompt: String, size: String): ByteArray {
         require(provider.wireFormat in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES))
-        val request = request(provider, key, endpoint(provider, "images/generations"), ProviderProtocol.imageRequest(provider.model, prompt, size))
+        val request = request(provider, key, endpoint(provider, "images/generations"), ProviderProtocol.imageRequest(provider.imageModel, prompt, size))
         val image = execute(request, key) { response ->
             val root = JsonParser.parseString(response.bodyRequired().boundedBytes(24 * 1024 * 1024).toString(Charsets.UTF_8)).obj()
             val data = root.field("data").arr().firstOrNull().obj()

@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">AnyChat Preview</string>
     <string name="appearance">Оформлення</string>
@@ -113,4 +113,42 @@
     <string name="cleartext_provider">HTTP передає ключ без шифрування з’єднання.</string>
     <string name="previous_variant">Попередня відповідь</string>
     <string name="next_variant">Наступна відповідь</string>
+    <string name="projects">Проєкти</string>
+    <string name="all_projects">Усі проєкти</string>
+    <string name="create_project">Створити проєкт</string>
+    <string name="edit_project">Змінити проєкт</string>
+    <string name="project_name">Назва проєкту</string>
+    <string name="project_instructions">Інструкції</string>
+    <string name="assign_project">Перемістити до проєкту</string>
+    <string name="project_none">Без проєкту</string>
+    <string name="delete_project">Видалити проєкт</string>
+    <string name="delete_project_title">Видалити цей проєкт?</string>
+    <string name="assistant_profiles">Профілі ШІ</string>
+    <string name="new_profile">Новий профіль</string>
+    <string name="edit_profile">Змінити профіль</string>
+    <string name="profile_name">Назва профілю</string>
+    <string name="profile_instructions">Інструкції</string>
+    <string name="profile_memory">Памʼять</string>
+    <string name="profile_memory_hint">Особисті нотатки для цього профілю</string>
+    <string name="profile_memory_enabled">Використовувати памʼять</string>
+    <string name="default_profile">Профіль за замовчуванням</string>
+    <string name="choose_profile">Вибрати профіль</string>
+    <string name="delete_profile">Видалити профіль</string>
+    <string name="delete_profile_title">Видалити цей профіль?</string>
+    <string name="search_history">Пошук в історії</string>
+    <string name="no_results">Нічого не знайдено</string>
+    <string name="rename_chat">Перейменувати чат</string>
+    <string name="chat_title">Назва чату</string>
+    <string name="fork_message">Продовжити звідси</string>
+    <string name="edit_and_fork">Змінити й продовжити</string>
+    <string name="forked_chat">Відгалужений чат</string>
+    <string name="message_stopped">Відповідь зупинено</string>
+    <string name="chat_tools">Інструменти</string>
+    <string name="profile_saved">Профіль збережено</string>
+    <string name="project_saved">Проєкт збережено</string>
+    <string name="image_model">Модель зображень</string>
+    <string name="image_model_hint">Модель для створення зображень</string>
+    <string name="image_model_default">Модель провайдера</string>
+    <string name="export_chat">Експорт JSON</string>
+    <string name="chat_exported">Чат експортовано</string>
 </resources>

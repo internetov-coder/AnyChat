@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">AnyChat Preview</string>
     <string name="appearance">Appearance</string>
@@ -113,4 +113,42 @@
     <string name="cleartext_provider">HTTP sends credentials without transport encryption.</string>
     <string name="previous_variant">Previous response</string>
     <string name="next_variant">Next response</string>
+    <string name="projects">Projects</string>
+    <string name="all_projects">All projects</string>
+    <string name="create_project">Create project</string>
+    <string name="edit_project">Edit project</string>
+    <string name="project_name">Project name</string>
+    <string name="project_instructions">Instructions</string>
+    <string name="assign_project">Move to project</string>
+    <string name="project_none">No project</string>
+    <string name="delete_project">Delete project</string>
+    <string name="delete_project_title">Delete this project?</string>
+    <string name="assistant_profiles">AI profiles</string>
+    <string name="new_profile">New profile</string>
+    <string name="edit_profile">Edit profile</string>
+    <string name="profile_name">Profile name</string>
+    <string name="profile_instructions">Instructions</string>
+    <string name="profile_memory">Memory</string>
+    <string name="profile_memory_hint">Personal notes used by this profile</string>
+    <string name="profile_memory_enabled">Use memory</string>
+    <string name="default_profile">Default profile</string>
+    <string name="choose_profile">Choose profile</string>
+    <string name="delete_profile">Delete profile</string>
+    <string name="delete_profile_title">Delete this profile?</string>
+    <string name="search_history">Search history</string>
+    <string name="no_results">No results</string>
+    <string name="rename_chat">Rename chat</string>
+    <string name="chat_title">Chat title</string>
+    <string name="fork_message">Continue from here</string>
+    <string name="edit_and_fork">Edit and continue</string>
+    <string name="forked_chat">Branched chat</string>
+    <string name="message_stopped">Response stopped</string>
+    <string name="chat_tools">Tools</string>
+    <string name="profile_saved">Profile saved</string>
+    <string name="project_saved">Project saved</string>
+    <string name="image_model">Image model</string>
+    <string name="image_model_hint">Model used to generate images</string>
+    <string name="image_model_default">Use provider default</string>
+    <string name="export_chat">Export JSON</string>
+    <string name="chat_exported">Chat exported</string>
 </resources>

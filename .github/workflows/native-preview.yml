@@ -27,10 +27,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 9.6.0
+      - name: Restore stable Android debug signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          target="$HOME/.config/.android/debug.keystore"
+          if [ -z "${KEYSTORE_B64:-}" ]; then
+            echo "::error::ANDROID_DEBUG_KEYSTORE_B64 is required for upgrade-compatible preview APKs"
+            exit 1
+          fi
+          mkdir -p "$(dirname "$target")"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$target"
+          test -s "$target"
       - name: Test and lint
         run: gradle -p native :app:testDebugUnitTest :app:lintDebug --no-daemon
       - name: Build standalone preview
         run: gradle -p native :app:assembleDebug --no-daemon
+      - name: Verify APK signature
+        run: python3 scripts/verify_apk_signature.py native/app/build/outputs/apk/debug/app-debug.apk "$HOME/.config/.android/debug.keystore"
       - name: Upload preview APK
         uses: actions/upload-artifact@v4
         with:

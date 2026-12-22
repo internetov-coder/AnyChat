@@ -168,7 +168,7 @@ private fun LibraryScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Image(painterResource(R.drawable.ic_launcher), contentDescription = null, Modifier.size(76.dp))
+            AnyChatMark(76.dp)
             Spacer(Modifier.height(24.dp))
             Text(stringResource(R.string.welcome_title), style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(12.dp))

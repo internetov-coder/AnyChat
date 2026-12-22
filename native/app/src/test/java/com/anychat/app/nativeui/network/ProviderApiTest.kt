@@ -94,7 +94,7 @@ class ProviderApiTest {
     @Test fun imageGenerationReturnsBase64PayloadAndSendsPrompt() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("""{"data":[{"b64_json":"QUJD"}]}"""))
-            val image = ProviderApi().generateImage(server.config(), "fixture-key", "Fixture picture", "1024x1024")
+            val image = ProviderApi().generateImage(server.config().copy(imageModel = "image-model"), "fixture-key", "Fixture picture", "1024x1024")
             assertArrayEquals("ABC".toByteArray(), image)
             val request = server.takeRequest(2, TimeUnit.SECONDS)!!
             assertEquals("/v1/images/generations", request.path)

@@ -21,6 +21,7 @@ data class ProviderConfig(
     val apiKeyHeader: Boolean = false,
     val reasoningEffort: String = "",
     val reasoningSupported: Boolean? = null,
+    @ColumnInfo(defaultValue = "''") val imageModel: String = "",
 ) {
     @get:Ignore val wireFormat: ProviderFormat get() = ProviderFormat.valueOf(format)
 }
@@ -32,6 +33,27 @@ data class Conversation(
     val updatedAt: Long = System.currentTimeMillis(),
     val providerId: String?,
     val model: String?,
+    val projectId: String? = null,
+    val profileId: String? = null,
+    val parentId: String? = null,
+    val forkedFromTurnId: Long? = null,
+    @ColumnInfo(defaultValue = "''") val draft: String = "",
+)
+
+@Entity(tableName = "chat_projects")
+data class ChatProject(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val instructions: String = "",
+)
+
+@Entity(tableName = "assistant_profiles")
+data class AssistantProfile(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val instructions: String = "",
+    val memory: String = "",
+    val memoryEnabled: Boolean = false,
 )
 
 @Entity(
@@ -111,6 +133,36 @@ interface ConversationDao {
     suspend fun conversation(id: String): Conversation?
     @Upsert suspend fun saveConversation(conversation: Conversation)
     @Query("DELETE FROM conversations WHERE id = :id") suspend fun deleteConversation(id: String)
+    @Query("UPDATE conversations SET draft = :draft WHERE id = :id")
+    suspend fun saveDraft(id: String, draft: String)
+    @Query("UPDATE conversations SET title = :title WHERE id = :id")
+    suspend fun renameConversation(id: String, title: String)
+    @Query("UPDATE conversations SET projectId = :project WHERE id = :id")
+    suspend fun assignProject(id: String, project: String?)
+    @Query("UPDATE conversations SET profileId = :profile WHERE id = :id")
+    suspend fun assignProfile(id: String, profile: String?)
+    @Query("SELECT * FROM conversations WHERE title LIKE :pattern ESCAPE '!' OR EXISTS (SELECT 1 FROM turns WHERE conversationId = conversations.id AND content LIKE :pattern ESCAPE '!') ORDER BY updatedAt DESC")
+    fun searchConversations(pattern: String): Flow<List<Conversation>>
+
+    @Query("SELECT * FROM chat_projects ORDER BY name COLLATE NOCASE")
+    fun observeProjects(): Flow<List<ChatProject>>
+    @Query("SELECT * FROM chat_projects WHERE id = :id")
+    suspend fun project(id: String): ChatProject?
+    @Upsert suspend fun saveProject(project: ChatProject)
+    @Query("UPDATE conversations SET projectId = NULL WHERE projectId = :id")
+    suspend fun detachProject(id: String)
+    @Query("DELETE FROM chat_projects WHERE id = :id")
+    suspend fun deleteProject(id: String)
+
+    @Query("SELECT * FROM assistant_profiles ORDER BY name COLLATE NOCASE")
+    fun observeProfiles(): Flow<List<AssistantProfile>>
+    @Query("SELECT * FROM assistant_profiles WHERE id = :id")
+    suspend fun profile(id: String): AssistantProfile?
+    @Upsert suspend fun saveProfile(profile: AssistantProfile)
+    @Query("UPDATE conversations SET profileId = NULL WHERE profileId = :id")
+    suspend fun detachProfile(id: String)
+    @Query("DELETE FROM assistant_profiles WHERE id = :id")
+    suspend fun deleteProfile(id: String)
 
     @Query("SELECT * FROM turns WHERE conversationId = :conversationId ORDER BY id DESC LIMIT :limit")
     fun observeTurns(conversationId: String, limit: Int): Flow<List<Turn>>
@@ -127,11 +179,15 @@ interface ConversationDao {
     @Upsert suspend fun saveVariant(variant: AnswerVariant)
     @Query("SELECT * FROM answer_variants WHERE turnId = :turnId AND variantIndex = :index")
     suspend fun variant(turnId: Long, index: Int): AnswerVariant?
+    @Query("SELECT * FROM answer_variants WHERE turnId = :turnId ORDER BY variantIndex")
+    suspend fun variants(turnId: Long): List<AnswerVariant>
     @Query("SELECT imagePath FROM answer_variants WHERE imagePath IS NOT NULL AND turnId IN (SELECT id FROM turns WHERE conversationId = :id)")
     suspend fun variantImages(id: String): List<String>
+    @Query("SELECT (SELECT COUNT(*) FROM turns WHERE imagePath = :path) + (SELECT COUNT(*) FROM answer_variants WHERE imagePath = :path)")
+    suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class], version = 2, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class], version = 3, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -153,8 +209,20 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_answer_variants_turnId ON answer_variants(turnId)")
             }
         }
+        private val migration2To3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE providers ADD COLUMN imageModel TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN projectId TEXT")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN profileId TEXT")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN parentId TEXT")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN forkedFromTurnId INTEGER")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN draft TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE TABLE IF NOT EXISTS chat_projects (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, instructions TEXT NOT NULL)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS assistant_profiles (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, instructions TEXT NOT NULL, memory TEXT NOT NULL, memoryEnabled INTEGER NOT NULL)")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2).build()
+                .addMigrations(migration1To2, migration2To3).build()
     }
 }

@@ -51,6 +51,15 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val providers by model.providers.collectAsStateWithLifecycle()
     val provider by model.provider.collectAsStateWithLifecycle()
     val conversations by model.conversations.collectAsStateWithLifecycle()
+    val projects by model.projects.collectAsStateWithLifecycle()
+    val profiles by model.profiles.collectAsStateWithLifecycle()
+    val projectFilter by model.projectFilter.collectAsStateWithLifecycle()
+    val profileId by model.activeProfileId.collectAsStateWithLifecycle()
+    val historySearch by model.search.collectAsStateWithLifecycle()
+    val searchResults by model.searchResults.collectAsStateWithLifecycle()
+    val draft by model.draft.collectAsStateWithLifecycle()
+    val historyItems = (if (historySearch.isBlank()) conversations else searchResults)
+        .filter { projectFilter == null || it.projectId == projectFilter }
     val selected by model.conversationId.collectAsStateWithLifecycle()
     val loadedTurns by model.turns.collectAsStateWithLifecycle()
     val turns = remember(loadedTurns, selected) { loadedTurns.filter { it.conversationId == selected } }
@@ -66,7 +75,14 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     var editingProvider by rememberSaveable { mutableStateOf<String?>(null) }
     var picker by rememberSaveable { mutableStateOf(false) }
     var removeChat by remember { mutableStateOf<Conversation?>(null) }
-    var draft by rememberSaveable(selected) { mutableStateOf("") }
+    var renameChat by remember { mutableStateOf<Conversation?>(null) }
+    var assignChat by remember { mutableStateOf<Conversation?>(null) }
+    var exportId by rememberSaveable { mutableStateOf<String?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val id = exportId
+        if (uri != null && id != null) model.exportChat(id, uri)
+        exportId = null
+    }
     var imageMode by rememberSaveable { mutableStateOf(false) }
     var imageSize by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(provider?.wireFormat) {
@@ -80,6 +96,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             WorkspaceNotice.PROVIDER_DELETED -> R.string.provider_deleted
             WorkspaceNotice.IMAGE_SAVED -> R.string.image_saved
             WorkspaceNotice.SAVE_FAILED -> R.string.save_failed
+            WorkspaceNotice.PROJECT_SAVED -> R.string.project_saved
+            WorkspaceNotice.PROFILE_SAVED -> R.string.profile_saved
+            WorkspaceNotice.CHAT_EXPORTED -> R.string.chat_exported
         })
     }
     LaunchedEffect(noticeText) {
@@ -101,7 +120,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                 LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     item {
                         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(38.dp))
+                            AnyChatMark(38.dp)
                             Spacer(Modifier.width(12.dp))
                             Text("AnyChat", style = MaterialTheme.typography.headlineSmall)
                         }
@@ -118,24 +137,39 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                         }
                     }
                     item {
-                        Text(stringResource(R.string.recent_chats), Modifier.padding(top = 18.dp, start = 12.dp, bottom = 6.dp),
-                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    items(conversations, key = { it.id }) { chat ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            NavigationDrawerItem(
-                                label = { Text(chat.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                selected = selected == chat.id,
-                                onClick = { if (!busy) closeDrawer { model.openChat(chat.id); screen = "chat" } },
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(onClick = { removeChat = chat }, enabled = !busy) {
-                                Icon(Icons.Default.Delete, stringResource(R.string.remove_chat), Modifier.size(19.dp))
+                        OutlinedTextField(historySearch, model::searchHistory, placeholder = { Text(stringResource(R.string.search_history)) },
+                            singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(22.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = projectFilter == null, onClick = { model.filterProject(null) },
+                                label = { Text(stringResource(R.string.all_projects)) })
+                            projects.forEach { project ->
+                                FilterChip(selected = projectFilter == project.id, onClick = { model.filterProject(project.id) },
+                                    label = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) })
                             }
                         }
+                        Text(stringResource(R.string.recent_chats), Modifier.padding(top = 12.dp, start = 12.dp, bottom = 4.dp),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (historyItems.isEmpty() && historySearch.isNotBlank()) item {
+                        Text(stringResource(R.string.no_results), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+                    }
+                    items(historyItems, key = { it.id }) { chat ->
+                        HistoryChatRow(chat, selected == chat.id, !busy,
+                            onOpen = { closeDrawer { model.openChat(chat.id); screen = "chat" } },
+                            onRename = { renameChat = chat }, onAssign = { assignChat = chat }, onDelete = { removeChat = chat },
+                            onExport = {
+                                exportId = chat.id
+                                val filename = chat.title.replace(Regex("[^\\p{L}\\p{N} _-]"), "_").take(60).ifBlank { "AnyChat" }
+                                exportLauncher.launch("$filename.json")
+                            })
                     }
                     item {
                         HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        NavigationDrawerItem(label = { Text(stringResource(R.string.projects)) }, selected = false,
+                            icon = { Icon(Icons.Default.List, null) }, onClick = { closeDrawer { screen = "projects" } })
+                        NavigationDrawerItem(label = { Text(stringResource(R.string.assistant_profiles)) }, selected = false,
+                            icon = { Icon(Icons.Default.Person, null) }, onClick = { closeDrawer { screen = "profiles" } })
                         NavigationDrawerItem(label = { Text(stringResource(R.string.provider_settings)) }, selected = false,
                             icon = { Icon(Icons.Default.Settings, null) }, onClick = { closeDrawer { screen = "providers" } })
                         NavigationDrawerItem(label = { Text(stringResource(R.string.appearance)) }, selected = false,
@@ -172,6 +206,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                         } else Text(stringResource(when (screen) {
                             "providers" -> R.string.provider_settings
                             "edit" -> if (editingProvider == null) R.string.add_provider else R.string.edit_provider
+                            "projects" -> R.string.projects
+                            "profiles" -> R.string.assistant_profiles
                             else -> R.string.appearance
                         }))
                     },
@@ -182,8 +218,13 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                         }
                     },
                     actions = {
-                        if (screen == "chat") IconButton(onClick = { model.openChat(null) }, enabled = !busy) {
-                            Icon(Icons.Default.Add, stringResource(R.string.new_chat))
+                        if (screen == "chat") {
+                            IconButton(onClick = { screen = "profiles" }, enabled = !busy) {
+                                Icon(Icons.Default.Person, stringResource(R.string.choose_profile))
+                            }
+                            IconButton(onClick = { model.openChat(null) }, enabled = !busy) {
+                                Icon(Icons.Default.Add, stringResource(R.string.new_chat))
+                            }
                         }
                     },
                 )
@@ -191,12 +232,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             bottomBar = {
                 if (screen == "chat") {
                     Composer(
-                        draft, { draft = it }, busy, imageMode, { imageMode = it }, imageSize, { imageSize = it },
+                        draft, model::updateDraft, busy, imageMode, { imageMode = it }, imageSize, { imageSize = it },
                         provider, onConfigure = { screen = "providers" },
                         onEffort = model::setEffort,
                         onSend = {
                             if (busy) model.stop()
-                            else if (model.send(draft, imageMode, imageSize)) draft = ""
+                            else if (model.send(draft, imageMode, imageSize)) model.updateDraft("")
                         },
                     )
                 }
@@ -216,8 +257,10 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                         }
                     }
                     "appearance" -> AppearanceScreen(appearance, appearanceModel)
+                    "projects" -> ProjectManager(projects, model)
+                    "profiles" -> ProfileManager(profiles, profileId, model, !busy)
                     else -> if (turns.isEmpty() && !busy) {
-                        ChatWelcome(current?.title, providers.isEmpty(), onConfigure = { screen = "providers" })
+                        ChatWelcome(current?.title ?: profiles.firstOrNull { it.id == profileId }?.name, providers.isEmpty(), onConfigure = { screen = "providers" })
                     } else key(selected) {
                         ConversationContent(turns, live, busy, pageSize, model)
                     }
@@ -226,6 +269,25 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         }
     }
     if (picker) ModelPicker(model, onDismiss = { picker = false }, onAddProvider = { picker = false; screen = "providers" })
+    renameChat?.let { target ->
+        var title by rememberSaveable(target.id) { mutableStateOf(target.title) }
+        AlertDialog(onDismissRequest = { renameChat = null }, title = { Text(stringResource(R.string.rename_chat)) },
+            text = { OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.chat_title)) }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { model.renameChat(target.id, title); renameChat = null }, enabled = title.isNotBlank()) { Text(stringResource(R.string.save)) } },
+            dismissButton = { TextButton(onClick = { renameChat = null }) { Text(stringResource(R.string.cancel)) } })
+    }
+    assignChat?.let { target ->
+        AlertDialog(onDismissRequest = { assignChat = null }, title = { Text(stringResource(R.string.assign_project)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    TextButton(onClick = { model.assignProject(target.id, null); assignChat = null }) { Text(stringResource(R.string.project_none)) }
+                    projects.forEach { project ->
+                        TextButton(onClick = { model.assignProject(target.id, project.id); assignChat = null }) { Text(project.name) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { assignChat = null }) { Text(stringResource(R.string.close)) } })
+    }
     removeChat?.let { target ->
         AlertDialog(
             onDismissRequest = { removeChat = null },
@@ -238,15 +300,44 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
 }
 
 @Composable
+private fun HistoryChatRow(chat: Conversation, selected: Boolean, enabled: Boolean, onOpen: () -> Unit,
+    onRename: () -> Unit, onAssign: () -> Unit, onDelete: () -> Unit, onExport: () -> Unit) {
+    var actions by remember { mutableStateOf(false) }
+    Surface(
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).clickable(enabled = enabled, onClick = onOpen).padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Text(chat.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (chat.parentId != null) Text(stringResource(R.string.forked_chat), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Box {
+                IconButton(onClick = { actions = true }, enabled = enabled, modifier = Modifier.size(42.dp)) {
+                    Icon(Icons.Default.MoreVert, stringResource(R.string.chat_tools), Modifier.size(20.dp))
+                }
+                DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.rename_chat)) }, onClick = { actions = false; onRename() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.assign_project)) }, onClick = { actions = false; onAssign() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.export_chat)) }, onClick = { actions = false; onExport() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.remove_chat), color = MaterialTheme.colorScheme.error) },
+                        onClick = { actions = false; onDelete() })
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ChatWelcome(title: String?, noProvider: Boolean, onConfigure: () -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(28.dp)) {
-            Image(painterResource(R.drawable.ic_launcher), null, Modifier.padding(12.dp).size(60.dp))
-        }
+        AnyChatMark(72.dp)
         Spacer(Modifier.height(20.dp))
         Text(title ?: stringResource(R.string.chat_welcome), style = MaterialTheme.typography.headlineMedium)
         if (noProvider) {
@@ -268,7 +359,7 @@ private fun Composer(
     var effortMenu by remember { mutableStateOf(false) }
     var sizeMenu by remember { mutableStateOf(false) }
     val imageSupported = provider?.wireFormat in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)
-    val canSend = provider != null && provider.model.isNotBlank() && draft.isNotBlank() && (!imageMode || imageSupported)
+    val canSend = provider != null && (imageMode || provider.model.isNotBlank()) && draft.isNotBlank() && (!imageMode || imageSupported)
     Surface(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
         shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
@@ -283,6 +374,11 @@ private fun Composer(
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
                     disabledContainerColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
                 ),
+            )
+            if (imageMode && provider != null) Text(
+                provider.imageModel.ifBlank { stringResource(R.string.image_model_default) },
+                Modifier.padding(start = 12.dp, bottom = 2.dp).clickable(enabled = !busy, onClick = onConfigure),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -369,6 +465,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
     val text = if (turn.status == "streaming") live?.text ?: turn.content else turn.content
     val reasoning = if (turn.status == "streaming") live?.reasoning ?: turn.reasoning else turn.reasoning
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
         if (user) {
             Surface(
@@ -378,9 +475,12 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
             ) {
                 SelectionContainer { Text(text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyLarge) }
             }
+            if (!busy) IconButton(onClick = { editing = true }, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Default.Edit, stringResource(R.string.edit_message), Modifier.size(16.dp))
+            }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(24.dp))
+                AnyChatMark(26.dp)
                 Text(turn.model ?: "AnyChat", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(6.dp))
@@ -416,6 +516,10 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(if (turn.imageRequest) R.string.image_loading else R.string.generating), style = MaterialTheme.typography.bodyMedium)
                 }
+            }
+            if (turn.status == "stopped") {
+                Text(stringResource(R.string.message_stopped), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
             }
             if (turn.status == "failed") {
                 val code = turn.error?.substringBefore('|')
@@ -463,6 +567,16 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
             }
         }
     }
+    if (editing) {
+        var edited by rememberSaveable(turn.id) { mutableStateOf(turn.content) }
+        AlertDialog(onDismissRequest = { editing = false }, title = { Text(stringResource(R.string.fork_message)) },
+            text = { OutlinedTextField(edited, { edited = it }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8) },
+            confirmButton = { TextButton(onClick = { model.forkMessage(turn.id, edited); editing = false }, enabled = edited.isNotBlank()) {
+                Text(stringResource(R.string.edit_and_fork))
+            } },
+            dismissButton = { TextButton(onClick = { editing = false }) { Text(stringResource(R.string.cancel)) } })
+    }
+
 }
 
 @Composable

@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
 import com.anychat.app.nativeui.data.Conversation
 import com.anychat.app.nativeui.data.AnswerVariant
+import com.anychat.app.nativeui.data.ChatProject
+import com.anychat.app.nativeui.data.AssistantProfile
 import com.anychat.app.nativeui.data.ConversationDatabase
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
@@ -23,6 +25,8 @@ import com.anychat.app.nativeui.network.TokenUsage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.*
@@ -32,10 +36,10 @@ import java.io.File
 import java.util.UUID
 
 data class CatalogState(val loading: Boolean = false, val models: List<CatalogModel> = emptyList(), val failed: Boolean = false)
-enum class WorkspaceNotice { PROVIDER_SAVED, INVALID_PROVIDER, PROVIDER_DELETED, IMAGE_SAVED, SAVE_FAILED }
+enum class WorkspaceNotice { PROVIDER_SAVED, INVALID_PROVIDER, PROVIDER_DELETED, IMAGE_SAVED, SAVE_FAILED, PROJECT_SAVED, PROFILE_SAVED, CHAT_EXPORTED }
 data class LiveTurn(val id: Long, val text: String = "", val reasoning: String = "", val usage: TokenUsage = TokenUsage())
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class ConversationViewModel(application: Application) : AndroidViewModel(application) {
     private val db = ConversationDatabase.open(application)
     private val dao = db.dao()
@@ -46,6 +50,21 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     val conversations = dao.observeConversations().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val selected = MutableStateFlow(prefs.getString("conversation", null))
     val conversationId = selected.asStateFlow()
+    val projects = dao.observeProjects().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val profiles = dao.observeProfiles().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val mutableProjectFilter = MutableStateFlow(prefs.getString("project_filter", null))
+    val projectFilter = mutableProjectFilter.asStateFlow()
+    private val mutableProfileId = MutableStateFlow(prefs.getString("profile", null))
+    val activeProfileId = mutableProfileId.asStateFlow()
+    private val mutableSearch = MutableStateFlow("")
+    val search = mutableSearch.asStateFlow()
+    val searchResults = mutableSearch.debounce(180).flatMapLatest { query ->
+        if (query.isBlank()) dao.observeConversations()
+        else dao.searchConversations("%" + query.trim().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%")
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val mutableDraft = MutableStateFlow(if (selected.value == null) prefs.getString("new_draft", "").orEmpty() else "")
+    val draft = mutableDraft.asStateFlow()
+    private var draftJob: Job? = null
     private val selectedProvider = MutableStateFlow(prefs.getString("provider", null))
     val providerId = selectedProvider.asStateFlow()
     val provider = combine(providers, selectedProvider) { items, id -> items.firstOrNull { it.id == id } ?: items.firstOrNull() }
@@ -69,19 +88,113 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     private var catalogJob: Job? = null
 
     init {
-        viewModelScope.launch { dao.recoverInterruptedTurns() }
+        viewModelScope.launch {
+            dao.recoverInterruptedTurns()
+            selected.value?.let { id ->
+                val chat = dao.conversation(id)
+                if (selected.value == id && chat != null) {
+                    mutableDraft.value = chat.draft
+                    mutableProfileId.value = chat.profileId
+                }
+            }
+        }
+    }
+
+    fun updateDraft(text: String) {
+        mutableDraft.value = text
+        val id = selected.value
+        draftJob?.cancel()
+        draftJob = viewModelScope.launch {
+            delay(350)
+            persistDraft(id, text)
+        }
+    }
+
+    private suspend fun persistDraft(id: String?, text: String) {
+        if (id == null) prefs.edit().putString("new_draft", text).apply()
+        else dao.saveDraft(id, text)
     }
 
     fun openChat(id: String?) {
-        if (mutableBusy.value) return
+        if (mutableBusy.value || selected.value == id) return
+        val previous = selected.value
+        val previousDraft = mutableDraft.value
+        draftJob?.cancel()
         pageSize.value = 80
         selected.value = id
+        val cached = conversations.value.firstOrNull { it.id == id }
+        mutableDraft.value = if (id == null) prefs.getString("new_draft", "").orEmpty() else cached?.draft.orEmpty()
+        mutableProfileId.value = if (id == null) prefs.getString("profile", null) else cached?.profileId
         prefs.edit().putString("conversation", id).apply()
-        if (id != null) viewModelScope.launch {
-            dao.conversation(id)?.providerId?.let { saved ->
-                if (selected.value == id && dao.provider(saved) != null) selectProvider(saved)
+        viewModelScope.launch {
+            persistDraft(previous, previousDraft)
+            val chat = id?.let { dao.conversation(it) }
+            if (selected.value != id) return@launch
+            if (mutableDraft.value.isEmpty()) mutableDraft.value = chat?.draft ?: prefs.getString("new_draft", "").orEmpty()
+            chat?.providerId?.let { saved ->
+                if (dao.provider(saved) != null) selectProvider(saved)
             }
         }
+    }
+
+    fun searchHistory(query: String) { mutableSearch.value = query }
+
+    fun filterProject(id: String?) {
+        mutableProjectFilter.value = id
+        prefs.edit().putString("project_filter", id).apply()
+    }
+
+    fun chooseProfile(id: String?) {
+        if (mutableBusy.value) return
+        mutableProfileId.value = id
+        prefs.edit().putString("profile", id).apply()
+        selected.value?.let { chatId -> viewModelScope.launch { dao.assignProfile(chatId, id) } }
+    }
+
+    fun saveProject(project: ChatProject) {
+        if (project.name.isBlank()) return
+        viewModelScope.launch {
+            dao.saveProject(project.copy(name = project.name.trim()))
+            mutableNotice.value = WorkspaceNotice.PROJECT_SAVED
+        }
+    }
+
+    fun removeProject(id: String) {
+        if (mutableBusy.value) return
+        viewModelScope.launch {
+            db.withTransaction {
+                dao.detachProject(id)
+                dao.deleteProject(id)
+            }
+            if (mutableProjectFilter.value == id) filterProject(null)
+        }
+    }
+
+    fun saveProfile(profile: AssistantProfile) {
+        if (profile.name.isBlank()) return
+        viewModelScope.launch {
+            dao.saveProfile(profile.copy(name = profile.name.trim()))
+            mutableNotice.value = WorkspaceNotice.PROFILE_SAVED
+        }
+    }
+
+    fun removeProfile(id: String) {
+        if (mutableBusy.value) return
+        viewModelScope.launch {
+            db.withTransaction {
+                dao.detachProfile(id)
+                dao.deleteProfile(id)
+            }
+            if (mutableProfileId.value == id) chooseProfile(null)
+        }
+    }
+
+    fun renameChat(id: String, title: String) {
+        if (title.isNotBlank()) viewModelScope.launch { dao.renameConversation(id, title.trim()) }
+    }
+
+    fun assignProject(chatId: String, projectId: String?) {
+        if (!mutableBusy.value) viewModelScope.launch { dao.assignProject(chatId, projectId) }
     }
 
     fun selectProvider(id: String) {
@@ -102,7 +215,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     val secret = if (newKey.isNotBlank()) vault.encrypt(newKey.trim()) else config.encryptedKey
                     config.copy(
                         name = config.name.trim(), baseUrl = config.baseUrl.trim(),
-                        model = config.model.trim(), userAgent = config.userAgent.trim(), encryptedKey = secret,
+                        model = config.model.trim(), userAgent = config.userAgent.trim(), encryptedKey = secret, imageModel = config.imageModel.trim(),
                     ).also { dao.saveProvider(it) }
                 }
                 selectProvider(saved.id)
@@ -173,7 +286,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun send(input: String, image: Boolean, size: String): Boolean {
         val config = provider.value ?: return false
         val prompt = input.trim()
-        if (prompt.isBlank() || config.model.isBlank() || mutableBusy.value) return false
+        if (prompt.isBlank() || (!image && config.model.isBlank()) || mutableBusy.value) return false
         if (image && config.wireFormat !in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) return false
         mutableBusy.value = true
         generation = viewModelScope.launch {
@@ -181,15 +294,18 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val conversation = selected.value?.let { dao.conversation(it) } ?: Conversation(
                     title = prompt.replace(Regex("\\s+"), " ").take(60),
                     providerId = config.id, model = config.model,
+                    projectId = mutableProjectFilter.value, profileId = mutableProfileId.value,
                 )
                 val assistant = db.withTransaction {
-                    dao.saveConversation(conversation.copy(updatedAt = System.currentTimeMillis(), providerId = config.id, model = config.model))
+                    dao.saveConversation(conversation.copy(updatedAt = System.currentTimeMillis(), providerId = config.id, model = config.model,
+                        profileId = mutableProfileId.value, draft = ""))
                     dao.insertTurn(Turn(conversationId = conversation.id, role = "user", content = prompt, imageRequest = image, imageSize = size))
-                    val pending = Turn(conversationId = conversation.id, role = "assistant", status = "streaming", model = config.model, imageRequest = image, imageSize = size)
+                    val pending = Turn(conversationId = conversation.id, role = "assistant", status = "streaming",
+                        model = if (image) config.imageModel.ifBlank { null } else config.model, imageRequest = image, imageSize = size)
                     pending.copy(id = dao.insertTurn(pending))
                 }
                 selected.value = conversation.id
-                prefs.edit().putString("conversation", conversation.id).apply()
+                prefs.edit().putString("conversation", conversation.id).remove("new_draft").apply()
                 generate(assistant, config, prompt)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -209,7 +325,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     fun retry(turnId: Long) {
         val config = provider.value ?: return
-        if (mutableBusy.value || config.model.isBlank()) return
+        if (mutableBusy.value) return
         mutableBusy.value = true
         generation = viewModelScope.launch {
             try {
@@ -218,14 +334,59 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val old = history.lastOrNull()?.takeIf { it.id == turnId && it.role == "assistant" } ?: return@launch
                 val prompt = history.getOrNull(history.lastIndex - 1)?.takeIf { it.role == "user" }?.content ?: return@launch
                 if (old.imageRequest && config.wireFormat !in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) return@launch
+                if (!old.imageRequest && config.model.isBlank()) return@launch
                 val pending = db.withTransaction {
                     dao.saveVariant(AnswerVariant.from(old))
-                    val next = old.copy(content = "", reasoning = "", imagePath = null, status = "streaming", model = config.model,
+                    val next = old.copy(content = "", reasoning = "", imagePath = null, status = "streaming", model = if (old.imageRequest) config.imageModel.ifBlank { null } else config.model,
                         inputTokens = 0, outputTokens = 0, reasoningTokens = 0, cachedTokens = 0, error = null,
                         variantIndex = old.variantCount, variantCount = old.variantCount + 1)
                     dao.updateTurn(next)
                     next
                 }
+                generate(pending, config, prompt)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutableNotice.value = WorkspaceNotice.SAVE_FAILED
+            } finally {
+                withContext(NonCancellable) { runCatching { dao.recoverInterruptedTurns() } }
+            }
+        }.also { job ->
+            job.invokeOnCompletion {
+                mutableLive.value = null
+                mutableBusy.value = false
+            }
+        }
+    }
+
+    fun forkMessage(turnId: Long, edited: String) {
+        val config = provider.value ?: return
+        val prompt = edited.trim()
+        if (mutableBusy.value || prompt.isBlank()) return
+        mutableBusy.value = true
+        generation = viewModelScope.launch {
+            try {
+                val source = dao.turn(turnId)?.takeIf { it.role == "user" && it.conversationId == selected.value } ?: return@launch
+                if (source.imageRequest && config.wireFormat !in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) return@launch
+                if (!source.imageRequest && config.model.isBlank()) return@launch
+                val original = dao.conversation(source.conversationId) ?: return@launch
+                val history = dao.turns(original.id).filter { it.id < source.id }
+                val branch = original.copy(id = UUID.randomUUID().toString(), title = prompt.take(60),
+                    parentId = original.id, forkedFromTurnId = source.id, updatedAt = System.currentTimeMillis(),
+                    providerId = config.id, model = config.model, draft = "")
+                val pending = db.withTransaction {
+                    dao.saveConversation(branch)
+                    for (turn in history) dao.insertTurn(turn.copy(id = 0, conversationId = branch.id, variantCount = 1, variantIndex = 0))
+                    dao.insertTurn(Turn(conversationId = branch.id, role = "user", content = prompt,
+                        imageRequest = source.imageRequest, imageSize = source.imageSize))
+                    val answer = Turn(conversationId = branch.id, role = "assistant", status = "streaming",
+                        model = if (source.imageRequest) config.imageModel.ifBlank { null } else config.model,
+                        imageRequest = source.imageRequest, imageSize = source.imageSize)
+                    answer.copy(id = dao.insertTurn(answer))
+                }
+                selected.value = branch.id
+                mutableDraft.value = ""
+                prefs.edit().putString("conversation", branch.id).apply()
                 generate(pending, config, prompt)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -257,7 +418,16 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val history = dao.turns(pending.conversationId)
                     .filter { it.id < pending.id && !it.imageRequest && (it.role == "user" || it.content.isNotBlank()) }
                     .map { PromptMessage(it.role, it.content) }
-                api.chat(config, key, history, collector::accept)
+                val conversation = dao.conversation(pending.conversationId)
+                val project = conversation?.projectId?.let { dao.project(it) }
+                val profile = conversation?.profileId?.let { dao.profile(it) }
+                val instructions = listOfNotNull(
+                    project?.instructions?.takeIf { it.isNotBlank() },
+                    profile?.instructions?.takeIf { it.isNotBlank() },
+                    profile?.memory?.takeIf { profile?.memoryEnabled == true && it.isNotBlank() },
+                ).joinToString("\n\n")
+                val context = if (instructions.isBlank()) history else listOf(PromptMessage("system", instructions)) + history
+                api.chat(config, key, context, collector::accept)
                 if (collector.snapshot().text.isBlank() && collector.snapshot().reasoning.isBlank()) throw ProviderFailure(detail = "Empty response")
             }
         } catch (cancelled: CancellationException) {
@@ -308,8 +478,47 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch {
             val files = (dao.turns(id).mapNotNull { it.imagePath } + dao.variantImages(id)).distinct()
             dao.deleteConversation(id)
-            withContext(Dispatchers.IO) { files.forEach { File(it).delete() } }
+            for (path in files) {
+                if (dao.imageReferences(path) == 0) withContext(Dispatchers.IO) { File(path).delete() }
+            }
             if (selected.value == id) openChat(null)
+        }
+    }
+
+    fun exportChat(chatId: String, uri: Uri) {
+        viewModelScope.launch {
+            mutableNotice.value = try {
+                val snapshot = db.withTransaction {
+                    val chat = dao.conversation(chatId) ?: error("Missing chat")
+                    val messages = dao.turns(chatId).map { turn ->
+                        val versions = dao.variants(turn.id).map { variant ->
+                            mapOf("index" to variant.variantIndex, "content" to variant.content,
+                                "reasoning" to variant.reasoning, "model" to variant.model, "status" to variant.status,
+                                "image" to variant.imagePath?.let { File(it).name },
+                                "usage" to mapOf("input" to variant.inputTokens, "output" to variant.outputTokens,
+                                    "reasoning" to variant.reasoningTokens, "cached" to variant.cachedTokens))
+                        }
+                        mapOf("role" to turn.role, "content" to turn.content, "reasoning" to turn.reasoning,
+                            "model" to turn.model, "status" to turn.status, "selectedVariant" to turn.variantIndex,
+                            "variants" to versions, "image" to turn.imagePath?.let { File(it).name },
+                            "usage" to mapOf("input" to turn.inputTokens, "output" to turn.outputTokens,
+                                "reasoning" to turn.reasoningTokens, "cached" to turn.cachedTokens))
+                    }
+                    mapOf("format" to "anychat-native-chat", "version" to 1, "title" to chat.title,
+                        "updatedAt" to chat.updatedAt, "messages" to messages)
+                }
+                withContext(Dispatchers.IO) {
+                    val output = getApplication<Application>().contentResolver.openOutputStream(uri) ?: error("Missing output")
+                    output.bufferedWriter(Charsets.UTF_8).use { writer ->
+                        com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(snapshot, writer)
+                    }
+                }
+                WorkspaceNotice.CHAT_EXPORTED
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                WorkspaceNotice.SAVE_FAILED
+            }
         }
     }
 
