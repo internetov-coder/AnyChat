@@ -31,6 +31,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.anychat.app.nativeui.visualization.LocalMermaidRenderer
+import com.anychat.app.nativeui.visualization.NativeMermaidRenderer
 import com.anychat.app.nativeui.data.Appearance
 import com.anychat.app.nativeui.data.PreviewChat
 import com.anychat.app.nativeui.data.PreviewMessage
@@ -43,10 +45,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             val model: PreviewViewModel = viewModel()
             val appearance by model.appearance.collectAsStateWithLifecycle()
+            val mermaid = remember { NativeMermaidRenderer(applicationContext) }
+            DisposableEffect(mermaid) { onDispose { mermaid.close() } }
             AnyChatTheme(appearance) {
-                var history by rememberSaveable { mutableStateOf(false) }
-                if (history) PreviewApp(model, appearance) { history = false }
-                else NativeWorkspace(model, appearance, onHistory = { history = true })
+                CompositionLocalProvider(LocalMermaidRenderer provides mermaid) {
+                    var history by rememberSaveable { mutableStateOf(false) }
+                    if (history) PreviewApp(model, appearance) { history = false }
+                    else NativeWorkspace(model, appearance, onHistory = { history = true })
+                }
             }
         }
     }

@@ -1,0 +1,301 @@
+package com.anychat.app.nativeui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import com.anychat.app.nativeui.visualization.ChartCard
+import com.anychat.app.nativeui.visualization.MathPlaneCard
+import com.anychat.app.nativeui.visualization.InteractiveUiCard
+import com.anychat.app.nativeui.visualization.MermaidCard
+import com.anychat.app.nativeui.visualization.SvgCard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.commonmark.ext.gfm.strikethrough.Strikethrough
+import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
+import org.commonmark.ext.gfm.tables.*
+import org.commonmark.node.Node
+import org.commonmark.node.Paragraph
+import org.commonmark.node.Heading
+import org.commonmark.node.FencedCodeBlock
+import org.commonmark.node.IndentedCodeBlock
+import org.commonmark.node.BlockQuote
+import org.commonmark.node.BulletList
+import org.commonmark.node.OrderedList
+import org.commonmark.node.ThematicBreak
+import org.commonmark.node.HtmlBlock
+import org.commonmark.node.SoftLineBreak
+import org.commonmark.node.HardLineBreak
+import org.commonmark.node.Code
+import org.commonmark.node.StrongEmphasis
+import org.commonmark.node.Emphasis
+import org.commonmark.node.Link
+import org.commonmark.node.HtmlInline
+import org.commonmark.parser.Parser
+
+internal object MarkdownParser {
+    private val parser = Parser.builder().extensions(listOf(TablesExtension.create(), StrikethroughExtension.create())).build()
+    fun parse(source: String): Node = parser.parse(source)
+
+    /** Only parse finalized paragraphs/fences during streaming. */
+    fun stablePrefix(source: String): Int {
+        var offset = 0
+        var stable = 0
+        var fence: Char? = null
+        var fenceLength = 0
+        for (line in source.splitToSequence('\n')) {
+            val next = offset + line.length + 1
+            if (next > source.length) break
+            val trimmed = line.trimStart().trimEnd('\r')
+            val char = trimmed.firstOrNull()
+            val run = if (char == '`' || char == '~') trimmed.takeWhile { it == char }.length else 0
+            if (fence == null && run >= 3) {
+                fence = char
+                fenceLength = run
+            } else if (fence == char && run >= fenceLength && trimmed.drop(run).isBlank()) {
+                fence = null
+                stable = next
+            } else if (fence == null && trimmed.isBlank()) {
+                stable = next
+            }
+            offset = next
+        }
+        return stable.coerceAtMost(source.length)
+    }
+}
+
+private fun Node.children(): Sequence<Node> = sequence {
+    var child = firstChild
+    while (child != null) {
+        yield(child)
+        child = child.next
+    }
+}
+
+private data class ParsedMarkdown(val source: String, val tree: Node)
+
+@Composable
+internal fun RichMarkdown(text: String, streaming: Boolean, modifier: Modifier = Modifier) {
+    val prefix = remember(text, streaming) { if (streaming) text.substring(0, MarkdownParser.stablePrefix(text)) else text }
+    val parsed by produceState<ParsedMarkdown?>(null, prefix) {
+        value = if (prefix.isEmpty()) null else withContext(Dispatchers.Default) {
+            runCatching { ParsedMarkdown(prefix, MarkdownParser.parse(prefix)) }.getOrNull()
+        }
+    }
+    val document = parsed?.takeIf { text.startsWith(it.source) }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        document?.tree?.children()?.forEachIndexed { index, node ->
+            key(index, node.javaClass.name, blockIdentity(node)) { MarkdownBlock(node) }
+        }
+        val tail = text.substring(document?.source?.length ?: 0)
+        if (tail.isNotEmpty()) SelectionContainer { Text(tail, style = MaterialTheme.typography.bodyLarge) }
+    }
+}
+
+private fun blockIdentity(node: Node): String = when (node) {
+    is FencedCodeBlock -> node.info.orEmpty() + node.literal.hashCode()
+    is IndentedCodeBlock -> node.literal.hashCode().toString()
+    else -> node.javaClass.simpleName
+}
+
+@Composable
+private fun MarkdownBlock(node: Node, depth: Int = 0) {
+    if (depth > 12) return
+    val colors = MaterialTheme.colorScheme
+    when (node) {
+        is Paragraph -> SelectionContainer { Text(inline(node), style = MaterialTheme.typography.bodyLarge) }
+        is Heading -> SelectionContainer {
+            Text(inline(node), style = when (node.level) {
+                1 -> MaterialTheme.typography.headlineSmall
+                2 -> MaterialTheme.typography.titleLarge
+                else -> MaterialTheme.typography.titleMedium
+            }, fontWeight = FontWeight.SemiBold)
+        }
+        is FencedCodeBlock -> {
+            val language = node.info.orEmpty().substringBefore(' ').lowercase()
+            when (language) {
+                "anychat-chart" -> ChartCard(node.literal) { CodeBlock(node.literal, language) }
+                "anychat-math", "anychat-plot" -> MathPlaneCard(node.literal) { CodeBlock(node.literal, language) }
+                "anychat-ui" -> InteractiveUiCard(node.literal) { CodeBlock(node.literal, language) }
+                "mermaid" -> MermaidCard(node.literal) { CodeBlock(node.literal, language) }
+                "svg" -> SvgCard(node.literal) { CodeBlock(node.literal, language) }
+                else -> CodeBlock(node.literal, language)
+            }
+        }
+        is IndentedCodeBlock -> CodeBlock(node.literal, "")
+        is BlockQuote -> Surface(color = colors.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
+            Row(Modifier.fillMaxWidth()) {
+                Surface(color = colors.primary, modifier = Modifier.width(4.dp).heightIn(min = 40.dp)) {}
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    node.children().forEach { MarkdownBlock(it, depth + 1) }
+                }
+            }
+        }
+        is BulletList, is OrderedList -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            val start = if (node is OrderedList) node.markerStartNumber ?: 1 else 1
+            node.children().forEachIndexed { index, child ->
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (node is OrderedList) "${start + index}." else "•", style = MaterialTheme.typography.bodyLarge,
+                        color = colors.primary)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        child.children().forEach { MarkdownBlock(it, depth + 1) }
+                    }
+                }
+            }
+        }
+        is TableBlock -> MarkdownTable(node)
+        is ThematicBreak -> HorizontalDivider()
+        is HtmlBlock -> SelectionContainer { Text(node.literal, style = MaterialTheme.typography.bodyMedium) }
+        else -> node.children().forEach { MarkdownBlock(it, depth + 1) }
+    }
+}
+
+@Composable
+private fun inline(node: Node): AnnotatedString {
+    val colors = MaterialTheme.colorScheme
+    return buildAnnotatedString {
+        fun appendChildren(parent: Node, depth: Int) {
+            if (depth > 20) return
+            parent.children().forEach { child ->
+                when (child) {
+                    is org.commonmark.node.Text -> append(child.literal)
+                    is SoftLineBreak -> append(" ")
+                    is HardLineBreak -> append("\n")
+                    is Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = colors.surfaceContainerHighest, color = colors.primary)) {
+                        append(child.literal)
+                    }
+                    is StrongEmphasis -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { appendChildren(child, depth + 1) }
+                    is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { appendChildren(child, depth + 1) }
+                    is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { appendChildren(child, depth + 1) }
+                    is Link -> {
+                        val url = child.destination.orEmpty()
+                        if (url.startsWith("https://", true) || url.startsWith("http://", true)) {
+                            val start = length
+                            appendChildren(child, depth + 1)
+                            if (length > start) addLink(LinkAnnotation.Url(url, TextLinkStyles(style = SpanStyle(color = colors.primary, textDecoration = TextDecoration.Underline))), start, length)
+                        } else appendChildren(child, depth + 1)
+                    }
+                    is org.commonmark.node.Image -> appendChildren(child, depth + 1)
+                    is HtmlInline -> append(child.literal)
+                    else -> appendChildren(child, depth + 1)
+                }
+            }
+        }
+        appendChildren(node, 0)
+    }
+}
+
+@Composable
+private fun MarkdownTable(node: TableBlock) {
+    val rows = remember(node) { node.children().flatMap { it.children() }.filterIsInstance<TableRow>().take(100).toList() }
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.horizontalScroll(rememberScrollState())) {
+            rows.forEach { row ->
+                Row(verticalAlignment = Alignment.Top) {
+                    row.children().filterIsInstance<TableCell>().take(24).forEach { cell ->
+                        Surface(color = if (cell.isHeader) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent) {
+                            SelectionContainer {
+                                Text(inline(cell), Modifier.width(132.dp).padding(10.dp), style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (cell.isHeader) FontWeight.SemiBold else FontWeight.Normal)
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CodeBlock(code: String, language: String) {
+    val context = LocalContext.current
+    val copied = stringResource(R.string.code_copied)
+    val failed = stringResource(R.string.export_failed)
+    val long = code.count { it == '\n' } > 22 || code.length > 4000
+    var expanded by rememberSaveable(code.hashCode()) { mutableStateOf(false) }
+    val visible = if (long && !expanded) code.lineSequence().take(22).joinToString("\n").take(4000) else code
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(code) }
+                ?: error("Missing stream")
+        }.onFailure { Toast.makeText(context, failed, Toast.LENGTH_SHORT).show() }
+    }
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(language.ifBlank { stringResource(R.string.code_language_plain) }, modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("AnyChat", code))
+                    Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
+                }) { Text(stringResource(R.string.code_copy)) }
+                TextButton(onClick = {
+                    val extension = when (language) {
+                        "kotlin" -> "kt"; "python" -> "py"; "javascript" -> "js"; "typescript" -> "ts"; "rust" -> "rs"; "bash" -> "sh"
+                        else -> language.takeIf { it.matches(Regex("[a-z0-9]{1,10}")) } ?: "txt"
+                    }
+                    launcher.launch("AnyChat-code.$extension")
+                }) { Text(stringResource(R.string.code_export)) }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SelectionContainer {
+                Text(highlight(visible), Modifier.horizontalScroll(rememberScrollState()).padding(12.dp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), softWrap = false)
+            }
+            if (long) TextButton(onClick = { expanded = !expanded }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text(stringResource(if (expanded) R.string.code_collapse else R.string.code_show_all))
+            }
+        }
+    }
+}
+
+@Composable
+private fun highlight(source: String): AnnotatedString {
+    val colors = MaterialTheme.colorScheme
+    return remember(source, colors) {
+        val token = Regex("""//[^\n]*|#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:fun|val|var|class|def|return|if|else|for|while|import|from|const|let|fn|pub|struct|enum|true|false|null|None|async|await|SELECT|FROM|WHERE)\b|\b\d+(?:\.\d+)?\b""")
+        buildAnnotatedString {
+            var offset = 0
+            token.findAll(source).forEach { match ->
+                append(source.substring(offset, match.range.first))
+                val value = match.value
+                val color = when {
+                    value.startsWith("//") || value.startsWith("#") -> colors.onSurfaceVariant
+                    value.startsWith('"') || value.startsWith('\'') -> colors.tertiary
+                    value.firstOrNull()?.isDigit() == true -> colors.secondary
+                    else -> colors.primary
+                }
+                withStyle(SpanStyle(color = color)) { append(value) }
+                offset = match.range.last + 1
+            }
+            append(source.substring(offset))
+        }
+    }
+}

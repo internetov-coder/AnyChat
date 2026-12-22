@@ -14,7 +14,15 @@ data class CatalogModel(
     val reasoningSupport: Boolean? = if (reasoning) true else null,
 )
 
-data class PromptMessage(val role: String, val content: String)
+data class PromptAttachment(
+    val name: String,
+    val mime: String,
+    val kind: String,
+    val text: String? = null,
+    val data: String? = null,
+)
+
+data class PromptMessage(val role: String, val content: String, val attachments: List<PromptAttachment> = emptyList())
 data class TokenUsage(
     val input: Long? = null,
     val output: Long? = null,
@@ -100,9 +108,11 @@ object ProviderProtocol {
     }
 
     fun chatRequest(format: ProviderFormat, model: String, messages: List<PromptMessage>, effort: String, includeUsage: Boolean, includeThoughts: Boolean = false): JsonObject {
-        val encoded = jsonArray(messages.map { message ->
-            jsonObject { addProperty("role", message.role); addProperty("content", message.content) }
-        })
+        val encoded by lazy {
+            jsonArray(messages.map { message ->
+                jsonObject { addProperty("role", message.role); add("content", encodeContent(format, message)) }
+            })
+        }
         return when (format) {
             ProviderFormat.OPENAI -> jsonObject {
                 addProperty("model", model)
@@ -125,7 +135,7 @@ object ProviderProtocol {
                 val system = messages.filter { it.role == "system" }.joinToString("\n") { it.content }
                 if (system.isNotEmpty()) addProperty("system", system)
                 add("messages", jsonArray(messages.filter { it.role != "system" }.map { message ->
-                    jsonObject { addProperty("role", message.role); addProperty("content", message.content) }
+                    jsonObject { addProperty("role", message.role); add("content", encodeContent(format, message)) }
                 }))
             }
             ProviderFormat.GEMINI -> jsonObject {
@@ -136,7 +146,12 @@ object ProviderProtocol {
                 add("contents", jsonArray(messages.filter { it.role != "system" }.map { message ->
                     jsonObject {
                         addProperty("role", if (message.role == "assistant") "model" else "user")
-                        add("parts", jsonArray(listOf(jsonObject { addProperty("text", message.content) })))
+                        add("parts", jsonArray(listOf(jsonObject { addProperty("text", textWithFiles(message)) }) +
+                            message.attachments.filter { it.data != null }.map { attachment ->
+                                jsonObject { add("inlineData", jsonObject {
+                                    addProperty("mimeType", attachment.mime); addProperty("data", attachment.data)
+                                }) }
+                            }))
                     }
                 }))
                 if (effort.isNotBlank() || includeThoughts) {
@@ -156,6 +171,64 @@ object ProviderProtocol {
                 }
             }
         }
+    }
+
+    private fun textWithFiles(message: PromptMessage): String = buildString {
+        append(message.content)
+        for (attachment in message.attachments) {
+            val text = attachment.text ?: continue
+            append("\n\n--- Attached file: ").append(attachment.name.replace("\n", " ")).append(" ---\n")
+            append(text)
+            append("\n--- End of attached file ---")
+        }
+    }
+
+    private fun encodeContent(format: ProviderFormat, message: PromptMessage): JsonElement {
+        val text = textWithFiles(message)
+        val media = message.attachments.filter { it.data != null }
+        if (media.isEmpty()) return com.google.gson.JsonPrimitive(text)
+        val parts = mutableListOf<JsonElement>()
+        if (text.isNotBlank()) parts.add(jsonObject {
+            addProperty("type", if (format == ProviderFormat.RESPONSES) "input_text" else "text")
+            addProperty("text", text)
+        })
+        media.forEach { file ->
+            val dataUrl = "data:${file.mime};base64,${file.data}"
+            val part = when (format) {
+                ProviderFormat.OPENAI -> when (file.kind) {
+                    "image" -> jsonObject {
+                        addProperty("type", "image_url"); add("image_url", jsonObject { addProperty("url", dataUrl) })
+                    }
+                    "audio" -> jsonObject {
+                        addProperty("type", "input_audio"); add("input_audio", jsonObject {
+                            addProperty("data", file.data)
+                            addProperty("format", if (file.mime in listOf("audio/mpeg", "audio/mp3")) "mp3" else "wav")
+                        })
+                    }
+                    "video" -> jsonObject {
+                        addProperty("type", "video_url"); add("video_url", jsonObject { addProperty("url", dataUrl) })
+                    }
+                    "pdf" -> jsonObject {
+                        addProperty("type", "file"); add("file", jsonObject { addProperty("filename", file.name); addProperty("file_data", dataUrl) })
+                    }
+                    else -> throw ProviderFailure(detail = "Unsupported attachment")
+                }
+                ProviderFormat.RESPONSES -> when (file.kind) {
+                    "image" -> jsonObject { addProperty("type", "input_image"); addProperty("image_url", dataUrl); addProperty("detail", "auto") }
+                    "pdf" -> jsonObject { addProperty("type", "input_file"); addProperty("filename", file.name); addProperty("file_data", dataUrl) }
+                    else -> throw ProviderFailure(detail = "Unsupported attachment")
+                }
+                ProviderFormat.ANTHROPIC -> jsonObject {
+                    addProperty("type", when (file.kind) {
+                        "image" -> "image"; "pdf" -> "document"; else -> throw ProviderFailure(detail = "Unsupported attachment")
+                    })
+                    add("source", jsonObject { addProperty("type", "base64"); addProperty("media_type", file.mime); addProperty("data", file.data) })
+                }
+                ProviderFormat.GEMINI -> throw ProviderFailure(detail = "Incorrect attachment encoding")
+            }
+            parts.add(part)
+        }
+        return jsonArray(parts)
     }
 
     fun imageRequest(model: String, prompt: String, size: String): JsonObject = jsonObject {

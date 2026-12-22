@@ -1,6 +1,9 @@
 package com.anychat.app.nativeui
 
 import androidx.compose.foundation.layout.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -44,6 +47,11 @@ internal fun ProjectManager(projects: List<ChatProject>, model: ConversationView
     editing?.let { project ->
         var name by rememberSaveable(project.id) { mutableStateOf(project.name) }
         var instructions by rememberSaveable(project.id) { mutableStateOf(project.instructions) }
+        val documents by remember(project.id) { model.projectDocuments(project.id) }.collectAsStateWithLifecycle(initialValue = emptyList())
+        val importing by model.importingAttachments.collectAsStateWithLifecycle()
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            model.addAttachments(uris, project.id)
+        }
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text(stringResource(if (project.name.isBlank()) R.string.create_project else R.string.edit_project)) },
@@ -53,8 +61,18 @@ internal fun ProjectManager(projects: List<ChatProject>, model: ConversationView
                         singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(instructions, { instructions = it }, label = { Text(stringResource(R.string.project_instructions)) },
                         minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
-                    if (project.name.isNotBlank()) TextButton(onClick = { deleting = project; editing = null }) {
-                        Text(stringResource(R.string.delete_project), color = MaterialTheme.colorScheme.error)
+                    if (project.name.isNotBlank()) {
+                        Text(stringResource(R.string.project_documents), style = MaterialTheme.typography.titleSmall)
+                        AttachmentStrip(documents, onRemove = model::removeAttachment)
+                        FilledTonalButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !importing) {
+                            Icon(Icons.Default.Add, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.add_document))
+                        }
+                        if (importing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        TextButton(onClick = { deleting = project; editing = null }, enabled = !importing) {
+                            Text(stringResource(R.string.delete_project), color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             },

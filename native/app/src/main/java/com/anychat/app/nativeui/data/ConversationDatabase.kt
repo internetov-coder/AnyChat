@@ -118,6 +118,23 @@ data class AnswerVariant(
     }
 }
 
+@Entity(
+    tableName = "attachments",
+    foreignKeys = [ForeignKey(entity = Turn::class, parentColumns = ["id"], childColumns = ["turnId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("turnId"), Index("draftKey"), Index("projectId"), Index("path")],
+)
+data class StoredAttachment(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val mime: String,
+    val size: Long,
+    val path: String,
+    val kind: String,
+    val turnId: Long? = null,
+    val draftKey: String? = null,
+    val projectId: String? = null,
+)
+
 @Dao
 interface ConversationDao {
     @Query("SELECT * FROM providers ORDER BY name COLLATE NOCASE")
@@ -183,11 +200,37 @@ interface ConversationDao {
     suspend fun variants(turnId: Long): List<AnswerVariant>
     @Query("SELECT imagePath FROM answer_variants WHERE imagePath IS NOT NULL AND turnId IN (SELECT id FROM turns WHERE conversationId = :id)")
     suspend fun variantImages(id: String): List<String>
+    @Query("SELECT * FROM attachments WHERE draftKey = :key ORDER BY name COLLATE NOCASE")
+    fun observeDraftAttachments(key: String): Flow<List<StoredAttachment>>
+    @Query("SELECT * FROM attachments WHERE draftKey = :key")
+    suspend fun draftAttachments(key: String): List<StoredAttachment>
+    @Query("SELECT * FROM attachments WHERE projectId = :id ORDER BY name COLLATE NOCASE")
+    fun observeProjectDocuments(id: String): Flow<List<StoredAttachment>>
+    @Query("SELECT * FROM attachments WHERE projectId = :id")
+    suspend fun projectDocuments(id: String): List<StoredAttachment>
+    @Query("SELECT * FROM attachments WHERE turnId IN (SELECT id FROM turns WHERE conversationId = :chatId)")
+    fun observeChatAttachments(chatId: String): Flow<List<StoredAttachment>>
+    @Query("SELECT * FROM attachments WHERE turnId IN (SELECT id FROM turns WHERE conversationId = :chatId)")
+    suspend fun chatAttachments(chatId: String): List<StoredAttachment>
+    @Query("SELECT * FROM attachments WHERE id = :id")
+    suspend fun attachment(id: String): StoredAttachment?
+    @Insert suspend fun insertAttachment(attachment: StoredAttachment)
+    @Query("UPDATE attachments SET turnId = :turnId, draftKey = NULL WHERE draftKey = :key")
+    suspend fun attachDraft(key: String, turnId: Long)
+    @Query("DELETE FROM attachments WHERE id = :id")
+    suspend fun deleteAttachment(id: String)
+    @Query("DELETE FROM attachments WHERE draftKey = :key")
+    suspend fun deleteDraftAttachments(key: String)
+    @Query("DELETE FROM attachments WHERE projectId = :id")
+    suspend fun deleteProjectDocuments(id: String)
+    @Query("SELECT COUNT(*) FROM attachments WHERE path = :path")
+    suspend fun attachmentReferences(path: String): Int
+
     @Query("SELECT (SELECT COUNT(*) FROM turns WHERE imagePath = :path) + (SELECT COUNT(*) FROM answer_variants WHERE imagePath = :path)")
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class], version = 3, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class], version = 4, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -221,8 +264,22 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS assistant_profiles (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, instructions TEXT NOT NULL, memory TEXT NOT NULL, memoryEnabled INTEGER NOT NULL)")
             }
         }
+        private val migration3To4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS attachments (
+                        id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
+                        path TEXT NOT NULL, kind TEXT NOT NULL, turnId INTEGER, draftKey TEXT, projectId TEXT,
+                        FOREIGN KEY(turnId) REFERENCES turns(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                listOf("turnId", "draftKey", "projectId", "path").forEach { column ->
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_attachments_$column ON attachments($column)")
+                }
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4).build()
     }
 }

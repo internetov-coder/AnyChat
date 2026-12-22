@@ -1,6 +1,10 @@
 package com.anychat.app.nativeui
 
 import android.graphics.BitmapFactory
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -39,6 +44,7 @@ import com.anychat.app.nativeui.data.Conversation
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
 import com.anychat.app.nativeui.data.Turn
+import com.anychat.app.nativeui.data.StoredAttachment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,10 +64,27 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val historySearch by model.search.collectAsStateWithLifecycle()
     val searchResults by model.searchResults.collectAsStateWithLifecycle()
     val draft by model.draft.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val unavailableVoice = stringResource(R.string.voice_unavailable)
+    val voiceInput = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) model.updateDraft(listOf(draft, spoken).filter { it.isNotBlank() }.joinToString(" "))
+        }
+    }
+
     val historyItems = (if (historySearch.isBlank()) conversations else searchResults)
         .filter { projectFilter == null || it.projectId == projectFilter }
     val selected by model.conversationId.collectAsStateWithLifecycle()
     val loadedTurns by model.turns.collectAsStateWithLifecycle()
+    val staged by model.stagedAttachments.collectAsStateWithLifecycle()
+    val attached by model.conversationAttachments.collectAsStateWithLifecycle()
+    val importing by model.importingAttachments.collectAsStateWithLifecycle()
+    val draftFiles = staged.filter { it.draftKey == (selected ?: "new") }
+    val filesByTurn = remember(attached) { attached.groupBy { it.turnId } }
+    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        model.addAttachments(uris)
+    }
     val turns = remember(loadedTurns, selected) { loadedTurns.filter { it.conversationId == selected } }
     val live by model.live.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
@@ -99,6 +122,10 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             WorkspaceNotice.PROJECT_SAVED -> R.string.project_saved
             WorkspaceNotice.PROFILE_SAVED -> R.string.profile_saved
             WorkspaceNotice.CHAT_EXPORTED -> R.string.chat_exported
+            WorkspaceNotice.ATTACHMENT_FAILED -> R.string.attachment_failed
+            WorkspaceNotice.ATTACHMENT_TOO_LARGE -> R.string.attachment_too_large
+            WorkspaceNotice.ATTACHMENT_UNSUPPORTED -> R.string.attachment_unsupported
+            WorkspaceNotice.IMAGE_MODE_ATTACHMENT_ERROR -> R.string.image_mode_attachment_error
         })
     }
     LaunchedEffect(noticeText) {
@@ -234,6 +261,14 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     Composer(
                         draft, model::updateDraft, busy, imageMode, { imageMode = it }, imageSize, { imageSize = it },
                         provider, onConfigure = { screen = "providers" },
+                        attachments = draftFiles, importingAttachments = importing,
+                        onAttach = { attachmentPicker.launch(arrayOf("*/*")) }, onRemoveAttachment = model::removeAttachment,
+                        onVoice = {
+                            runCatching { voiceInput.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
+                            }) }.onFailure { Toast.makeText(context, unavailableVoice, Toast.LENGTH_SHORT).show() }
+                        },
                         onEffort = model::setEffort,
                         onSend = {
                             if (busy) model.stop()
@@ -262,7 +297,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     else -> if (turns.isEmpty() && !busy) {
                         ChatWelcome(current?.title ?: profiles.firstOrNull { it.id == profileId }?.name, providers.isEmpty(), onConfigure = { screen = "providers" })
                     } else key(selected) {
-                        ConversationContent(turns, live, busy, pageSize, model)
+                        ConversationContent(turns, live, busy, pageSize, model, filesByTurn)
                     }
                 }
             }
@@ -354,15 +389,20 @@ private fun ChatWelcome(title: String?, noProvider: Boolean, onConfigure: () -> 
 private fun Composer(
     draft: String, onDraft: (String) -> Unit, busy: Boolean,
     imageMode: Boolean, onImageMode: (Boolean) -> Unit, imageSize: String, onImageSize: (String) -> Unit,
-    provider: ProviderConfig?, onConfigure: () -> Unit, onEffort: (String) -> Unit, onSend: () -> Unit,
+    provider: ProviderConfig?, onConfigure: () -> Unit, attachments: List<StoredAttachment>,
+    importingAttachments: Boolean, onAttach: () -> Unit, onRemoveAttachment: (String) -> Unit,
+    onVoice: () -> Unit, onEffort: (String) -> Unit, onSend: () -> Unit,
 ) {
     var effortMenu by remember { mutableStateOf(false) }
     var sizeMenu by remember { mutableStateOf(false) }
     val imageSupported = provider?.wireFormat in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)
-    val canSend = provider != null && (imageMode || provider.model.isNotBlank()) && draft.isNotBlank() && (!imageMode || imageSupported)
+    val canSend = provider != null && (imageMode || provider.model.isNotBlank()) &&
+        (draft.isNotBlank() || attachments.isNotEmpty()) && (!imageMode || imageSupported) && !importingAttachments
     Surface(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
         shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            AttachmentStrip(attachments, onRemove = onRemoveAttachment)
+            if (importingAttachments) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp))
             if (provider == null) TextButton(onClick = onConfigure) { Text(stringResource(R.string.add_provider)) }
             TextField(
                 draft, onDraft,
@@ -381,6 +421,9 @@ private fun Composer(
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onAttach, enabled = !importingAttachments && !imageMode, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Default.Add, stringResource(R.string.attach_files), Modifier.size(22.dp))
+                }
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     FilterChip(selected = imageMode, onClick = { onImageMode(!imageMode) }, enabled = (imageSupported || imageMode) && !busy,
@@ -408,7 +451,10 @@ private fun Composer(
                         }
                     }
                 }
-                Spacer(Modifier.width(6.dp))
+                IconButton(onClick = onVoice, enabled = !busy, modifier = Modifier.size(40.dp)) {
+                    Icon(painterResource(R.drawable.ic_microphone), stringResource(R.string.voice_input), Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(4.dp))
                 FilledIconButton(onClick = onSend, enabled = busy || canSend, modifier = Modifier.size(46.dp)) {
                     Icon(if (busy) Icons.Default.Close else Icons.Default.Send, stringResource(if (busy) R.string.stop else R.string.send))
                 }
@@ -435,7 +481,11 @@ private fun sizeLabel(size: String): Int = when (size) {
 @Composable
 private fun ConversationContent(
     turns: List<Turn>, live: LiveTurn?, busy: Boolean, pageSize: Int, model: ConversationViewModel,
+    filesByTurn: Map<Long?, List<StoredAttachment>>,
 ) {
+    val context = LocalContext.current
+    val speech = remember { SpeechOutput(context) }
+    DisposableEffect(speech) { onDispose { speech.close() } }
     val state = rememberLazyListState()
     val newestId = turns.firstOrNull()?.id
     LaunchedEffect(newestId) {
@@ -449,7 +499,7 @@ private fun ConversationContent(
         verticalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         items(turns, key = { it.id }) { turn ->
-            ChatTurn(turn, live?.takeIf { it.id == turn.id }, busy, turn.id == newestId, model)
+            ChatTurn(turn, live?.takeIf { it.id == turn.id }, busy, turn.id == newestId, model, filesByTurn[turn.id].orEmpty(), speech)
         }
         if (turns.size == pageSize) item {
             OutlinedButton(onClick = model::loadOlder, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.load_older)) }
@@ -459,8 +509,10 @@ private fun ConversationContent(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean, model: ConversationViewModel) {
+private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput) {
     val user = turn.role == "user"
+    val context = LocalContext.current
+    val speechUnavailable = stringResource(R.string.speech_unavailable)
     val isStreaming = turn.status == "streaming" && busy
     val text = if (turn.status == "streaming") live?.text ?: turn.content else turn.content
     val reasoning = if (turn.status == "streaming") live?.reasoning ?: turn.reasoning else turn.reasoning
@@ -473,7 +525,10 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                 shape = RoundedCornerShape(20.dp, 20.dp, 5.dp, 20.dp),
                 modifier = Modifier.widthIn(max = 310.dp),
             ) {
-                SelectionContainer { Text(text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyLarge) }
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    AttachmentStrip(attachments)
+                    if (text.isNotBlank()) SelectionContainer { Text(text, style = MaterialTheme.typography.bodyLarge) }
+                }
             }
             if (!busy) IconButton(onClick = { editing = true }, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Default.Edit, stringResource(R.string.edit_message), Modifier.size(16.dp))
@@ -501,14 +556,12 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                                 style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                             Icon(Icons.Default.ArrowDropDown, null)
                         }
-                        if (expanded) SelectionContainer { Text(reasoning, style = MaterialTheme.typography.bodyMedium) }
+                        if (expanded) RichMarkdown(reasoning, isStreaming)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
             }
-            if (text.isNotBlank()) SelectionContainer {
-                Text(text, Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.bodyLarge)
-            }
+            if (text.isNotBlank()) RichMarkdown(text, isStreaming, Modifier.padding(horizontal = 2.dp))
             turn.imagePath?.let { ImageResult(it, model) }
             if (isStreaming && text.isBlank() && reasoning.isBlank()) {
                 Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -529,6 +582,8 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                             "429" -> R.string.rate_limited
                             "503", "529" -> R.string.server_busy
                             "network" -> R.string.network_failed
+                            "attachment_size" -> R.string.attachment_too_large
+                            "attachment_unsupported" -> R.string.attachment_unsupported
                             else -> if (turn.imageRequest) R.string.image_failed else R.string.request_failed
                         }), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.titleSmall)
                         turn.error?.substringAfter('|', "")?.takeIf { it.isNotBlank() }?.let {
@@ -547,8 +602,16 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(top = 5.dp),
             )
-            if (!busy && turn.status != "streaming" && latest) {
+            if (!busy && turn.status != "streaming" && (latest || text.isNotBlank())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (text.isNotBlank()) IconButton(onClick = {
+                        if (speech.playing == turn.id) speech.stop()
+                        else if (!speech.speak(turn.id, text)) Toast.makeText(context, speechUnavailable, Toast.LENGTH_SHORT).show()
+                    }, modifier = Modifier.size(40.dp)) {
+                        Icon(if (speech.playing == turn.id) Icons.Default.Close else Icons.Default.PlayArrow,
+                            stringResource(if (speech.playing == turn.id) R.string.stop_speaking else R.string.speak_message), Modifier.size(19.dp))
+                    }
+                    if (latest) {
                     if (turn.variantCount > 1) {
                         IconButton(onClick = { model.switchVariant(turn.id, -1) }, enabled = turn.variantIndex > 0, modifier = Modifier.size(40.dp)) {
                             Icon(Icons.Default.ArrowBack, stringResource(R.string.previous_variant), Modifier.size(18.dp))
@@ -562,6 +625,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                         Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.retry))
+                    }
                     }
                 }
             }

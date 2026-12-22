@@ -9,6 +9,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
 import com.anychat.app.nativeui.data.Conversation
 import com.anychat.app.nativeui.data.AnswerVariant
+import com.anychat.app.nativeui.data.AttachmentStore
+import com.anychat.app.nativeui.data.AttachmentException
+import com.anychat.app.nativeui.data.AttachmentProblem
+import com.anychat.app.nativeui.data.StoredAttachment
 import com.anychat.app.nativeui.data.ChatProject
 import com.anychat.app.nativeui.data.AssistantProfile
 import com.anychat.app.nativeui.data.ConversationDatabase
@@ -36,7 +40,7 @@ import java.io.File
 import java.util.UUID
 
 data class CatalogState(val loading: Boolean = false, val models: List<CatalogModel> = emptyList(), val failed: Boolean = false)
-enum class WorkspaceNotice { PROVIDER_SAVED, INVALID_PROVIDER, PROVIDER_DELETED, IMAGE_SAVED, SAVE_FAILED, PROJECT_SAVED, PROFILE_SAVED, CHAT_EXPORTED }
+enum class WorkspaceNotice { PROVIDER_SAVED, INVALID_PROVIDER, PROVIDER_DELETED, IMAGE_SAVED, SAVE_FAILED, PROJECT_SAVED, PROFILE_SAVED, CHAT_EXPORTED, ATTACHMENT_FAILED, ATTACHMENT_TOO_LARGE, ATTACHMENT_UNSUPPORTED, IMAGE_MODE_ATTACHMENT_ERROR }
 data class LiveTurn(val id: Long, val text: String = "", val reasoning: String = "", val usage: TokenUsage = TokenUsage())
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -45,6 +49,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     private val dao = db.dao()
     private val vault = ProviderKeyVault()
     private val api = ProviderApi()
+    private val attachmentStore = AttachmentStore(application)
     private val prefs = application.getSharedPreferences("native_workspace", Application.MODE_PRIVATE)
     val providers = dao.observeProviders().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val conversations = dao.observeConversations().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -75,6 +80,65 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         if (id == null) flowOf(emptyList()) else dao.observeTurns(id, limit)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val loadedPageSize = pageSize.asStateFlow()
+    val stagedAttachments = selected.flatMapLatest { id -> dao.observeDraftAttachments(draftKey(id)) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val conversationAttachments = selected.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else dao.observeChatAttachments(id)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val mutableImporting = MutableStateFlow(false)
+    val importingAttachments = mutableImporting.asStateFlow()
+
+    fun projectDocuments(id: String) = dao.observeProjectDocuments(id)
+    private fun draftKey(id: String?) = id ?: "new"
+
+    fun addAttachments(uris: List<Uri>, projectId: String? = null) {
+        if (uris.isEmpty() || mutableImporting.value) return
+        val key = if (projectId == null) draftKey(selected.value) else null
+        mutableImporting.value = true
+        viewModelScope.launch {
+            try {
+                for (uri in uris) {
+                    var imported: StoredAttachment? = null
+                    try {
+                        withContext(NonCancellable + Dispatchers.IO) {
+                            imported = attachmentStore.import(uri, key, projectId)
+                        }
+                        val record = imported ?: continue
+                        dao.insertAttachment(record)
+                    } catch (cancelled: CancellationException) {
+                        imported?.let { record -> withContext(NonCancellable + Dispatchers.IO) {
+                            if (dao.attachment(record.id) == null) attachmentStore.delete(record.path)
+                        } }
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        imported?.let { record -> withContext(Dispatchers.IO) { attachmentStore.delete(record.path) } }
+                        mutableNotice.value = when ((failure as? AttachmentException)?.problem) {
+                            AttachmentProblem.TOO_LARGE -> WorkspaceNotice.ATTACHMENT_TOO_LARGE
+                            AttachmentProblem.UNSUPPORTED -> WorkspaceNotice.ATTACHMENT_UNSUPPORTED
+                            else -> WorkspaceNotice.ATTACHMENT_FAILED
+                        }
+                    }
+                }
+            } finally {
+                mutableImporting.value = false
+            }
+        }
+    }
+
+    fun removeAttachment(id: String) {
+        if (mutableBusy.value) return
+        viewModelScope.launch {
+            val record = dao.attachment(id) ?: return@launch
+            dao.deleteAttachment(id)
+            deleteUnusedAttachments(listOf(record.path))
+        }
+    }
+
+    private suspend fun deleteUnusedAttachments(paths: List<String>) {
+        for (path in paths.distinct()) if (dao.attachmentReferences(path) == 0) {
+            withContext(Dispatchers.IO) { runCatching { attachmentStore.delete(path) } }
+        }
+    }
 
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
@@ -160,12 +224,15 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun removeProject(id: String) {
-        if (mutableBusy.value) return
+        if (mutableBusy.value || mutableImporting.value) return
         viewModelScope.launch {
+            val paths = dao.projectDocuments(id).map { it.path }
             db.withTransaction {
                 dao.detachProject(id)
+                dao.deleteProjectDocuments(id)
                 dao.deleteProject(id)
             }
+            deleteUnusedAttachments(paths)
             if (mutableProjectFilter.value == id) filterProject(null)
         }
     }
@@ -286,20 +353,31 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun send(input: String, image: Boolean, size: String): Boolean {
         val config = provider.value ?: return false
         val prompt = input.trim()
-        if (prompt.isBlank() || (!image && config.model.isBlank()) || mutableBusy.value) return false
+        val key = draftKey(selected.value)
+        val files = stagedAttachments.value.filter { it.draftKey == key }
+        if ((prompt.isBlank() && files.isEmpty()) || (!image && config.model.isBlank()) || mutableBusy.value || mutableImporting.value) return false
+        if (image && files.isNotEmpty()) {
+            mutableNotice.value = WorkspaceNotice.IMAGE_MODE_ATTACHMENT_ERROR
+            return false
+        }
+        if (files.any { !attachmentStore.supports(it, config.wireFormat) }) {
+            mutableNotice.value = WorkspaceNotice.ATTACHMENT_UNSUPPORTED
+            return false
+        }
         if (image && config.wireFormat !in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) return false
         mutableBusy.value = true
         generation = viewModelScope.launch {
             try {
                 val conversation = selected.value?.let { dao.conversation(it) } ?: Conversation(
-                    title = prompt.replace(Regex("\\s+"), " ").take(60),
+                    title = prompt.replace(Regex("\\s+"), " ").take(60).ifBlank { files.firstOrNull()?.name.orEmpty() },
                     providerId = config.id, model = config.model,
                     projectId = mutableProjectFilter.value, profileId = mutableProfileId.value,
                 )
                 val assistant = db.withTransaction {
                     dao.saveConversation(conversation.copy(updatedAt = System.currentTimeMillis(), providerId = config.id, model = config.model,
                         profileId = mutableProfileId.value, draft = ""))
-                    dao.insertTurn(Turn(conversationId = conversation.id, role = "user", content = prompt, imageRequest = image, imageSize = size))
+                    val userTurnId = dao.insertTurn(Turn(conversationId = conversation.id, role = "user", content = prompt, imageRequest = image, imageSize = size))
+                    dao.attachDraft(key, userTurnId)
                     val pending = Turn(conversationId = conversation.id, role = "assistant", status = "streaming",
                         model = if (image) config.imageModel.ifBlank { null } else config.model, imageRequest = image, imageSize = size)
                     pending.copy(id = dao.insertTurn(pending))
@@ -371,14 +449,19 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 if (!source.imageRequest && config.model.isBlank()) return@launch
                 val original = dao.conversation(source.conversationId) ?: return@launch
                 val history = dao.turns(original.id).filter { it.id < source.id }
+                val attachments = dao.chatAttachments(original.id).groupBy { it.turnId }
                 val branch = original.copy(id = UUID.randomUUID().toString(), title = prompt.take(60),
                     parentId = original.id, forkedFromTurnId = source.id, updatedAt = System.currentTimeMillis(),
                     providerId = config.id, model = config.model, draft = "")
                 val pending = db.withTransaction {
                     dao.saveConversation(branch)
-                    for (turn in history) dao.insertTurn(turn.copy(id = 0, conversationId = branch.id, variantCount = 1, variantIndex = 0))
-                    dao.insertTurn(Turn(conversationId = branch.id, role = "user", content = prompt,
+                    for (turn in history) {
+                        val newId = dao.insertTurn(turn.copy(id = 0, conversationId = branch.id, variantCount = 1, variantIndex = 0))
+                        for (file in attachments[turn.id].orEmpty()) dao.insertAttachment(file.copy(id = UUID.randomUUID().toString(), turnId = newId))
+                    }
+                    val userId = dao.insertTurn(Turn(conversationId = branch.id, role = "user", content = prompt,
                         imageRequest = source.imageRequest, imageSize = source.imageSize))
+                    for (file in attachments[source.id].orEmpty()) dao.insertAttachment(file.copy(id = UUID.randomUUID().toString(), turnId = userId))
                     val answer = Turn(conversationId = branch.id, role = "assistant", status = "streaming",
                         model = if (source.imageRequest) config.imageModel.ifBlank { null } else config.model,
                         imageRequest = source.imageRequest, imageSize = source.imageSize)
@@ -415,12 +498,24 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     result = result.copy(imagePath = persistImage(bytes))
                 }
             } else {
-                val history = dao.turns(pending.conversationId)
+                val rows = dao.turns(pending.conversationId)
                     .filter { it.id < pending.id && !it.imageRequest && (it.role == "user" || it.content.isNotBlank()) }
-                    .map { PromptMessage(it.role, it.content) }
                 val conversation = dao.conversation(pending.conversationId)
                 val project = conversation?.projectId?.let { dao.project(it) }
                 val profile = conversation?.profileId?.let { dao.profile(it) }
+                val includedTurns = rows.mapTo(hashSetOf()) { it.id }
+                val attachments = dao.chatAttachments(pending.conversationId).filter { it.turnId in includedTurns }
+                val documents = project?.id?.let { dao.projectDocuments(it) }.orEmpty()
+                if ((attachments + documents).sumOf { it.size } > AttachmentStore.MAX_REQUEST_BYTES)
+                    throw AttachmentException(AttachmentProblem.TOO_LARGE)
+                val byTurn = attachments.groupBy { it.turnId }
+                val lastUser = rows.lastOrNull { it.role == "user" }?.id
+                val history = withContext(Dispatchers.IO) {
+                    rows.map { turn ->
+                        val files = byTurn[turn.id].orEmpty() + if (turn.id == lastUser) documents else emptyList()
+                        PromptMessage(turn.role, turn.content, files.map { attachmentStore.prompt(it, config.wireFormat) })
+                    }
+                }
                 val instructions = listOfNotNull(
                     project?.instructions?.takeIf { it.isNotBlank() },
                     profile?.instructions?.takeIf { it.isNotBlank() },
@@ -433,6 +528,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         } catch (cancelled: CancellationException) {
             status = "stopped"
             throw cancelled
+        } catch (failure: AttachmentException) {
+            status = "failed"
+            result = result.copy(error = if (failure.problem == AttachmentProblem.TOO_LARGE) "attachment_size|" else "attachment_unsupported|")
         } catch (failure: ProviderFailure) {
             status = "failed"
             val code = failure.status?.toString() ?: if (failure.detail.isBlank()) "network" else "other"
@@ -474,10 +572,15 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun removeConversation(id: String) {
-        if (mutableBusy.value) return
+        if (mutableBusy.value || mutableImporting.value) return
         viewModelScope.launch {
             val files = (dao.turns(id).mapNotNull { it.imagePath } + dao.variantImages(id)).distinct()
-            dao.deleteConversation(id)
+            val attached = (dao.chatAttachments(id) + dao.draftAttachments(draftKey(id))).map { it.path }
+            db.withTransaction {
+                dao.deleteDraftAttachments(draftKey(id))
+                dao.deleteConversation(id)
+            }
+            deleteUnusedAttachments(attached)
             for (path in files) {
                 if (dao.imageReferences(path) == 0) withContext(Dispatchers.IO) { File(path).delete() }
             }

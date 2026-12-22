@@ -1,0 +1,138 @@
+package com.anychat.app.nativeui.data
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
+import com.anychat.app.nativeui.network.PromptAttachment
+import okio.ByteString.Companion.toByteString
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import java.util.Locale
+import java.util.UUID
+
+enum class AttachmentProblem { TOO_LARGE, UNSUPPORTED, READ_FAILED }
+class AttachmentException(val problem: AttachmentProblem) : IOException(problem.name)
+
+class AttachmentStore(private val context: Context) {
+    private val directory = File(context.filesDir, "attachments").apply { mkdirs() }
+
+    fun import(uri: Uri, draftKey: String? = null, projectId: String? = null): StoredAttachment {
+        require((draftKey != null) != (projectId != null))
+        val resolver = context.contentResolver
+        var label = "attachment"
+        var sizeHint: Long? = null
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (nameIndex >= 0 && !cursor.isNull(nameIndex)) label = cursor.getString(nameIndex).take(240)
+                if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) sizeHint = cursor.getLong(sizeIndex)
+            }
+        }
+        if ((sizeHint ?: 0) > MAX_BYTES) throw AttachmentException(AttachmentProblem.TOO_LARGE)
+        val extension = label.substringAfterLast('.', "").lowercase(Locale.ROOT).takeIf { it.matches(Regex("[a-z0-9]{1,12}")) }.orEmpty()
+        val mime = resolver.getType(uri)?.takeUnless { it.isBlank() || it == "application/octet-stream" }
+            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+            ?: "application/octet-stream"
+        val destination = File(directory, UUID.randomUUID().toString() + if (extension.isBlank()) "" else ".$extension")
+        var total = 0L
+        try {
+            val input = resolver.openInputStream(uri) ?: throw AttachmentException(AttachmentProblem.READ_FAILED)
+            input.use { source ->
+                destination.outputStream().buffered().use { target ->
+                    val buffer = ByteArray(32 * 1024)
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > MAX_BYTES) throw AttachmentException(AttachmentProblem.TOO_LARGE)
+                        target.write(buffer, 0, count)
+                    }
+                }
+            }
+            val kind = when {
+                mime.startsWith("image/") -> "image"
+                mime.startsWith("audio/") -> "audio"
+                mime.startsWith("video/") -> "video"
+                mime == "application/pdf" || extension == "pdf" -> "pdf"
+                isText(destination) -> "text"
+                else -> "binary"
+            }
+            return StoredAttachment(name = label, mime = if (kind == "pdf") "application/pdf" else mime, size = total,
+                path = destination.absolutePath, kind = kind, draftKey = draftKey, projectId = projectId)
+        } catch (failure: Exception) {
+            destination.delete()
+            throw failure
+        }
+    }
+
+    fun prompt(attachment: StoredAttachment, format: ProviderFormat): PromptAttachment {
+        val file = ownedFile(attachment.path)
+        if (!file.isFile || file.length() > MAX_BYTES) throw AttachmentException(AttachmentProblem.READ_FAILED)
+        if (!supports(attachment, format)) throw AttachmentException(AttachmentProblem.UNSUPPORTED)
+        val bytes = file.readBytes()
+        return if (attachment.kind == "text") {
+            PromptAttachment(attachment.name, attachment.mime, attachment.kind, text = decodeText(bytes))
+        } else {
+            PromptAttachment(attachment.name, attachment.mime, attachment.kind, data = bytes.toByteString().base64())
+        }
+    }
+
+    fun supports(attachment: StoredAttachment, format: ProviderFormat): Boolean = when (attachment.kind) {
+            "text", "image", "pdf" -> true
+            "audio" -> format == ProviderFormat.GEMINI || (format == ProviderFormat.OPENAI && attachment.mime in listOf("audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp3"))
+            "video" -> format == ProviderFormat.GEMINI || format == ProviderFormat.OPENAI
+            else -> false
+        }
+
+    fun delete(path: String) { ownedFile(path).delete() }
+
+    private fun ownedFile(path: String): File {
+        val file = File(path).canonicalFile
+        require(file.parentFile == directory.canonicalFile)
+        return file
+    }
+
+    private fun isText(file: File): Boolean {
+        if (file.length() == 0L) return true
+        return try {
+            val sample = file.inputStream().use { it.readNBytesCompat(4096) }
+            val utf16 = sample.size >= 2 && ((sample[0] == 0xff.toByte() && sample[1] == 0xfe.toByte()) ||
+                (sample[0] == 0xfe.toByte() && sample[1] == 0xff.toByte()))
+            if (!utf16 && sample.any { it == 0.toByte() }) false
+            else {
+                // Checking the complete file also handles UTF-8 sequences split at the sample boundary.
+                decodeText(file.readBytes())
+                true
+            }
+        } catch (_: Exception) { false }
+    }
+
+    private fun decodeText(bytes: ByteArray): String = try {
+        val charset = if (bytes.size >= 2 && ((bytes[0] == 0xff.toByte() && bytes[1] == 0xfe.toByte()) ||
+            (bytes[0] == 0xfe.toByte() && bytes[1] == 0xff.toByte()))) Charsets.UTF_16 else Charsets.UTF_8
+        charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
+    } catch (_: Exception) {
+        throw AttachmentException(AttachmentProblem.UNSUPPORTED)
+    }
+
+    private fun java.io.InputStream.readNBytesCompat(count: Int): ByteArray {
+        val buffer = ByteArray(count)
+        var offset = 0
+        while (offset < buffer.size) {
+            val n = read(buffer, offset, buffer.size - offset)
+            if (n < 0) break
+            offset += n
+        }
+        return buffer.copyOf(offset)
+    }
+
+    companion object {
+        const val MAX_BYTES = 20L * 1024 * 1024
+        const val MAX_REQUEST_BYTES = 24L * 1024 * 1024
+    }
+}
