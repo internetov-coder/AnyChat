@@ -1,0 +1,204 @@
+package com.anychat.app.nativeui
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.anychat.app.nativeui.data.ProviderConfig
+import com.anychat.app.nativeui.data.ProviderFormat
+
+@Composable
+internal fun ProvidersScreen(providers: List<ProviderConfig>, selected: String?, onAdd: () -> Unit, onEdit: (ProviderConfig) -> Unit) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            FilledTonalButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Add, null)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.add_provider))
+            }
+        }
+        if (providers.isEmpty()) item {
+            Text(stringResource(R.string.provider_list_empty), Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        items(providers, key = { it.id }) { provider ->
+            Card(onClick = { onEdit(provider) }, modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = if (selected == provider.id) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(provider.name, style = MaterialTheme.typography.titleMedium)
+                    Text(formatName(provider.wireFormat), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (provider.model.isNotBlank()) Text(provider.model, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, String) -> Unit, onDelete: (String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
+    var url by rememberSaveable { mutableStateOf(initial?.baseUrl.orEmpty()) }
+    var model by rememberSaveable { mutableStateOf(initial?.model.orEmpty()) }
+    var key by remember { mutableStateOf("") }
+    var agent by rememberSaveable { mutableStateOf(initial?.userAgent.orEmpty()) }
+    var format by rememberSaveable { mutableStateOf(initial?.wireFormat ?: ProviderFormat.OPENAI) }
+    var header by rememberSaveable { mutableStateOf(initial?.apiKeyHeader ?: false) }
+    var clearKey by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.provider_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Box {
+                    OutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(formatName(format), modifier = Modifier.weight(1f))
+                        Icon(Icons.Default.ArrowDropDown, stringResource(R.string.api_format))
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        ProviderFormat.entries.forEach { type ->
+                            DropdownMenuItem(text = { Text(formatName(type)) }, onClick = { format = type; menu = false })
+                        }
+                    }
+                }
+                OutlinedTextField(url, { url = it }, label = { Text(stringResource(R.string.api_base_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("https://api.example.com/v1") })
+                OutlinedTextField(key, { key = it; clearKey = false }, label = { Text(stringResource(R.string.api_key)) },
+                    supportingText = { if (initial?.encryptedKey != null) Text(stringResource(R.string.api_key_hint)) },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                if (initial?.encryptedKey != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(clearKey, onCheckedChange = { clearKey = it; if (it) key = "" })
+                    Text(stringResource(R.string.clear_api_key), style = MaterialTheme.typography.bodyMedium)
+                }
+                if (format in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.api_key_header), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Switch(header, { header = it })
+                }
+                if (url.trim().startsWith("http://", ignoreCase = true)) Text(stringResource(R.string.cleartext_provider),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(model, { model = it }, label = { Text(stringResource(R.string.model_id)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(agent, { agent = it }, label = { Text(stringResource(R.string.user_agent)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        }
+        Button(
+            onClick = {
+                val base = initial ?: ProviderConfig(name = "", baseUrl = "", model = "")
+                onSave(base.copy(name = name, baseUrl = url, model = model, userAgent = agent, format = format.name,
+                    apiKeyHeader = header, encryptedKey = if (clearKey) null else base.encryptedKey), key)
+            },
+            enabled = name.isNotBlank() && url.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.save)) }
+        if (initial != null) TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.delete_provider), color = MaterialTheme.colorScheme.error)
+        }
+    }
+    if (confirmDelete && initial != null) AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text(stringResource(R.string.provider_delete_title)) },
+        text = { Text(initial.name) },
+        confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete(initial.id) }) { Text(stringResource(R.string.delete_provider)) } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, onAddProvider: () -> Unit) {
+    val providers by model.providers.collectAsStateWithLifecycle()
+    val current by model.provider.collectAsStateWithLifecycle()
+    val catalog by model.catalog.collectAsStateWithLifecycle()
+    var search by rememberSaveable { mutableStateOf("") }
+    var manual by rememberSaveable(current?.id) { mutableStateOf(current?.model.orEmpty()) }
+    LaunchedEffect(current?.id) {
+        if (current != null) model.loadModels()
+    }
+    val matches = remember(catalog.models, search) {
+        catalog.models.filter { it.id.contains(search, true) || it.label.contains(search, true) }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.select_model), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                IconButton(onClick = model::loadModels, enabled = !catalog.loading) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh_models)) }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                providers.forEach { provider ->
+                    FilterChip(selected = provider.id == current?.id, onClick = { search = ""; model.selectProvider(provider.id) },
+                        label = { Text(provider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                }
+                AssistChip(onClick = onAddProvider, label = { Text(stringResource(R.string.add_provider)) }, leadingIcon = { Icon(Icons.Default.Add, null) })
+            }
+            OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.search_models)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            LazyColumn(Modifier.fillMaxWidth().heightIn(min = 80.dp, max = 300.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (catalog.loading) item {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LoadingIndicator(Modifier.size(28.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(stringResource(R.string.models_loading))
+                    }
+                } else if (catalog.failed) item {
+                    Text(stringResource(R.string.model_catalog_failed), Modifier.padding(10.dp), color = MaterialTheme.colorScheme.error)
+                } else if (matches.isEmpty()) item {
+                    Text(stringResource(R.string.no_models_found), Modifier.padding(10.dp))
+                }
+                items(matches, key = { it.id }) { entry ->
+                    Surface(
+                        onClick = { model.setModel(entry.id); onDismiss() },
+                        color = if (entry.id == current?.model) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Text(entry.label, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                            if (entry.id != entry.label) Text(entry.id, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (entry.reasoning) Text(stringResource(R.string.model_reasoning_supported),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(manual, { manual = it }, label = { Text(stringResource(R.string.model_id)) },
+                    modifier = Modifier.weight(1f), singleLine = true)
+                Button(onClick = { model.setModel(manual); onDismiss() }, enabled = current != null && manual.isNotBlank()) {
+                    Text(stringResource(R.string.save))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+private fun formatName(format: ProviderFormat): String = when (format) {
+    ProviderFormat.OPENAI -> "OpenAI Chat Completions"
+    ProviderFormat.RESPONSES -> "OpenAI Responses"
+    ProviderFormat.ANTHROPIC -> "Anthropic"
+    ProviderFormat.GEMINI -> "Gemini"
+}

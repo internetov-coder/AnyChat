@@ -1,0 +1,476 @@
+package com.anychat.app.nativeui
+
+import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.anychat.app.nativeui.data.Appearance
+import com.anychat.app.nativeui.data.Conversation
+import com.anychat.app.nativeui.data.ProviderConfig
+import com.anychat.app.nativeui.data.ProviderFormat
+import com.anychat.app.nativeui.data.Turn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appearance, onHistory: () -> Unit) {
+    val model: ConversationViewModel = viewModel()
+    val providers by model.providers.collectAsStateWithLifecycle()
+    val provider by model.provider.collectAsStateWithLifecycle()
+    val conversations by model.conversations.collectAsStateWithLifecycle()
+    val selected by model.conversationId.collectAsStateWithLifecycle()
+    val turns by model.turns.collectAsStateWithLifecycle()
+    val live by model.live.collectAsStateWithLifecycle()
+    val busy by model.busy.collectAsStateWithLifecycle()
+    val pageSize by model.loadedPageSize.collectAsStateWithLifecycle()
+    val notice by model.notice.collectAsStateWithLifecycle()
+    val current = conversations.firstOrNull { it.id == selected }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var screen by rememberSaveable { mutableStateOf("chat") }
+    var editingProvider by rememberSaveable { mutableStateOf<String?>(null) }
+    var picker by rememberSaveable { mutableStateOf(false) }
+    var removeChat by remember { mutableStateOf<Conversation?>(null) }
+    var draft by rememberSaveable(selected) { mutableStateOf("") }
+    var imageMode by rememberSaveable { mutableStateOf(false) }
+    var imageSize by rememberSaveable { mutableStateOf("") }
+
+    val noticeText = notice?.let {
+        stringResource(when (it) {
+            WorkspaceNotice.PROVIDER_SAVED -> R.string.provider_saved
+            WorkspaceNotice.INVALID_PROVIDER -> R.string.invalid_provider
+            WorkspaceNotice.PROVIDER_DELETED -> R.string.provider_deleted
+            WorkspaceNotice.IMAGE_SAVED -> R.string.image_saved
+            WorkspaceNotice.SAVE_FAILED -> R.string.save_failed
+        })
+    }
+    LaunchedEffect(noticeText) {
+        noticeText?.let { snackbar.showSnackbar(it); model.dismissNotice() }
+    }
+
+    fun closeDrawer(action: () -> Unit) {
+        scope.launch { drawer.close(); action() }
+    }
+    fun back() {
+        screen = if (screen == "edit") "providers" else "chat"
+    }
+    BackHandler(screen != "chat") { back() }
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        gesturesEnabled = screen == "chat" && !busy,
+        drawerContent = {
+            ModalDrawerSheet(Modifier.widthIn(max = 344.dp)) {
+                LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(38.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text("AnyChat", style = MaterialTheme.typography.headlineSmall)
+                        }
+                    }
+                    item {
+                        Button(
+                            onClick = { closeDrawer { model.openChat(null); screen = "chat" } },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                            enabled = !busy,
+                        ) {
+                            Icon(Icons.Default.Add, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.new_chat))
+                        }
+                    }
+                    item {
+                        Text(stringResource(R.string.recent_chats), Modifier.padding(top = 18.dp, start = 12.dp, bottom = 6.dp),
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    items(conversations, key = { it.id }) { chat ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            NavigationDrawerItem(
+                                label = { Text(chat.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                selected = selected == chat.id,
+                                onClick = { if (!busy) closeDrawer { model.openChat(chat.id); screen = "chat" } },
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = { removeChat = chat }, enabled = !busy) {
+                                Icon(Icons.Default.Delete, stringResource(R.string.remove_chat), Modifier.size(19.dp))
+                            }
+                        }
+                    }
+                    item {
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        NavigationDrawerItem(label = { Text(stringResource(R.string.provider_settings)) }, selected = false,
+                            icon = { Icon(Icons.Default.Settings, null) }, onClick = { closeDrawer { screen = "providers" } })
+                        NavigationDrawerItem(label = { Text(stringResource(R.string.appearance)) }, selected = false,
+                            icon = { Icon(Icons.Default.FavoriteBorder, null) }, onClick = { closeDrawer { screen = "appearance" } })
+                        NavigationDrawerItem(label = { Text(stringResource(R.string.imported_history)) }, selected = false,
+                            icon = { Icon(Icons.Default.List, null) }, onClick = { closeDrawer(onHistory) })
+                    }
+                }
+            }
+        }
+    ) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                TopAppBar(
+                    title = {
+                        if (screen == "chat") {
+                            Surface(
+                                onClick = { if (providers.isEmpty()) screen = "providers" else picker = true },
+                                enabled = !busy,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = MaterialTheme.shapes.large,
+                            ) {
+                                Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f, fill = false)) {
+                                        Text(provider?.model?.takeIf { it.isNotBlank() } ?: "AnyChat", style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        provider?.let { Text(it.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    }
+                                    Icon(Icons.Default.ArrowDropDown, stringResource(R.string.select_model), Modifier.size(20.dp))
+                                }
+                            }
+                        } else Text(stringResource(when (screen) {
+                            "providers" -> R.string.provider_settings
+                            "edit" -> if (editingProvider == null) R.string.add_provider else R.string.edit_provider
+                            else -> R.string.appearance
+                        }))
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = { if (screen == "chat") scope.launch { drawer.open() } else back() }) {
+                            Icon(if (screen == "chat") Icons.Default.Menu else Icons.Default.ArrowBack,
+                                stringResource(if (screen == "chat") R.string.recent_chats else R.string.back))
+                        }
+                    },
+                    actions = {
+                        if (screen == "chat") IconButton(onClick = { model.openChat(null) }, enabled = !busy) {
+                            Icon(Icons.Default.Add, stringResource(R.string.new_chat))
+                        }
+                    },
+                )
+            },
+            bottomBar = {
+                if (screen == "chat") {
+                    Composer(
+                        draft, { draft = it }, busy, imageMode, { imageMode = it }, imageSize, { imageSize = it },
+                        provider, onConfigure = { screen = "providers" },
+                        onEffort = model::setEffort,
+                        onSend = {
+                            if (busy) model.stop()
+                            else if (model.send(draft, imageMode, imageSize)) draft = ""
+                        },
+                    )
+                }
+            },
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                when (screen) {
+                    "providers" -> ProvidersScreen(providers, provider?.id, onAdd = { editingProvider = null; screen = "edit" }) {
+                        editingProvider = it.id
+                        screen = "edit"
+                    }
+                    "edit" -> {
+                        val config = providers.firstOrNull { it.id == editingProvider }
+                        key(editingProvider) {
+                            ProviderEditor(config, onSave = { saved, key -> model.saveProvider(saved, key) { screen = "providers" } },
+                                onDelete = { model.deleteProvider(it); screen = "providers" })
+                        }
+                    }
+                    "appearance" -> AppearanceScreen(appearance, appearanceModel)
+                    else -> if (turns.isEmpty() && !busy) {
+                        ChatWelcome(current?.title, providers.isEmpty(), onConfigure = { screen = "providers" })
+                    } else key(selected) {
+                        ConversationContent(turns, live, busy, pageSize, model)
+                    }
+                }
+            }
+        }
+    }
+    if (picker) ModelPicker(model, onDismiss = { picker = false }, onAddProvider = { picker = false; screen = "providers" })
+    removeChat?.let { target ->
+        AlertDialog(
+            onDismissRequest = { removeChat = null },
+            title = { Text(stringResource(R.string.remove_chat_title)) },
+            text = { Text(target.title) },
+            confirmButton = { TextButton(onClick = { model.removeConversation(target.id); removeChat = null }) { Text(stringResource(R.string.remove_chat)) } },
+            dismissButton = { TextButton(onClick = { removeChat = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+}
+
+@Composable
+private fun ChatWelcome(title: String?, noProvider: Boolean, onConfigure: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(28.dp)) {
+            Image(painterResource(R.drawable.ic_launcher), null, Modifier.padding(12.dp).size(60.dp))
+        }
+        Spacer(Modifier.height(20.dp))
+        Text(title ?: stringResource(R.string.chat_welcome), style = MaterialTheme.typography.headlineMedium)
+        if (noProvider) {
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.no_provider), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(16.dp))
+            FilledTonalButton(onClick = onConfigure) { Text(stringResource(R.string.add_provider)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Composer(
+    draft: String, onDraft: (String) -> Unit, busy: Boolean,
+    imageMode: Boolean, onImageMode: (Boolean) -> Unit, imageSize: String, onImageSize: (String) -> Unit,
+    provider: ProviderConfig?, onConfigure: () -> Unit, onEffort: (String) -> Unit, onSend: () -> Unit,
+) {
+    var effortMenu by remember { mutableStateOf(false) }
+    var sizeMenu by remember { mutableStateOf(false) }
+    val imageSupported = provider?.wireFormat in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)
+    val canSend = provider != null && provider.model.isNotBlank() && draft.isNotBlank() && (!imageMode || imageSupported)
+    Surface(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            if (provider == null) TextButton(onClick = onConfigure) { Text(stringResource(R.string.add_provider)) }
+            TextField(
+                draft, onDraft,
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(stringResource(if (imageMode) R.string.image_prompt else R.string.chat_input_hint)) },
+                minLines = 1, maxLines = 5,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
+                ),
+            )
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(selected = imageMode, onClick = { onImageMode(!imageMode) }, enabled = imageSupported && !busy,
+                        label = { Text(stringResource(R.string.image_mode)) })
+                    if (!imageMode && provider?.wireFormat in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) {
+                        Box {
+                            FilterChip(selected = provider?.reasoningEffort?.isNotBlank() == true, onClick = { effortMenu = true },
+                                enabled = !busy, label = { Text(stringResource(effortLabel(provider?.reasoningEffort.orEmpty()))) })
+                            DropdownMenu(expanded = effortMenu, onDismissRequest = { effortMenu = false }) {
+                                listOf("", "low", "medium", "high").forEach { effort ->
+                                    DropdownMenuItem(text = { Text(stringResource(effortLabel(effort))) },
+                                        onClick = { onEffort(effort); effortMenu = false })
+                                }
+                            }
+                        }
+                    }
+                    if (imageMode) Box {
+                        FilterChip(selected = imageSize.isNotBlank(), onClick = { sizeMenu = true }, enabled = !busy,
+                            label = { Text(stringResource(sizeLabel(imageSize))) })
+                        DropdownMenu(expanded = sizeMenu, onDismissRequest = { sizeMenu = false }) {
+                            listOf("", "1024x1024", "1024x1536", "1536x1024").forEach { size ->
+                                DropdownMenuItem(text = { Text(stringResource(sizeLabel(size))) },
+                                    onClick = { onImageSize(size); sizeMenu = false })
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+                FilledIconButton(onClick = onSend, enabled = busy || canSend, modifier = Modifier.size(46.dp)) {
+                    Icon(if (busy) Icons.Default.Close else Icons.Default.Send, stringResource(if (busy) R.string.stop else R.string.send))
+                }
+            }
+        }
+    }
+}
+
+private fun effortLabel(effort: String): Int = when (effort) {
+    "low" -> R.string.reasoning_low
+    "medium" -> R.string.reasoning_medium
+    "high" -> R.string.reasoning_high
+    else -> R.string.reasoning_auto
+}
+
+private fun sizeLabel(size: String): Int = when (size) {
+    "1024x1024" -> R.string.image_size_square
+    "1024x1536" -> R.string.image_size_portrait
+    "1536x1024" -> R.string.image_size_landscape
+    else -> R.string.image_size_auto
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ConversationContent(
+    turns: List<Turn>, live: LiveTurn?, busy: Boolean, pageSize: Int, model: ConversationViewModel,
+) {
+    val state = rememberLazyListState()
+    val newestId = turns.firstOrNull()?.id
+    LaunchedEffect(newestId) {
+        if (newestId != null && state.firstVisibleItemIndex <= 1) state.scrollToItem(0)
+    }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        state = state,
+        reverseLayout = true,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp),
+    ) {
+        items(turns, key = { it.id }) { turn ->
+            ChatTurn(turn, live?.takeIf { it.id == turn.id }, busy, turn.id == newestId, model)
+        }
+        if (turns.size == pageSize) item {
+            OutlinedButton(onClick = model::loadOlder, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.load_older)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean, model: ConversationViewModel) {
+    val user = turn.role == "user"
+    val isStreaming = turn.status == "streaming" && busy
+    val text = if (turn.status == "streaming") live?.text ?: turn.content else turn.content
+    val reasoning = if (turn.status == "streaming") live?.reasoning ?: turn.reasoning else turn.reasoning
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
+        if (user) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(20.dp, 20.dp, 5.dp, 20.dp),
+                modifier = Modifier.widthIn(max = 310.dp),
+            ) {
+                SelectionContainer { Text(text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyLarge) }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(24.dp))
+                Text(turn.model ?: "AnyChat", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(6.dp))
+            if (reasoning.isNotBlank()) {
+                Surface(
+                    onClick = { expanded = !expanded },
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (isStreaming) {
+                                LoadingIndicator(Modifier.size(24.dp))
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(stringResource(if (expanded) R.string.hide_reasoning else R.string.show_reasoning),
+                                style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                            Icon(Icons.Default.ArrowDropDown, null)
+                        }
+                        if (expanded) SelectionContainer { Text(reasoning, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            if (text.isNotBlank()) SelectionContainer {
+                Text(text, Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.bodyLarge)
+            }
+            turn.imagePath?.let { ImageResult(it, model) }
+            if (isStreaming && text.isBlank() && reasoning.isBlank()) {
+                Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LoadingIndicator(Modifier.size(32.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(if (turn.imageRequest) R.string.image_loading else R.string.generating), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (turn.status == "failed") {
+                val code = turn.error?.substringBefore('|')
+                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(stringResource(when (code) {
+                            "429" -> R.string.rate_limited
+                            "503", "529" -> R.string.server_busy
+                            "network" -> R.string.network_failed
+                            else -> if (turn.imageRequest) R.string.image_failed else R.string.request_failed
+                        }), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.titleSmall)
+                        turn.error?.substringAfter('|', "")?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            val usage = live?.usage?.takeIf { turn.status == "streaming" }
+            val input = usage?.input ?: turn.inputTokens
+            val output = usage?.output ?: turn.outputTokens
+            val thinking = usage?.reasoning ?: turn.reasoningTokens
+            val cached = usage?.cached ?: turn.cachedTokens
+            if (input + output + thinking + cached > 0) Text(
+                stringResource(R.string.usage_summary, input, output, thinking, cached),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(top = 5.dp),
+            )
+            if (latest && !busy && turn.status != "streaming") {
+                TextButton(onClick = { model.retry(turn.id) }) {
+                    Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.retry))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImageResult(path: String, model: ConversationViewModel) {
+    val bitmap by produceState<android.graphics.Bitmap?>(null, path) {
+        value = withContext(Dispatchers.IO) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1200) sample *= 2
+            BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+        }
+    }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) model.saveImage(path, uri)
+    }
+    Card(Modifier.fillMaxWidth().padding(top = 8.dp), shape = MaterialTheme.shapes.large) {
+        bitmap?.let { image ->
+            Image(image.asImageBitmap(), stringResource(R.string.image_result),
+                Modifier.fillMaxWidth().aspectRatio(image.width.toFloat() / image.height.coerceAtLeast(1)), contentScale = ContentScale.Fit)
+        }
+        TextButton(onClick = { saver.launch("AnyChat-${File(path).name}") }, modifier = Modifier.padding(4.dp)) {
+            Text(stringResource(R.string.save_image))
+        }
+    }
+}

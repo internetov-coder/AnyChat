@@ -44,7 +44,9 @@ class MainActivity : ComponentActivity() {
             val model: PreviewViewModel = viewModel()
             val appearance by model.appearance.collectAsStateWithLifecycle()
             AnyChatTheme(appearance) {
-                PreviewApp(model, appearance)
+                var history by rememberSaveable { mutableStateOf(false) }
+                if (history) PreviewApp(model, appearance) { history = false }
+                else NativeWorkspace(model, appearance, onHistory = { history = true })
             }
         }
     }
@@ -79,7 +81,7 @@ private fun AnyChatTheme(appearance: Appearance, content: @Composable () -> Unit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PreviewApp(model: PreviewViewModel, appearance: Appearance) {
+private fun PreviewApp(model: PreviewViewModel, appearance: Appearance, onExit: () -> Unit) {
     val chats by model.chats.collectAsStateWithLifecycle()
     val status by model.importState.collectAsStateWithLifecycle()
     var settings by rememberSaveable { mutableStateOf(false) }
@@ -87,10 +89,10 @@ private fun PreviewApp(model: PreviewViewModel, appearance: Appearance) {
     var selectedChatId by rememberSaveable { mutableStateOf<Long?>(null) }
     val selected = chats.firstOrNull { it.archiveId == selectedArchive && it.legacyId == selectedChatId }
     val goBack = {
-        if (settings) settings = false else {
+        if (settings) settings = false else if (selected != null) {
             selectedArchive = null
             selectedChatId = null
-        }
+        } else onExit()
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(model::importArchive)
@@ -109,7 +111,7 @@ private fun PreviewApp(model: PreviewViewModel, appearance: Appearance) {
             model.dismissImportStatus()
         }
     }
-    BackHandler(settings || selected != null, onBack = goBack)
+    BackHandler(onBack = goBack)
     Scaffold(
         snackbarHost = { SnackbarHost(snackbars) },
         topBar = {
@@ -122,9 +124,7 @@ private fun PreviewApp(model: PreviewViewModel, appearance: Appearance) {
                     )
                 },
                 navigationIcon = {
-                    if (settings || selected != null) {
-                        TextButton(onClick = goBack) { Text(stringResource(R.string.back)) }
-                    }
+                    TextButton(onClick = goBack) { Text(stringResource(R.string.back)) }
                 },
                 actions = {
                     if (!settings && selected == null) {
@@ -308,7 +308,7 @@ private fun MessageCard(message: PreviewMessage) {
 }
 
 @Composable
-private fun AppearanceScreen(appearance: Appearance, model: PreviewViewModel) {
+internal fun AppearanceScreen(appearance: Appearance, model: PreviewViewModel) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -1,16 +1,18 @@
 # AnyChat native migration
 
-This standalone Android module is an early Kotlin/Jetpack Compose migration milestone. The existing Flutter app remains the production app.
+This standalone Android module is a Kotlin/Jetpack Compose migration preview with a native conversation engine. The existing Flutter app remains the production app.
 
 ## Preview features
 
 - Material 3 Expressive theme, system/dark/light appearance and Android dynamic colors.
 - English, Russian and Ukrainian resources.
+- Provider and model management, OpenAI Chat Completions and Responses, Anthropic, and Gemini text streaming, and OpenAI-compatible image generation.
+- Encrypted provider credentials, local native conversations, cancellation, retry, and usage display.
 - Local chat history preview from AnyChat gzip backups (versions 1 and 2), with branch selection, usage, reasoning and attachment names.
 - Atomic imports into a separate Room database, deduplicated by the decoded archive checksum.
 - Bounded compressed/decoded input and attachment checksums. Individual message previews are limited to 128 Ki UTF-16 code units. The original backup is kept by the user and is needed for the future full migration.
 
-The preview is read-only with respect to the imported chat history. Provider credentials, model requests, full attachment contents and agent actions belong to later migration stages. The preview debug application ID is `com.anychat.app.nativepreview`, allowing it to coexist with the Flutter app.
+Imported Flutter history stays read-only in the preview. Newly created native chats support text and image generation. Full legacy attachment restoration, native rich content and agent workflows belong to later migration stages. The preview debug application ID is `com.anychat.app.nativepreview`, allowing it to coexist with the Flutter app.
 
 ## Build and validation
 
