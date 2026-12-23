@@ -1,0 +1,90 @@
+package com.anychat.app.nativeui.agent
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.anychat.app.nativeui.R
+import com.anychat.app.nativeui.RichMarkdown
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun AgentTimeline(steps: List<AgentStep>) {
+    if (steps.isEmpty()) return
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        steps.forEach { step -> key(step.step) {
+            var expanded by rememberSaveable { mutableStateOf(false) }
+            if (step.reasoning.isNotBlank()) Surface(onClick = { expanded = !expanded },
+                color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(10.dp)) {
+                    Text(stringResource(if (expanded) R.string.hide_reasoning else R.string.show_reasoning), style = MaterialTheme.typography.labelMedium)
+                    if (expanded) RichMarkdown(step.reasoning, false)
+                }
+            }
+            if (step.text.isNotBlank()) RichMarkdown(step.text, false)
+            val calls = remember(step.callsJson) { step.calls() }
+            val results = remember(step.resultsJson) { step.results().associateBy { it.id } }
+            calls.forEach { call ->
+                key(call.id) {
+                    val outcome = results[call.id]
+                    var details by rememberSaveable { mutableStateOf(false) }
+                    Surface(onClick = { details = !details },
+                        color = if (outcome?.failed == true) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (outcome == null) {
+                                    LoadingIndicator(Modifier.size(20.dp))
+                                    Spacer(Modifier.width(7.dp))
+                                }
+                                Text(stringResource(if (outcome == null) R.string.tool_running else if (outcome.failed) R.string.tool_failed else R.string.tool_used) +
+                                    " · " + if (call.name == "web_search") stringResource(R.string.tool_web_search) else call.name,
+                                    style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            outcome?.search?.let { result ->
+                                Text(result.query, style = MaterialTheme.typography.bodyMedium)
+                                val uriHandler = LocalUriHandler.current
+                                result.hits.forEach { hit ->
+                                    TextButton(onClick = { runCatching { uriHandler.openUri(hit.url) } }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                        Text(hit.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                            if (details) {
+                                Text(stringResource(R.string.tool_arguments), style = MaterialTheme.typography.labelSmall)
+                                SelectionContainer { Text(call.arguments.take(32_000), style = MaterialTheme.typography.bodySmall) }
+                                if (outcome != null && outcome.search == null) {
+                                    Text(stringResource(R.string.tool_output), style = MaterialTheme.typography.labelSmall)
+                                    SelectionContainer { Text(outcome.output.take(12_000), style = MaterialTheme.typography.bodySmall) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } }
+    }
+}
+
+@Composable
+internal fun ToolApprovalDialog(approval: ToolApproval, onDecision: (Boolean) -> Unit) {
+    AlertDialog(onDismissRequest = { onDecision(false) }, title = { Text(stringResource(R.string.tool_approval)) },
+        text = {
+            Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(approval.title, style = MaterialTheme.typography.titleMedium)
+                approval.preview?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall) } }
+                SelectionContainer { Text(approval.arguments, style = MaterialTheme.typography.bodyMedium) }
+            }
+        },
+        confirmButton = { Button(onClick = { onDecision(true) }) { Text(stringResource(R.string.approve_tool)) } },
+        dismissButton = { TextButton(onClick = { onDecision(false) }) { Text(stringResource(R.string.cancel)) } })
+}

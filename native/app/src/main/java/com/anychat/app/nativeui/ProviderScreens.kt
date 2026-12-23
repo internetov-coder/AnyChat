@@ -118,6 +118,7 @@ internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, S
                 onSave(base.copy(name = name, baseUrl = url, model = model, imageModel = imageModel, userAgent = agent, format = format.name,
                     apiKeyHeader = header, encryptedKey = if (clearKey) null else base.encryptedKey,
                     reasoningSupported = if (base.model == model && base.wireFormat == format) base.reasoningSupported else null,
+                    toolCallsSupported = if (base.model == model && base.wireFormat == format) base.toolCallsSupported else null,
                     reasoningEffort = if (base.model == model && base.wireFormat == format) base.reasoningEffort else ""), key)
             },
             enabled = name.isNotBlank() && url.isNotBlank(),

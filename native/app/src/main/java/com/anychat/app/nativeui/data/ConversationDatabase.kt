@@ -21,6 +21,7 @@ data class ProviderConfig(
     val apiKeyHeader: Boolean = false,
     val reasoningEffort: String = "",
     val reasoningSupported: Boolean? = null,
+    val toolCallsSupported: Boolean? = null,
     @ColumnInfo(defaultValue = "''") val imageModel: String = "",
 ) {
     @get:Ignore val wireFormat: ProviderFormat get() = ProviderFormat.valueOf(format)
@@ -230,7 +231,7 @@ interface ConversationDao {
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class], version = 4, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class], version = 5, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -278,8 +279,13 @@ abstract class ConversationDatabase : RoomDatabase() {
                 }
             }
         }
+        private val migration4To5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE providers ADD COLUMN toolCallsSupported INTEGER")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5).build()
     }
 }

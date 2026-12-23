@@ -22,7 +22,18 @@ data class PromptAttachment(
     val data: String? = null,
 )
 
-data class PromptMessage(val role: String, val content: String, val attachments: List<PromptAttachment> = emptyList())
+data class ToolDefinition(val name: String, val description: String, val schema: JsonObject)
+data class ModelToolCall(val id: String, val name: String, val arguments: String, val thoughtSignature: String? = null)
+data class ToolDelta(val index: Int, val id: String? = null, val name: String? = null, val arguments: String? = null, val snapshot: Boolean = false, val thoughtSignature: String? = null)
+
+data class PromptMessage(
+    val role: String,
+    val content: String,
+    val attachments: List<PromptAttachment> = emptyList(),
+    val toolCalls: List<ModelToolCall> = emptyList(),
+    val toolCallId: String? = null,
+    val toolName: String? = null,
+)
 data class TokenUsage(
     val input: Long? = null,
     val output: Long? = null,
@@ -32,12 +43,17 @@ data class TokenUsage(
     fun merge(next: TokenUsage) = TokenUsage(
         next.input ?: input, next.output ?: output, next.reasoning ?: reasoning, next.cached ?: cached,
     )
+    operator fun plus(other: TokenUsage) = TokenUsage(
+        total(input, other.input), total(output, other.output), total(reasoning, other.reasoning), total(cached, other.cached),
+    )
+    private fun total(a: Long?, b: Long?): Long? = if (a == null && b == null) null else (a ?: 0L) + (b ?: 0L)
 }
 
 data class StreamUpdate(
     val text: String = "",
     val thinking: String = "",
     val usage: TokenUsage = TokenUsage(),
+    val tools: List<ToolDelta> = emptyList(),
 )
 
 class ProviderFailure(val status: Int? = null, val detail: String = "") : Exception("Provider request failed")
@@ -107,10 +123,17 @@ object ProviderProtocol {
         }.distinctBy { it.id }
     }
 
-    fun chatRequest(format: ProviderFormat, model: String, messages: List<PromptMessage>, effort: String, includeUsage: Boolean, includeThoughts: Boolean = false): JsonObject {
+    fun chatRequest(format: ProviderFormat, model: String, messages: List<PromptMessage>, effort: String, includeUsage: Boolean, includeThoughts: Boolean = false, tools: List<ToolDefinition> = emptyList()): JsonObject {
         val encoded by lazy {
             jsonArray(messages.map { message ->
-                jsonObject { addProperty("role", message.role); add("content", encodeContent(format, message)) }
+                jsonObject {
+                    addProperty("role", message.role); add("content", encodeContent(format, message))
+                    message.toolCallId?.let { addProperty("tool_call_id", it) }
+                    if (message.toolCalls.isNotEmpty()) add("tool_calls", jsonArray(message.toolCalls.map { call ->
+                        jsonObject { addProperty("id", call.id); addProperty("type", "function")
+                            add("function", jsonObject { addProperty("name", call.name); addProperty("arguments", call.arguments) }) }
+                    }))
+                }
             })
         }
         return when (format) {
@@ -120,13 +143,35 @@ object ProviderProtocol {
                 addProperty("stream", true)
                 if (includeUsage) add("stream_options", jsonObject { addProperty("include_usage", true) })
                 if (effort.isNotBlank()) addProperty("reasoning_effort", effort)
+                if (tools.isNotEmpty()) {
+                    add("tools", jsonArray(tools.map { tool -> jsonObject {
+                        addProperty("type", "function")
+                        add("function", jsonObject { addProperty("name", tool.name); addProperty("description", tool.description); add("parameters", tool.schema) })
+                    } }))
+                    addProperty("tool_choice", "auto")
+                }
             }
             ProviderFormat.RESPONSES -> jsonObject {
                 addProperty("model", model)
-                add("input", encoded)
+                add("input", jsonArray(messages.flatMap { message ->
+                    if (message.role == "tool") listOf(jsonObject {
+                        addProperty("type", "function_call_output"); addProperty("call_id", message.toolCallId); addProperty("output", message.content)
+                    }) else buildList {
+                        if (message.content.isNotBlank() || message.attachments.isNotEmpty() || message.toolCalls.isEmpty()) {
+                            add(jsonObject { addProperty("role", message.role); add("content", encodeContent(format, message)) })
+                        }
+                        message.toolCalls.forEach { call -> add(jsonObject {
+                            addProperty("type", "function_call"); addProperty("call_id", call.id)
+                            addProperty("name", call.name); addProperty("arguments", call.arguments)
+                        }) }
+                    }
+                }))
                 addProperty("stream", true)
                 addProperty("store", false)
                 if (effort.isNotBlank()) add("reasoning", jsonObject { addProperty("effort", effort) })
+                if (tools.isNotEmpty()) add("tools", jsonArray(tools.map { tool -> jsonObject {
+                    addProperty("type", "function"); addProperty("name", tool.name); addProperty("description", tool.description); add("parameters", tool.schema)
+                } }))
             }
             ProviderFormat.ANTHROPIC -> jsonObject {
                 addProperty("model", model)
@@ -135,8 +180,24 @@ object ProviderProtocol {
                 val system = messages.filter { it.role == "system" }.joinToString("\n") { it.content }
                 if (system.isNotEmpty()) addProperty("system", system)
                 add("messages", jsonArray(messages.filter { it.role != "system" }.map { message ->
-                    jsonObject { addProperty("role", message.role); add("content", encodeContent(format, message)) }
+                    jsonObject {
+                        addProperty("role", if (message.role == "tool") "user" else message.role)
+                        if (message.role == "tool") add("content", jsonArray(listOf(jsonObject {
+                            addProperty("type", "tool_result"); addProperty("tool_use_id", message.toolCallId); addProperty("content", message.content)
+                        }))) else if (message.toolCalls.isNotEmpty()) {
+                            val content = mutableListOf<JsonElement>()
+                            if (message.content.isNotBlank()) content.add(jsonObject { addProperty("type", "text"); addProperty("text", message.content) })
+                            message.toolCalls.forEach { call -> content.add(jsonObject {
+                                addProperty("type", "tool_use"); addProperty("id", call.id); addProperty("name", call.name)
+                                add("input", JsonParser.parseString(call.arguments))
+                            }) }
+                            add("content", jsonArray(content))
+                        } else add("content", encodeContent(format, message))
+                    }
                 }))
+                if (tools.isNotEmpty()) add("tools", jsonArray(tools.map { tool -> jsonObject {
+                    addProperty("name", tool.name); addProperty("description", tool.description); add("input_schema", tool.schema)
+                } }))
             }
             ProviderFormat.GEMINI -> jsonObject {
                 val system = messages.filter { it.role == "system" }.joinToString("\n") { it.content }
@@ -146,14 +207,27 @@ object ProviderProtocol {
                 add("contents", jsonArray(messages.filter { it.role != "system" }.map { message ->
                     jsonObject {
                         addProperty("role", if (message.role == "assistant") "model" else "user")
-                        add("parts", jsonArray(listOf(jsonObject { addProperty("text", textWithFiles(message)) }) +
-                            message.attachments.filter { it.data != null }.map { attachment ->
-                                jsonObject { add("inlineData", jsonObject {
-                                    addProperty("mimeType", attachment.mime); addProperty("data", attachment.data)
-                                }) }
-                            }))
+                        val parts = mutableListOf<JsonElement>()
+                        if (message.role == "tool") parts.add(jsonObject { add("functionResponse", jsonObject {
+                            addProperty("name", message.toolName); add("response", jsonObject { addProperty("result", message.content) })
+                        }) }) else {
+                            if (message.content.isNotBlank() || message.attachments.any { it.text != null }) parts.add(jsonObject { addProperty("text", textWithFiles(message)) })
+                            message.attachments.filter { it.data != null }.forEach { attachment ->
+                                parts.add(jsonObject { add("inlineData", jsonObject { addProperty("mimeType", attachment.mime); addProperty("data", attachment.data) }) })
+                            }
+                            message.toolCalls.forEach { call -> parts.add(jsonObject {
+                                add("functionCall", jsonObject { addProperty("name", call.name); add("args", JsonParser.parseString(call.arguments)) })
+                                call.thoughtSignature?.let { addProperty("thoughtSignature", it) }
+                            }) }
+                        }
+                        add("parts", jsonArray(parts))
                     }
                 }))
+                if (tools.isNotEmpty()) add("tools", jsonArray(listOf(jsonObject {
+                    add("functionDeclarations", jsonArray(tools.map { tool -> jsonObject {
+                        addProperty("name", tool.name); addProperty("description", tool.description); add("parameters", tool.schema)
+                    } }))
+                })))
                 if (effort.isNotBlank() || includeThoughts) {
                     add("generationConfig", jsonObject {
                         add("thinkingConfig", jsonObject {
@@ -244,6 +318,8 @@ class ProtocolStream(private val format: ProviderFormat) {
     private var hasReasoning = false
     var completed = false
         private set
+    var truncatedTools = false
+        private set
 
     fun accept(payload: String, plainJson: Boolean = false): StreamUpdate {
         if (payload.trim() == "[DONE]") {
@@ -278,14 +354,20 @@ class ProtocolStream(private val format: ProviderFormat) {
             ?: delta.field("reasoning_details").arr().joinToString("") { it.obj().str("text").orEmpty() }
         val finish = choice.str("finish_reason")
         if (finish != null) completed = true
+        if (finish == "length") truncatedTools = true
         if (finish == "content_filter") throw ProviderFailure(detail = "Content filtered by provider")
         val usage = root.field("usage").obj()
+        val calls = delta.field("tool_calls").arr().mapIndexedNotNull { index, item ->
+            val call = item.obj()
+            val function = call.field("function").obj()
+            ToolDelta(call.long("index")?.toInt() ?: index, call.str("id"), function.str("name"), function.str("arguments"), plain || streamed == null)
+        }
         return StreamUpdate(content, reasoning, TokenUsage(
             usage.long("prompt_tokens"), usage.long("completion_tokens"),
             usage.field("completion_tokens_details").obj().long("reasoning_tokens") ?: usage.long("reasoning_tokens"),
             usage.field("prompt_tokens_details").obj().long("cached_tokens")
                 ?: usage.long("prompt_cache_hit_tokens") ?: usage.long("cached_tokens"),
-        ))
+        ), calls)
     }
 
     private fun responses(root: JsonObject, plain: Boolean): StreamUpdate {
@@ -298,6 +380,7 @@ class ProtocolStream(private val format: ProviderFormat) {
         var thinking = if (type in listOf("response.reasoning_summary_text.delta", "response.reasoning_text.delta")) root.str("delta").orEmpty() else ""
         if (plain || type == "response.completed" || type == "response.incomplete") {
             completed = true
+            if (type == "response.incomplete" || response.str("status") == "incomplete") truncatedTools = true
             if (!hasText) text = response.field("output").arr().joinToString("") { item ->
                 item.obj().field("content").arr().joinToString("") { part ->
                     part.obj().str("text") ?: part.obj().str("refusal") ?: ""
@@ -306,10 +389,26 @@ class ProtocolStream(private val format: ProviderFormat) {
             if (!hasReasoning) thinking = response.field("output").arr().filter { it.obj().str("type") == "reasoning" }
                 .joinToString("") { item -> item.obj().field("summary").arr().joinToString("") { it.obj().str("text").orEmpty() } }
         }
+        val calls = mutableListOf<ToolDelta>()
+        val index = root.long("output_index")?.toInt() ?: 0
+        val item = root.field("item").obj()
+        if (type in listOf("response.output_item.added", "response.output_item.done") && item.str("type") == "function_call") {
+            calls.add(ToolDelta(index, item.str("call_id"), item.str("name"), item.str("arguments"), type == "response.output_item.done"))
+        } else if (type == "response.function_call_arguments.delta") {
+            calls.add(ToolDelta(index, arguments = root.str("delta")))
+        } else if (type == "response.function_call_arguments.done") {
+            calls.add(ToolDelta(index, arguments = root.str("arguments"), snapshot = true))
+        }
+        if (plain || type == "response.completed" || type == "response.incomplete") {
+            response.field("output").arr().forEachIndexed { i, output ->
+                val row = output.obj()
+                if (row.str("type") == "function_call") calls.add(ToolDelta(i, row.str("call_id"), row.str("name"), row.str("arguments"), true))
+            }
+        }
         val usage = response.field("usage").obj()
         return StreamUpdate(text, thinking, TokenUsage(usage.long("input_tokens"), usage.long("output_tokens"),
             usage.field("output_tokens_details").obj().long("reasoning_tokens"),
-            usage.field("input_tokens_details").obj().long("cached_tokens") ?: usage.long("cached_tokens")))
+            usage.field("input_tokens_details").obj().long("cached_tokens") ?: usage.long("cached_tokens")), calls)
     }
 
     private fun anthropic(root: JsonObject, plain: Boolean): StreamUpdate {
@@ -320,10 +419,21 @@ class ProtocolStream(private val format: ProviderFormat) {
         val thinking = blocks.filter { it.obj().str("type") in listOf("thinking", "thinking_delta") }
             .joinToString("") { it.obj().str("thinking").orEmpty() }
         if (type == "message_stop") completed = true
+        if (root.field("delta").obj().str("stop_reason") == "max_tokens" || root.str("stop_reason") == "max_tokens") truncatedTools = true
         val usage = root.field("usage").obj() ?: root.field("message").obj().field("usage").obj()
         val input = usage.long("input_tokens")?.let { it + (usage.long("cache_read_input_tokens") ?: 0) + (usage.long("cache_creation_input_tokens") ?: 0) }
+        val calls = mutableListOf<ToolDelta>()
+        blocks.forEachIndexed { i, item ->
+            val row = item.obj()
+            val index = root.long("index")?.toInt() ?: i
+            when (row.str("type")) {
+                "tool_use" -> calls.add(ToolDelta(index, row.str("id"), row.str("name"),
+                    row.field("input").obj()?.takeIf { it.size() > 0 || plain }?.toString(), plain))
+                "input_json_delta" -> calls.add(ToolDelta(index, arguments = row.str("partial_json")))
+            }
+        }
         return StreamUpdate(text, thinking, TokenUsage(input, usage.long("output_tokens"),
-            usage.field("output_tokens_details").obj().long("thinking_tokens"), usage.long("cache_read_input_tokens")))
+            usage.field("output_tokens_details").obj().long("thinking_tokens"), usage.long("cache_read_input_tokens")), calls)
     }
 
     private fun providerError(error: JsonObject): ProviderFailure {
@@ -341,13 +451,19 @@ class ProtocolStream(private val format: ProviderFormat) {
         val candidate = root.field("candidates").arr().firstOrNull().obj()
         candidate.str("finishReason")?.let {
             completed = true
+            if (it == "MAX_TOKENS") truncatedTools = true
             if (it in listOf("SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT")) throw ProviderFailure(detail = "Content filtered by provider")
         }
         val parts = candidate.field("content").obj().field("parts").arr()
         val text = parts.filter { it.obj().bool("thought") != true }.joinToString("") { it.obj().str("text").orEmpty() }
         val thinking = parts.filter { it.obj().bool("thought") == true }.joinToString("") { it.obj().str("text").orEmpty() }
         val usage = root.field("usageMetadata").obj()
+        val calls = parts.mapIndexedNotNull { i, item ->
+            val call = item.obj().field("functionCall").obj() ?: return@mapIndexedNotNull null
+            ToolDelta(i, call.str("id"), call.str("name"), call.field("args").obj()?.toString() ?: "{}", true,
+                item.obj().str("thoughtSignature"))
+        }
         return StreamUpdate(text, thinking, TokenUsage(usage.long("promptTokenCount"), usage.long("candidatesTokenCount"),
-            usage.long("thoughtsTokenCount"), usage.long("cachedContentTokenCount")))
+            usage.long("thoughtsTokenCount"), usage.long("cachedContentTokenCount")), calls)
     }
 }

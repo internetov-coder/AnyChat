@@ -7,6 +7,16 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
+import com.anychat.app.nativeui.agent.AgentCoordinator
+import com.anychat.app.nativeui.agent.AgentPreferences
+import com.anychat.app.nativeui.agent.AgentStep
+import com.anychat.app.nativeui.agent.Skill
+import com.anychat.app.nativeui.agent.SkillMarkdown
+import com.anychat.app.nativeui.agent.McpServer
+import com.anychat.app.nativeui.agent.ToolOutcome
+import com.anychat.app.nativeui.agent.PreparedAgent
+import com.anychat.app.nativeui.agent.calls
+import com.anychat.app.nativeui.agent.results
 import com.anychat.app.nativeui.data.Conversation
 import com.anychat.app.nativeui.data.AnswerVariant
 import com.anychat.app.nativeui.data.AttachmentStore
@@ -28,6 +38,9 @@ import com.anychat.app.nativeui.network.StreamUpdate
 import com.anychat.app.nativeui.network.TokenUsage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -50,11 +63,94 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     private val vault = ProviderKeyVault()
     private val api = ProviderApi()
     private val attachmentStore = AttachmentStore(application)
+    private val agent = AgentCoordinator(application)
     private val prefs = application.getSharedPreferences("native_workspace", Application.MODE_PRIVATE)
     val providers = dao.observeProviders().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val conversations = dao.observeConversations().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val selected = MutableStateFlow(prefs.getString("conversation", null))
     val conversationId = selected.asStateFlow()
+    private fun agentKey(id: String?) = "agent_${id ?: "new"}"
+    private val mutableAgentEnabled = MutableStateFlow(prefs.getBoolean(agentKey(selected.value), false))
+    val agentEnabled = mutableAgentEnabled.asStateFlow()
+    val agentPreferences = agent.dao.observePreferences().map { it ?: AgentPreferences() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AgentPreferences())
+    val skills = agent.dao.observeSkills().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val mcpServers = agent.dao.observeServers().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val mcpStatuses = agent.statuses
+    val toolApproval = agent.approval
+    val agentSteps = selected.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else agent.dao.observeSteps(id)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun toggleAgent(enabled: Boolean) {
+        if (mutableBusy.value) return
+        mutableAgentEnabled.value = enabled
+        prefs.edit().putBoolean(agentKey(selected.value), enabled).apply()
+    }
+
+    fun approveTool(approved: Boolean) = agent.respondToApproval(approved)
+    fun setAgentWorkspace(uri: Uri?) {
+        viewModelScope.launch {
+            val resolver = getApplication<Application>().contentResolver
+            try {
+                if (uri != null) resolver.takePersistableUriPermission(uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                val previous = agentPreferences.value.workspaceUri
+                agent.setWorkspace(uri?.toString())
+                if (previous != null && previous != uri?.toString()) runCatching {
+                    resolver.releasePersistableUriPermission(Uri.parse(previous),
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }
+            } catch (_: Exception) { mutableNotice.value = WorkspaceNotice.SAVE_FAILED }
+        }
+    }
+
+    fun saveSearchSettings(provider: String, enabled: Boolean, brave: String, exa: String) {
+        viewModelScope.launch {
+            runCatching { agent.savePreferences(provider, enabled, brave, exa) }
+                .onFailure { mutableNotice.value = WorkspaceNotice.SAVE_FAILED }
+        }
+    }
+
+    fun saveSkill(skill: Skill) {
+        if (skill.name.isBlank() || skill.markdown.length > SkillMarkdown.MAX_CHARS) return
+        viewModelScope.launch {
+            agent.dao.saveSkill(skill.copy(name = skill.name.trim(), description = skill.description.trim()))
+        }
+    }
+
+    fun deleteSkill(id: String) { viewModelScope.launch { agent.dao.deleteSkill(id) } }
+
+    fun importSkill(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val parsed = withContext(Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { input ->
+                        val buffer = CharArray(SkillMarkdown.MAX_CHARS + 1)
+                        var count = 0
+                        while (count < buffer.size) {
+                            val n = input.read(buffer, count, buffer.size - count)
+                            if (n < 0) break
+                            count += n
+                        }
+                        require(count <= SkillMarkdown.MAX_CHARS)
+                        SkillMarkdown.parse(String(buffer, 0, count), "Imported skill")
+                    } ?: error("Missing skill")
+                }
+                agent.dao.saveSkill(parsed)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { mutableNotice.value = WorkspaceNotice.ATTACHMENT_FAILED }
+        }
+    }
+
+    fun saveMcpServer(server: McpServer, key: String) {
+        viewModelScope.launch {
+            runCatching { agent.saveServer(server, key) }.onFailure { mutableNotice.value = WorkspaceNotice.SAVE_FAILED }
+        }
+    }
+    fun deleteMcpServer(id: String) { viewModelScope.launch { agent.dao.deleteServer(id) } }
+    fun inspectMcpServer(server: McpServer) { viewModelScope.launch { agent.inspectServer(server) } }
     val projects = dao.observeProjects().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val profiles = dao.observeProfiles().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val mutableProjectFilter = MutableStateFlow(prefs.getString("project_filter", null))
@@ -186,6 +282,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         draftJob?.cancel()
         pageSize.value = 80
         selected.value = id
+        mutableAgentEnabled.value = prefs.getBoolean(agentKey(id), false)
         val cached = conversations.value.firstOrNull { it.id == id }
         mutableDraft.value = if (id == null) prefs.getString("new_draft", "").orEmpty() else cached?.draft.orEmpty()
         mutableProfileId.value = if (id == null) prefs.getString("profile", null) else cached?.profileId
@@ -312,10 +409,11 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         val config = provider.value ?: return
         if (id.isBlank()) return
         viewModelScope.launch {
-            val capability = mutableCatalog.value.models.firstOrNull { it.id == id }?.reasoningSupport
+            val catalogModel = mutableCatalog.value.models.firstOrNull { it.id == id }
+            val capability = catalogModel?.reasoningSupport
             val current = dao.provider(config.id) ?: return@launch
             dao.saveProvider(current.copy(
-                model = id.trim(), reasoningSupported = capability,
+                model = id.trim(), reasoningSupported = capability, toolCallsSupported = catalogModel?.toolCalls,
                 reasoningEffort = if (current.model == id && capability != false) current.reasoningEffort else "",
             ))
         }
@@ -337,7 +435,16 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             try {
                 val key = withContext(Dispatchers.IO) { vault.decrypt(config.encryptedKey) }
                 val found = api.models(config, key)
-                if (provider.value?.id == config.id) mutableCatalog.value = CatalogState(models = found)
+                if (provider.value?.id == config.id) {
+                    mutableCatalog.value = CatalogState(models = found)
+                    val current = dao.provider(config.id)
+                    val catalogModel = found.firstOrNull { it.id == current?.model }
+                    if (current != null && catalogModel != null) dao.saveProvider(current.copy(
+                        reasoningSupported = catalogModel.reasoningSupport,
+                        toolCallsSupported = catalogModel.toolCalls,
+                        reasoningEffort = if (catalogModel.reasoningSupport == false) "" else current.reasoningEffort,
+                    ))
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -383,7 +490,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     pending.copy(id = dao.insertTurn(pending))
                 }
                 selected.value = conversation.id
-                prefs.edit().putString("conversation", conversation.id).remove("new_draft").apply()
+                prefs.edit().putString("conversation", conversation.id).putBoolean(agentKey(conversation.id), mutableAgentEnabled.value).remove("new_draft").apply()
                 generate(assistant, config, prompt)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -453,10 +560,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val branch = original.copy(id = UUID.randomUUID().toString(), title = prompt.take(60),
                     parentId = original.id, forkedFromTurnId = source.id, updatedAt = System.currentTimeMillis(),
                     providerId = config.id, model = config.model, draft = "")
+                val ids = mutableMapOf<Long, Long>()
                 val pending = db.withTransaction {
                     dao.saveConversation(branch)
                     for (turn in history) {
                         val newId = dao.insertTurn(turn.copy(id = 0, conversationId = branch.id, variantCount = 1, variantIndex = 0))
+                        ids[turn.id] = newId
                         for (file in attachments[turn.id].orEmpty()) dao.insertAttachment(file.copy(id = UUID.randomUUID().toString(), turnId = newId))
                     }
                     val userId = dao.insertTurn(Turn(conversationId = branch.id, role = "user", content = prompt,
@@ -467,9 +576,17 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         imageRequest = source.imageRequest, imageSize = source.imageSize)
                     answer.copy(id = dao.insertTurn(answer))
                 }
+                val previous = agent.dao.steps(original.id)
+                val selectedVariants = history.associate { it.id to it.variantIndex }
+                for (trace in previous) {
+                    val newTurnId = ids[trace.turnId] ?: continue
+                    if (selectedVariants[trace.turnId] == trace.variantIndex) {
+                        agent.dao.saveStep(trace.copy(conversationId = branch.id, turnId = newTurnId, variantIndex = 0))
+                    }
+                }
                 selected.value = branch.id
                 mutableDraft.value = ""
-                prefs.edit().putString("conversation", branch.id).apply()
+                prefs.edit().putString("conversation", branch.id).putBoolean(agentKey(branch.id), mutableAgentEnabled.value).apply()
                 generate(pending, config, prompt)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -487,7 +604,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private suspend fun generate(pending: Turn, config: ProviderConfig, prompt: String) {
-        val collector = ResponseCollector(pending.id, mutableLive)
+        var collector = ResponseCollector(pending.id, mutableLive)
+        var activeAgent: PreparedAgent? = null
         var result = pending
         var status = "complete"
         try {
@@ -498,8 +616,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     result = result.copy(imagePath = persistImage(bytes))
                 }
             } else {
+                val previousSteps = agent.dao.steps(pending.conversationId).filter { it.turnId < pending.id }
+                val stepTurnIds = previousSteps.mapTo(hashSetOf()) { it.turnId }
                 val rows = dao.turns(pending.conversationId)
-                    .filter { it.id < pending.id && !it.imageRequest && (it.role == "user" || it.content.isNotBlank()) }
+                    .filter { it.id < pending.id && !it.imageRequest && (it.role == "user" || it.content.isNotBlank() || it.id in stepTurnIds) }
                 val conversation = dao.conversation(pending.conversationId)
                 val project = conversation?.projectId?.let { dao.project(it) }
                 val profile = conversation?.profileId?.let { dao.profile(it) }
@@ -516,13 +636,75 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         PromptMessage(turn.role, turn.content, files.map { attachmentStore.prompt(it, config.wireFormat) })
                     }
                 }
+                val enabled = mutableAgentEnabled.value
+                val prepared = if (enabled) agent.prepare(prompt, config.toolCallsSupported != false) else null
+                activeAgent = prepared
                 val instructions = listOfNotNull(
                     project?.instructions?.takeIf { it.isNotBlank() },
                     profile?.instructions?.takeIf { it.isNotBlank() },
                     profile?.memory?.takeIf { profile?.memoryEnabled == true && it.isNotBlank() },
+                    prepared?.instructions,
+                    if (prepared == null) "Use complete fenced anychat-chart, anychat-math, mermaid, svg, or anychat-ui JSON blocks when helpful. Do not execute arbitrary generated code." else null,
                 ).joinToString("\n\n")
-                val context = if (instructions.isBlank()) history else listOf(PromptMessage("system", instructions)) + history
-                api.chat(config, key, context, collector::accept)
+                val context = mutableListOf<PromptMessage>()
+                if (instructions.isNotBlank()) context.add(PromptMessage("system", instructions))
+                val oldSteps = previousSteps.groupBy { it.turnId to it.variantIndex }
+                val replayNativeTools = prepared?.definitions?.isNotEmpty() == true
+                for ((index, message) in history.withIndex()) {
+                    val row = rows[index]
+                    if (row.role == "assistant") {
+                        for (step in oldSteps[row.id to row.variantIndex].orEmpty()) {
+                            val calls = step.calls()
+                            val outcomes = step.results()
+                            if (calls.isEmpty() || calls.map { it.id }.toSet() != outcomes.map { it.id }.toSet()) continue
+                            if (replayNativeTools) {
+                                context.add(PromptMessage("assistant", step.text, toolCalls = calls))
+                                outcomes.forEach { output ->
+                                    context.add(PromptMessage("tool", output.output, toolCallId = output.id,
+                                        toolName = calls.first { it.id == output.id }.name))
+                                }
+                            } else {
+                                val summary = step.text + outcomes.joinToString("\n") { output ->
+                                    "\nPrevious tool result (${output.name}):\n${output.output.take(12_000)}"
+                                }
+                                context.add(PromptMessage("assistant", summary))
+                            }
+                        }
+                    }
+                    if (message.role == "user" || message.content.isNotBlank() || message.attachments.isNotEmpty()) context.add(message)
+                }
+                var accumulated = TokenUsage()
+                for (step in 0 until 15) {
+                    collector = ResponseCollector(pending.id, mutableLive, accumulated)
+                    val calls = api.chat(config, key, context, prepared?.definitions.orEmpty(), collector::accept)
+                    val snapshot = collector.snapshot()
+                    accumulated = snapshot.usage
+                    if (calls.isEmpty()) break
+                    if (prepared == null || prepared.definitions.isEmpty()) throw ProviderFailure(detail = "Model requested unavailable tools")
+                    if (calls.size > 12) throw ProviderFailure(detail = "Too many tool calls")
+                    val record = AgentStep(pending.conversationId, pending.id, pending.variantIndex, step,
+                        snapshot.reasoning, snapshot.text, agent.saveJson(calls), "[]")
+                    agent.dao.saveStep(record)
+                    collector = ResponseCollector(pending.id, mutableLive, accumulated)
+                    mutableLive.value = collector.snapshot()
+                    val results = try {
+                        coroutineScope { calls.map { call -> async { prepared.execute(call) } }.awaitAll() }
+                    } catch (cancelled: CancellationException) {
+                        withContext(NonCancellable) {
+                            agent.dao.saveStep(record.copy(resultsJson = agent.saveResults(calls.map {
+                                ToolOutcome(it.id, it.name, "Tool invocation stopped", failed = true)
+                            })))
+                        }
+                        throw cancelled
+                    }
+                    agent.dao.saveStep(record.copy(resultsJson = agent.saveResults(results)))
+                    context.add(PromptMessage("assistant", snapshot.text, toolCalls = calls))
+                    results.forEach { output ->
+                        context.add(PromptMessage("tool", output.output, toolCallId = output.id,
+                            toolName = calls.first { it.id == output.id }.name))
+                    }
+                    if (step == 14) throw ProviderFailure(detail = "Agent step limit reached")
+                }
                 if (collector.snapshot().text.isBlank() && collector.snapshot().reasoning.isBlank()) throw ProviderFailure(detail = "Empty response")
             }
         } catch (cancelled: CancellationException) {
@@ -539,6 +721,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             status = "failed"
             result = result.copy(error = "other|")
         } finally {
+            activeAgent?.close?.invoke()
             val snapshot = collector.snapshot()
             result = result.copy(
                 content = snapshot.text, reasoning = snapshot.reasoning, status = status,
@@ -581,6 +764,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 dao.deleteConversation(id)
             }
             deleteUnusedAttachments(attached)
+            agent.dao.deleteConversationSteps(id)
             for (path in files) {
                 if (dao.imageReferences(path) == 0) withContext(Dispatchers.IO) { File(path).delete() }
             }
@@ -591,6 +775,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun exportChat(chatId: String, uri: Uri) {
         viewModelScope.launch {
             mutableNotice.value = try {
+                val steps = agent.dao.steps(chatId).groupBy { it.turnId }
                 val snapshot = db.withTransaction {
                     val chat = dao.conversation(chatId) ?: error("Missing chat")
                     val messages = dao.turns(chatId).map { turn ->
@@ -604,6 +789,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         mapOf("role" to turn.role, "content" to turn.content, "reasoning" to turn.reasoning,
                             "model" to turn.model, "status" to turn.status, "selectedVariant" to turn.variantIndex,
                             "variants" to versions, "image" to turn.imagePath?.let { File(it).name },
+                            "agentSteps" to steps[turn.id].orEmpty().map { trace ->
+                                mapOf("variant" to trace.variantIndex, "step" to trace.step, "text" to trace.text,
+                                    "reasoning" to trace.reasoning, "calls" to trace.calls(), "results" to trace.results())
+                            },
                             "usage" to mapOf("input" to turn.inputTokens, "output" to turn.outputTokens,
                                 "reasoning" to turn.reasoningTokens, "cached" to turn.cachedTokens))
                     }
@@ -666,7 +855,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         return file.absolutePath
     }
 
-    private class ResponseCollector(private val id: Long, private val flow: MutableStateFlow<LiveTurn?>) {
+    private class ResponseCollector(private val id: Long, private val flow: MutableStateFlow<LiveTurn?>,
+        private val previousUsage: TokenUsage = TokenUsage()) {
         private val text = StringBuilder()
         private val reasoning = StringBuilder()
         private var usage = TokenUsage()
@@ -690,6 +880,6 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             }
         }
 
-        @Synchronized fun snapshot() = LiveTurn(id, text.toString(), reasoning.toString(), usage)
+        @Synchronized fun snapshot() = LiveTurn(id, text.toString(), reasoning.toString(), previousUsage + usage)
     }
 }

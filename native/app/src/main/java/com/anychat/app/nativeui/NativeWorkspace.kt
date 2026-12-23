@@ -40,6 +40,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.anychat.app.nativeui.data.Appearance
+import com.anychat.app.nativeui.agent.AgentSettingsScreen
+import com.anychat.app.nativeui.agent.AgentStep
+import com.anychat.app.nativeui.agent.AgentTimeline
+import com.anychat.app.nativeui.agent.ToolApprovalDialog
 import com.anychat.app.nativeui.data.Conversation
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
@@ -76,6 +80,10 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val historyItems = (if (historySearch.isBlank()) conversations else searchResults)
         .filter { projectFilter == null || it.projectId == projectFilter }
     val selected by model.conversationId.collectAsStateWithLifecycle()
+    val agentEnabled by model.agentEnabled.collectAsStateWithLifecycle()
+    val approval by model.toolApproval.collectAsStateWithLifecycle()
+    val agentSteps by model.agentSteps.collectAsStateWithLifecycle()
+    val tracesByTurn = remember(agentSteps, selected) { agentSteps.filter { it.conversationId == selected }.groupBy { it.turnId to it.variantIndex } }
     val loadedTurns by model.turns.collectAsStateWithLifecycle()
     val staged by model.stagedAttachments.collectAsStateWithLifecycle()
     val attached by model.conversationAttachments.collectAsStateWithLifecycle()
@@ -197,6 +205,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                             icon = { Icon(Icons.Default.List, null) }, onClick = { closeDrawer { screen = "projects" } })
                         NavigationDrawerItem(label = { Text(stringResource(R.string.assistant_profiles)) }, selected = false,
                             icon = { Icon(Icons.Default.Person, null) }, onClick = { closeDrawer { screen = "profiles" } })
+                        NavigationDrawerItem(label = { Text(stringResource(R.string.agent_tools)) }, selected = false,
+                            icon = { Icon(Icons.Default.Settings, null) }, onClick = { closeDrawer { screen = "agent" } })
                         NavigationDrawerItem(label = { Text(stringResource(R.string.provider_settings)) }, selected = false,
                             icon = { Icon(Icons.Default.Settings, null) }, onClick = { closeDrawer { screen = "providers" } })
                         NavigationDrawerItem(label = { Text(stringResource(R.string.appearance)) }, selected = false,
@@ -235,6 +245,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                             "edit" -> if (editingProvider == null) R.string.add_provider else R.string.edit_provider
                             "projects" -> R.string.projects
                             "profiles" -> R.string.assistant_profiles
+                            "agent" -> R.string.agent_tools
                             else -> R.string.appearance
                         }))
                     },
@@ -269,6 +280,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
                             }) }.onFailure { Toast.makeText(context, unavailableVoice, Toast.LENGTH_SHORT).show() }
                         },
+                        agentEnabled = agentEnabled, onAgent = model::toggleAgent,
                         onEffort = model::setEffort,
                         onSend = {
                             if (busy) model.stop()
@@ -294,15 +306,17 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     "appearance" -> AppearanceScreen(appearance, appearanceModel)
                     "projects" -> ProjectManager(projects, model)
                     "profiles" -> ProfileManager(profiles, profileId, model, !busy)
+                    "agent" -> AgentSettingsScreen(model)
                     else -> if (turns.isEmpty() && !busy) {
                         ChatWelcome(current?.title ?: profiles.firstOrNull { it.id == profileId }?.name, providers.isEmpty(), onConfigure = { screen = "providers" })
                     } else key(selected) {
-                        ConversationContent(turns, live, busy, pageSize, model, filesByTurn)
+                        ConversationContent(turns, live, busy, pageSize, model, filesByTurn, tracesByTurn)
                     }
                 }
             }
         }
     }
+    approval?.let { ToolApprovalDialog(it, model::approveTool) }
     if (picker) ModelPicker(model, onDismiss = { picker = false }, onAddProvider = { picker = false; screen = "providers" })
     renameChat?.let { target ->
         var title by rememberSaveable(target.id) { mutableStateOf(target.title) }
@@ -391,7 +405,7 @@ private fun Composer(
     imageMode: Boolean, onImageMode: (Boolean) -> Unit, imageSize: String, onImageSize: (String) -> Unit,
     provider: ProviderConfig?, onConfigure: () -> Unit, attachments: List<StoredAttachment>,
     importingAttachments: Boolean, onAttach: () -> Unit, onRemoveAttachment: (String) -> Unit,
-    onVoice: () -> Unit, onEffort: (String) -> Unit, onSend: () -> Unit,
+    onVoice: () -> Unit, agentEnabled: Boolean, onAgent: (Boolean) -> Unit, onEffort: (String) -> Unit, onSend: () -> Unit,
 ) {
     var effortMenu by remember { mutableStateOf(false) }
     var sizeMenu by remember { mutableStateOf(false) }
@@ -403,6 +417,9 @@ private fun Composer(
         Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
             AttachmentStrip(attachments, onRemove = onRemoveAttachment)
             if (importingAttachments) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp))
+            if (agentEnabled && provider?.toolCallsSupported == false && !imageMode) Text(
+                stringResource(R.string.agent_tool_unsupported), Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (provider == null) TextButton(onClick = onConfigure) { Text(stringResource(R.string.add_provider)) }
             TextField(
                 draft, onDraft,
@@ -426,6 +443,8 @@ private fun Composer(
                 }
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(selected = agentEnabled, onClick = { onAgent(!agentEnabled) }, enabled = !busy && !imageMode,
+                        label = { Text(stringResource(R.string.agent_mode)) })
                     FilterChip(selected = imageMode, onClick = { onImageMode(!imageMode) }, enabled = (imageSupported || imageMode) && !busy,
                         label = { Text(stringResource(R.string.image_mode)) })
                     if (!imageMode && provider?.reasoningSupported != false && provider?.wireFormat in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES, ProviderFormat.GEMINI)) {
@@ -482,6 +501,7 @@ private fun sizeLabel(size: String): Int = when (size) {
 private fun ConversationContent(
     turns: List<Turn>, live: LiveTurn?, busy: Boolean, pageSize: Int, model: ConversationViewModel,
     filesByTurn: Map<Long?, List<StoredAttachment>>,
+    tracesByTurn: Map<Pair<Long, Int>, List<AgentStep>>,
 ) {
     val context = LocalContext.current
     val speech = remember { SpeechOutput(context) }
@@ -499,7 +519,8 @@ private fun ConversationContent(
         verticalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         items(turns, key = { it.id }) { turn ->
-            ChatTurn(turn, live?.takeIf { it.id == turn.id }, busy, turn.id == newestId, model, filesByTurn[turn.id].orEmpty(), speech)
+            ChatTurn(turn, live?.takeIf { it.id == turn.id }, busy, turn.id == newestId, model, filesByTurn[turn.id].orEmpty(), speech,
+                tracesByTurn[turn.id to turn.variantIndex].orEmpty())
         }
         if (turns.size == pageSize) item {
             OutlinedButton(onClick = model::loadOlder, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.load_older)) }
@@ -509,7 +530,7 @@ private fun ConversationContent(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput) {
+private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>) {
     val user = turn.role == "user"
     val context = LocalContext.current
     val speechUnavailable = stringResource(R.string.speech_unavailable)
@@ -539,6 +560,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                 Text(turn.model ?: "AnyChat", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(6.dp))
+            AgentTimeline(steps)
             if (reasoning.isNotBlank()) {
                 Surface(
                     onClick = { expanded = !expanded },
@@ -563,7 +585,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
             }
             if (text.isNotBlank()) RichMarkdown(text, isStreaming, Modifier.padding(horizontal = 2.dp))
             turn.imagePath?.let { ImageResult(it, model) }
-            if (isStreaming && text.isBlank() && reasoning.isBlank()) {
+            if (isStreaming && text.isBlank() && reasoning.isBlank() && steps.lastOrNull()?.resultsJson != "[]") {
                 Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     LoadingIndicator(Modifier.size(32.dp))
                     Spacer(Modifier.width(8.dp))

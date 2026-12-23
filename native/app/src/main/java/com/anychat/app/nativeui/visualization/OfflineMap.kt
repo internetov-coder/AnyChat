@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import com.anychat.app.nativeui.network.*
 import com.google.gson.JsonParser
@@ -68,7 +69,7 @@ private fun markerPoint(marker: MapMarker) = Offset(((marker.lon + 180) / 360).t
 @Composable
 internal fun OfflineMap(markers: List<MapMarker>) {
     val context = LocalContext.current
-    val language = Locale.getDefault().language
+    val language = LocalConfiguration.current.locales[0].language
     val initial = remember(markers) {
         val points = markers.map(::markerPoint)
         if (points.isEmpty()) Offset(.5f, .5f) to 1f else {

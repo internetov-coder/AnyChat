@@ -38,8 +38,13 @@ class ProviderApi {
         }
     }
 
-    suspend fun chat(provider: ProviderConfig, key: String, messages: List<PromptMessage>, onUpdate: (StreamUpdate) -> Unit) {
+    suspend fun chat(provider: ProviderConfig, key: String, messages: List<PromptMessage>, onUpdate: (StreamUpdate) -> Unit): List<ModelToolCall> =
+        chat(provider, key, messages, emptyList(), onUpdate)
+
+    suspend fun chat(provider: ProviderConfig, key: String, messages: List<PromptMessage>, tools: List<ToolDefinition>,
+        onUpdate: (StreamUpdate) -> Unit): List<ModelToolCall> {
         var emitted = false
+        val callCollector = ToolCallCollector()
         suspend fun stream(includeUsage: Boolean) {
             val format = provider.wireFormat
             val url = when (format) {
@@ -51,7 +56,7 @@ class ProviderApi {
             }
             val includeThoughts = format == ProviderFormat.GEMINI && url.host == "generativelanguage.googleapis.com" &&
                 (provider.reasoningSupported == true || provider.model.contains("gemini-2.5") || provider.model.contains("gemini-3"))
-            val body = ProviderProtocol.chatRequest(format, provider.model, messages, provider.reasoningEffort, includeUsage, includeThoughts)
+            val body = ProviderProtocol.chatRequest(format, provider.model, messages, provider.reasoningEffort, includeUsage, includeThoughts, tools)
             val request = request(provider, key, url, body)
             execute(request, key) { response ->
                 val parser = ProtocolStream(format)
@@ -62,7 +67,8 @@ class ProviderApi {
                 val isJson = mediaType?.subtype?.contains("json", ignoreCase = true) == true ||
                     looksLikeJson(source)
                 fun emit(update: StreamUpdate) {
-                    emitted = emitted || update.text.isNotEmpty() || update.thinking.isNotEmpty()
+                    emitted = emitted || update.text.isNotEmpty() || update.thinking.isNotEmpty() || update.tools.isNotEmpty()
+                    callCollector.accept(update.tools)
                     onUpdate(update)
                 }
                 if (isJson) {
@@ -75,6 +81,7 @@ class ProviderApi {
                 }
                 if (!parser.completed && !emitted) throw ProviderFailure(detail = "Empty response")
                 if (!parser.completed) throw ProviderFailure(detail = "Stream ended before completion")
+                if (parser.truncatedTools && callCollector.hasCalls()) throw ProviderFailure(detail = "Tool call was truncated")
             }
         }
         try {
@@ -85,6 +92,7 @@ class ProviderApi {
                 stream(includeUsage = false)
             } else throw failure
         }
+        return callCollector.finish()
     }
 
     suspend fun generateImage(provider: ProviderConfig, key: String, prompt: String, size: String): ByteArray {

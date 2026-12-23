@@ -1,0 +1,74 @@
+package com.anychat.app.nativeui.agent
+
+import android.content.Context
+import androidx.room.*
+import kotlinx.coroutines.flow.Flow
+import java.util.UUID
+
+@Entity(tableName = "agent_preferences")
+data class AgentPreferences(
+    @PrimaryKey val id: Int = 1,
+    val searchEnabled: Boolean = false,
+    val searchProvider: String = "brave",
+    val braveKey: String? = null,
+    val exaKey: String? = null,
+    val workspaceUri: String? = null,
+)
+
+@Entity(tableName = "skills")
+data class Skill(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val description: String,
+    val markdown: String,
+    val enabled: Boolean = true,
+)
+
+@Entity(tableName = "mcp_servers")
+data class McpServer(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val url: String,
+    val encryptedKey: String? = null,
+    val enabled: Boolean = true,
+    val transport: String = "streamable-http",
+)
+
+@Entity(tableName = "agent_steps", primaryKeys = ["turnId", "variantIndex", "step"], indices = [Index("conversationId")])
+data class AgentStep(
+    val conversationId: String,
+    val turnId: Long,
+    val variantIndex: Int,
+    val step: Int,
+    val reasoning: String,
+    val text: String,
+    val callsJson: String,
+    val resultsJson: String,
+)
+
+@Dao
+interface AgentDao {
+    @Query("SELECT * FROM agent_preferences WHERE id = 1") fun observePreferences(): Flow<AgentPreferences?>
+    @Query("SELECT * FROM agent_preferences WHERE id = 1") suspend fun preferences(): AgentPreferences?
+    @Upsert suspend fun savePreferences(value: AgentPreferences)
+    @Query("SELECT * FROM skills ORDER BY name COLLATE NOCASE") fun observeSkills(): Flow<List<Skill>>
+    @Query("SELECT * FROM skills WHERE enabled = 1 ORDER BY name COLLATE NOCASE") suspend fun activeSkills(): List<Skill>
+    @Upsert suspend fun saveSkill(value: Skill)
+    @Query("DELETE FROM skills WHERE id = :id") suspend fun deleteSkill(id: String)
+    @Query("SELECT * FROM mcp_servers ORDER BY name COLLATE NOCASE") fun observeServers(): Flow<List<McpServer>>
+    @Query("SELECT * FROM mcp_servers WHERE enabled = 1 ORDER BY name COLLATE NOCASE") suspend fun activeServers(): List<McpServer>
+    @Upsert suspend fun saveServer(value: McpServer)
+    @Query("DELETE FROM mcp_servers WHERE id = :id") suspend fun deleteServer(id: String)
+    @Query("SELECT * FROM agent_steps WHERE conversationId = :id ORDER BY turnId, variantIndex, step") fun observeSteps(id: String): Flow<List<AgentStep>>
+    @Query("SELECT * FROM agent_steps WHERE conversationId = :id ORDER BY turnId, variantIndex, step") suspend fun steps(id: String): List<AgentStep>
+    @Upsert suspend fun saveStep(value: AgentStep)
+    @Query("DELETE FROM agent_steps WHERE conversationId = :id") suspend fun deleteConversationSteps(id: String)
+}
+
+@Database(entities = [AgentPreferences::class, Skill::class, McpServer::class, AgentStep::class], version = 1, exportSchema = true)
+abstract class AgentDatabase : RoomDatabase() {
+    abstract fun dao(): AgentDao
+    companion object {
+        fun open(context: Context): AgentDatabase = Room.databaseBuilder(context, AgentDatabase::class.java, "anychat-agents.db").build()
+    }
+}
