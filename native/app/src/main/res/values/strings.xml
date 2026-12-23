@@ -321,4 +321,24 @@
     <string name="history_older">Older</string>
     <string name="history_empty">No chats yet</string>
     <string name="jump_to_latest">Jump to latest message</string>
+    <string name="profile_model_settings">Preferred model</string>
+    <string name="profile_current_provider">Use current provider</string>
+    <string name="profile_temperature">Temperature</string>
+    <string name="profile_temperature_hint">Optional, from 0 to 1. Leave empty for provider default.</string>
+    <string name="profile_max_output">Maximum output tokens</string>
+    <string name="profile_allowed_tools">Allowed tools</string>
+    <string name="profile_tool_policy_hint">Global tool settings and command confirmations still apply.</string>
+    <string name="profile_files_tool">Workspace files</string>
+    <string name="profile_linux_tool">Linux shell</string>
+    <string name="profile_root_tool">Android root shell</string>
+    <string name="memory_add">Add memory</string>
+    <string name="memory_edit">Edit memory</string>
+    <string name="memory_delete">Delete memory</string>
+    <string name="memory_active_hint">Relevant notes are included in this profile’s conversations. Agent changes require approval.</string>
+    <string name="memory_disabled_hint">Memory is disabled for model requests. You can still manage saved notes.</string>
+    <string name="memory_search">Search memories</string>
+    <string name="memory_empty">No memories saved</string>
+    <string name="memory_title">Title</string>
+    <string name="memory_content">Saved note</string>
+    <string name="attachment_text_fallback">Some files will be shared as extracted text or file information.</string>
 </resources>

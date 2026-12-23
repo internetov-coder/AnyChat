@@ -321,4 +321,24 @@
     <string name="history_empty">Поки немає чатів</string>
     <string name="context_limit_hint">Ліміт токенів, необов’язково. Заповнюється автоматично з каталогу моделей.</string>
     <string name="jump_to_latest">До останнього повідомлення</string>
+    <string name="profile_model_settings">Бажана модель</string>
+    <string name="profile_current_provider">Поточний провайдер</string>
+    <string name="profile_temperature">Температура</string>
+    <string name="profile_temperature_hint">Необов’язково, від 0 до 1. Порожнє поле — значення провайдера.</string>
+    <string name="profile_max_output">Максимум вихідних токенів</string>
+    <string name="profile_allowed_tools">Доступні інструменти</string>
+    <string name="profile_tool_policy_hint">Загальні налаштування інструментів і підтвердження команд діють для профілю.</string>
+    <string name="profile_files_tool">Файли робочої теки</string>
+    <string name="profile_linux_tool">Linux shell</string>
+    <string name="profile_root_tool">Android root shell</string>
+    <string name="memory_add">Додати запис</string>
+    <string name="memory_edit">Редагувати запис</string>
+    <string name="memory_delete">Видалити запис</string>
+    <string name="memory_active_hint">Відповідні записи використовуються в діалогах цього профілю. Зміни агентом потребують підтвердження.</string>
+    <string name="memory_disabled_hint">Пам’ять вимкнено для запитів моделі. Збережені записи можна редагувати.</string>
+    <string name="memory_search">Пошук у пам’яті</string>
+    <string name="memory_empty">Поки немає записів</string>
+    <string name="memory_title">Назва</string>
+    <string name="memory_content">Збережений запис</string>
+    <string name="attachment_text_fallback">Деякі файли буде передано як витягнутий текст або відомості про файл.</string>
 </resources>

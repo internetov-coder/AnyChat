@@ -57,6 +57,27 @@ data class AssistantProfile(
     val instructions: String = "",
     val memory: String = "",
     val memoryEnabled: Boolean = false,
+    val preferredProviderId: String? = null,
+    @ColumnInfo(defaultValue = "''") val preferredModel: String = "",
+    @ColumnInfo(defaultValue = "127") val toolMask: Int = 127,
+    val temperature: Double? = null,
+    val maxOutputTokens: Int? = null,
+) {
+    fun allows(tool: ProfileTool): Boolean = toolMask and tool.bit != 0
+}
+
+enum class ProfileTool(val bit: Int) { SKILLS(1), WEB(2), FILES(4), SHELL(8), ROOT(16), MCP(32), MEMORY(64) }
+
+@Entity(tableName = "profile_memory", foreignKeys = [ForeignKey(entity = AssistantProfile::class,
+    parentColumns = ["id"], childColumns = ["profileId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("profileId"), Index(value = ["profileId", "normalizedTitle"], unique = true)])
+data class ProfileMemoryEntry(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val profileId: String,
+    val title: String,
+    val normalizedTitle: String,
+    val content: String,
+    val updatedAt: Long = System.currentTimeMillis(),
 )
 
 @Entity(
@@ -173,6 +194,8 @@ interface ConversationDao {
     suspend fun renameConversation(id: String, title: String)
     @Query("UPDATE conversations SET projectId = :project WHERE id = :id")
     suspend fun assignProject(id: String, project: String?)
+    @Query("UPDATE conversations SET providerId = :providerId, model = :model WHERE id = :id")
+    suspend fun assignConversationModel(id: String, providerId: String, model: String)
     @Query("UPDATE conversations SET profileId = :profile WHERE id = :id")
     suspend fun assignProfile(id: String, profile: String?)
     @Query("SELECT * FROM conversations WHERE title LIKE :pattern ESCAPE '!' OR EXISTS (SELECT 1 FROM turns WHERE conversationId = conversations.id AND content LIKE :pattern ESCAPE '!') ORDER BY updatedAt DESC")
@@ -197,6 +220,21 @@ interface ConversationDao {
     suspend fun detachProfile(id: String)
     @Query("DELETE FROM assistant_profiles WHERE id = :id")
     suspend fun deleteProfile(id: String)
+    @Query("UPDATE assistant_profiles SET preferredProviderId = NULL, preferredModel = '' WHERE preferredProviderId = :providerId")
+    suspend fun detachProfileProvider(providerId: String)
+    @Query("SELECT * FROM profile_memory WHERE profileId = :profileId ORDER BY updatedAt DESC")
+    fun observeMemories(profileId: String): Flow<List<ProfileMemoryEntry>>
+    @Query("SELECT * FROM profile_memory WHERE profileId = :profileId ORDER BY updatedAt DESC LIMIT 256")
+    suspend fun memories(profileId: String): List<ProfileMemoryEntry>
+    @Query("SELECT * FROM profile_memory WHERE profileId = :profileId AND normalizedTitle = :title")
+    suspend fun memoryByTitle(profileId: String, title: String): ProfileMemoryEntry?
+    @Query("SELECT * FROM profile_memory WHERE profileId = :profileId AND id = :id")
+    suspend fun memory(profileId: String, id: String): ProfileMemoryEntry?
+    @Query("SELECT COUNT(*) FROM profile_memory WHERE profileId = :profileId")
+    suspend fun memoryCount(profileId: String): Int
+    @Upsert suspend fun saveMemory(entry: ProfileMemoryEntry)
+    @Query("DELETE FROM profile_memory WHERE profileId = :profileId AND id = :id")
+    suspend fun deleteMemory(profileId: String, id: String)
 
     @Query("SELECT COALESCE(SUM(length(CAST(content AS BLOB))), 0) FROM turns WHERE conversationId = :conversationId AND imageRequest = 0")
     fun observeContextBytes(conversationId: String): Flow<Long>
@@ -251,7 +289,7 @@ interface ConversationDao {
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class], version = 6, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class], version = 7, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -316,8 +354,20 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS legacy_imports (digest TEXT NOT NULL PRIMARY KEY, importedAt INTEGER NOT NULL, conversations INTEGER NOT NULL)")
             }
         }
+        private val migration6To7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE assistant_profiles ADD COLUMN preferredProviderId TEXT")
+                db.execSQL("ALTER TABLE assistant_profiles ADD COLUMN preferredModel TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE assistant_profiles ADD COLUMN toolMask INTEGER NOT NULL DEFAULT 127")
+                db.execSQL("ALTER TABLE assistant_profiles ADD COLUMN temperature REAL")
+                db.execSQL("ALTER TABLE assistant_profiles ADD COLUMN maxOutputTokens INTEGER")
+                db.execSQL("CREATE TABLE IF NOT EXISTS profile_memory (id TEXT NOT NULL PRIMARY KEY, profileId TEXT NOT NULL, title TEXT NOT NULL, normalizedTitle TEXT NOT NULL, content TEXT NOT NULL, updatedAt INTEGER NOT NULL, FOREIGN KEY(profileId) REFERENCES assistant_profiles(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_profile_memory_profileId ON profile_memory(profileId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_profile_memory_profileId_normalizedTitle ON profile_memory(profileId, normalizedTitle)")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7).build()
     }
 }

@@ -1,6 +1,9 @@
 package com.anychat.app.nativeui
 
 import androidx.compose.foundation.layout.*
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -11,6 +14,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,6 +25,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anychat.app.nativeui.data.AssistantProfile
+import com.anychat.app.nativeui.data.ProfileTool
 import com.anychat.app.nativeui.data.ChatProject
 
 @Composable
@@ -90,13 +96,22 @@ internal fun ProjectManager(projects: List<ChatProject>, model: ConversationView
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, model: ConversationViewModel, enabled: Boolean) {
     var editing by remember { mutableStateOf<AssistantProfile?>(null) }
     var deleting by remember { mutableStateOf<AssistantProfile?>(null) }
+    val providers by model.providers.collectAsStateWithLifecycle()
+    var memoryProfile by rememberSaveable { mutableStateOf<String?>(null) }
+    val memoryTarget = profiles.firstOrNull { it.id == memoryProfile }
+    if (memoryTarget != null) {
+        BackHandler { memoryProfile = null }
+        ProfileMemoryScreen(memoryTarget, model) { memoryProfile = null }
+        return
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            FilledTonalButton(onClick = { editing = AssistantProfile(name = "") }, modifier = Modifier.fillMaxWidth()) {
+            FilledTonalButton(onClick = { editing = AssistantProfile(name = "") }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Add, null)
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.new_profile))
@@ -120,10 +135,12 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
                     RadioButton(selected = profile.id == active, onClick = { model.chooseProfile(profile.id) }, enabled = enabled)
                     Column(Modifier.weight(1f)) {
                         Text(profile.name, style = MaterialTheme.typography.titleMedium)
+                        if (profile.preferredModel.isNotBlank()) Text(profile.preferredModel, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (profile.instructions.isNotBlank()) Text(profile.instructions, style = MaterialTheme.typography.bodySmall,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    IconButton(onClick = { editing = profile }) { Icon(Icons.Default.Edit, stringResource(R.string.edit_profile)) }
+                    IconButton(onClick = { memoryProfile = profile.id }) { Icon(Icons.Default.List, stringResource(R.string.profile_memory)) }
+                    IconButton(onClick = { editing = profile }, enabled = enabled) { Icon(Icons.Default.Edit, stringResource(R.string.edit_profile)) }
                 }
             }
         }
@@ -133,6 +150,16 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
         var instructions by rememberSaveable(profile.id) { mutableStateOf(profile.instructions) }
         var memory by rememberSaveable(profile.id) { mutableStateOf(profile.memory) }
         var memoryEnabled by rememberSaveable(profile.id) { mutableStateOf(profile.memoryEnabled) }
+        var preferredProvider by rememberSaveable(profile.id) { mutableStateOf(profile.preferredProviderId) }
+        var preferredModel by rememberSaveable(profile.id) { mutableStateOf(profile.preferredModel) }
+        var providerMenu by remember { mutableStateOf(false) }
+        var tools by rememberSaveable(profile.id) { mutableIntStateOf(profile.toolMask) }
+        var temperature by rememberSaveable(profile.id) { mutableStateOf(profile.temperature?.toString().orEmpty()) }
+        var maxOutput by rememberSaveable(profile.id) { mutableStateOf(profile.maxOutputTokens?.toString().orEmpty()) }
+        val parsedTemperature = temperature.replace(',', '.').toDoubleOrNull()
+        val parsedMaxOutput = maxOutput.toIntOrNull()
+        val valid = name.isNotBlank() && (temperature.isBlank() || parsedTemperature != null && parsedTemperature in 0.0..1.0) &&
+            (maxOutput.isBlank() || parsedMaxOutput != null && parsedMaxOutput in 1..262144)
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text(stringResource(if (profile.name.isBlank()) R.string.new_profile else R.string.edit_profile)) },
@@ -148,15 +175,58 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
                     }
                     OutlinedTextField(memory, { memory = it }, label = { Text(stringResource(R.string.profile_memory)) },
                         supportingText = { Text(stringResource(R.string.profile_memory_hint)) }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 6)
+                    HorizontalDivider()
+                    Text(stringResource(R.string.profile_model_settings), style = MaterialTheme.typography.titleSmall)
+                    Box {
+                        OutlinedButton(onClick = { providerMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(providers.firstOrNull { it.id == preferredProvider }?.name ?: stringResource(R.string.profile_current_provider), Modifier.weight(1f))
+                            Icon(Icons.Default.ArrowDropDown, null)
+                        }
+                        DropdownMenu(providerMenu, { providerMenu = false }) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.profile_current_provider)) }, onClick = {
+                                preferredProvider = null; preferredModel = ""; providerMenu = false
+                            })
+                            providers.forEach { provider -> DropdownMenuItem(text = { Text(provider.name) }, onClick = {
+                                preferredProvider = provider.id; preferredModel = provider.model; providerMenu = false
+                            }) }
+                        }
+                    }
+                    if (preferredProvider != null) OutlinedTextField(preferredModel, { preferredModel = it.take(200) },
+                        label = { Text(stringResource(R.string.model_id)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(temperature, { temperature = it.take(5) }, label = { Text(stringResource(R.string.profile_temperature)) },
+                        supportingText = { Text(stringResource(R.string.profile_temperature_hint)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        isError = temperature.isNotBlank() && (parsedTemperature == null || parsedTemperature !in 0.0..1.0), singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(maxOutput, { maxOutput = it.filter(Char::isDigit).take(6) }, label = { Text(stringResource(R.string.profile_max_output)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = maxOutput.isNotBlank() && (parsedMaxOutput == null || parsedMaxOutput !in 1..262144),
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    HorizontalDivider()
+                    Text(stringResource(R.string.profile_allowed_tools), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.profile_tool_policy_hint), style = MaterialTheme.typography.bodySmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                        ProfileTool.entries.forEach { tool ->
+                            FilterChip(selected = tools and tool.bit != 0, onClick = { tools = tools xor tool.bit },
+                                label = { Text(stringResource(when (tool) {
+                                    ProfileTool.SKILLS -> R.string.skills
+                                    ProfileTool.WEB -> R.string.tool_web_search
+                                    ProfileTool.FILES -> R.string.profile_files_tool
+                                    ProfileTool.SHELL -> R.string.profile_linux_tool
+                                    ProfileTool.ROOT -> R.string.profile_root_tool
+                                    ProfileTool.MCP -> R.string.mcp_servers
+                                    ProfileTool.MEMORY -> R.string.profile_memory
+                                })) })
+                        }
+                    }
                     if (profile.name.isNotBlank()) TextButton(onClick = { deleting = profile; editing = null }) {
                         Text(stringResource(R.string.delete_profile), color = MaterialTheme.colorScheme.error)
                     }
                 }
             },
             confirmButton = { TextButton(onClick = {
-                model.saveProfile(profile.copy(name = name, instructions = instructions, memory = memory, memoryEnabled = memoryEnabled))
+                model.saveProfile(profile.copy(name = name, instructions = instructions, memory = memory, memoryEnabled = memoryEnabled,
+                    preferredProviderId = preferredProvider, preferredModel = preferredModel.trim(), toolMask = tools,
+                    temperature = parsedTemperature, maxOutputTokens = parsedMaxOutput))
                 editing = null
-            }, enabled = name.isNotBlank()) { Text(stringResource(R.string.save)) } },
+            }, enabled = valid) { Text(stringResource(R.string.save)) } },
             dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }

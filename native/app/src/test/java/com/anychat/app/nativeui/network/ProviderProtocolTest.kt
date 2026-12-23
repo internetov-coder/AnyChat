@@ -31,6 +31,22 @@ class ProviderProtocolTest {
         assertEquals(1048576L, gemini.single().contextLimit)
     }
 
+    @Test fun profileGenerationOptionsUseNativeFieldsForEachApi() {
+        val options = GenerationOptions(.4, 2048)
+        val messages = listOf(PromptMessage("user", "hello"))
+        val openAi = ProviderProtocol.chatRequest(ProviderFormat.OPENAI, "model", messages, "", true, options = options)
+        assertEquals(2048, openAi["max_completion_tokens"].asInt)
+        assertEquals(.4, openAi["temperature"].asDouble, .001)
+        val responses = ProviderProtocol.chatRequest(ProviderFormat.RESPONSES, "model", messages, "", true, options = options)
+        assertEquals(2048, responses["max_output_tokens"].asInt)
+        val anthropic = ProviderProtocol.chatRequest(ProviderFormat.ANTHROPIC, "model", messages, "", true, options = options)
+        assertEquals(2048, anthropic["max_tokens"].asInt)
+        val gemini = ProviderProtocol.chatRequest(ProviderFormat.GEMINI, "gemini-3", messages, "low", true, options = options)
+        val config = gemini.getAsJsonObject("generationConfig")
+        assertEquals(2048, config["maxOutputTokens"].asInt)
+        assertTrue(config.has("thinkingConfig"))
+    }
+
     @Test fun openAiReasoningTextAndSeparateUsage() {
         val parser = ProtocolStream(ProviderFormat.OPENAI)
         val first = parser.accept("""{"choices":[{"delta":{"reasoning_content":"thought","content":"text"}}]}""")

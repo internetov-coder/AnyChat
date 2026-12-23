@@ -48,10 +48,13 @@ class ProviderApi {
         chat(provider, key, messages, emptyList(), onUpdate)
 
     suspend fun chat(provider: ProviderConfig, key: String, messages: List<PromptMessage>, tools: List<ToolDefinition>,
-        onUpdate: (StreamUpdate) -> Unit): List<ModelToolCall> {
+        onUpdate: (StreamUpdate) -> Unit): List<ModelToolCall> = chat(provider, key, messages, tools, GenerationOptions(), onUpdate)
+
+    suspend fun chat(provider: ProviderConfig, key: String, messages: List<PromptMessage>, tools: List<ToolDefinition>,
+        options: GenerationOptions, onUpdate: (StreamUpdate) -> Unit): List<ModelToolCall> {
         var emitted = false
         val callCollector = ToolCallCollector()
-        suspend fun stream(includeUsage: Boolean) {
+        suspend fun stream(includeUsage: Boolean, legacyMaxTokens: Boolean) {
             val format = provider.wireFormat
             val url = when (format) {
                 ProviderFormat.OPENAI -> endpoint(provider, "chat/completions")
@@ -62,7 +65,11 @@ class ProviderApi {
             }
             val includeThoughts = format == ProviderFormat.GEMINI && url.host == "generativelanguage.googleapis.com" &&
                 (provider.reasoningSupported == true || provider.model.contains("gemini-2.5") || provider.model.contains("gemini-3"))
-            val body = ProviderProtocol.chatRequest(format, provider.model, messages, provider.reasoningEffort, includeUsage, includeThoughts, tools)
+            val body = ProviderProtocol.chatRequest(format, provider.model, messages, provider.reasoningEffort, includeUsage, includeThoughts, tools, options)
+            if (format == ProviderFormat.OPENAI && legacyMaxTokens && options.maxOutputTokens != null) {
+                body.remove("max_completion_tokens")
+                body.addProperty("max_tokens", options.maxOutputTokens)
+            }
             val request = request(provider, key, url, body)
             execute(request, key) { response ->
                 val parser = ProtocolStream(format)
@@ -90,13 +97,20 @@ class ProviderApi {
                 if (parser.truncatedTools && callCollector.hasCalls()) throw ProviderFailure(detail = "Tool call was truncated")
             }
         }
-        try {
-            stream(includeUsage = true)
-        } catch (failure: ProviderFailure) {
-            if (!emitted && provider.wireFormat == ProviderFormat.OPENAI && failure.status == 400 &&
-                failure.detail.contains("stream_options", ignoreCase = true)) {
-                stream(includeUsage = false)
-            } else throw failure
+        var includeUsage = true
+        var legacyMaxTokens = false
+        while (true) {
+            try {
+                stream(includeUsage, legacyMaxTokens)
+                break
+            } catch (failure: ProviderFailure) {
+                if (emitted || provider.wireFormat != ProviderFormat.OPENAI || failure.status !in listOf(400, 422)) throw failure
+                when {
+                    includeUsage && failure.detail.contains("stream_options", ignoreCase = true) -> includeUsage = false
+                    !legacyMaxTokens && options.maxOutputTokens != null && failure.detail.contains("max_completion_tokens", ignoreCase = true) -> legacyMaxTokens = true
+                    else -> throw failure
+                }
+            }
         }
         return callCollector.finish()
     }

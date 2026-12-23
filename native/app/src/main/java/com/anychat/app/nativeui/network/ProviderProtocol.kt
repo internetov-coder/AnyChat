@@ -15,6 +15,13 @@ data class CatalogModel(
     val contextLimit: Long? = null,
 )
 
+data class GenerationOptions(val temperature: Double? = null, val maxOutputTokens: Int? = null) {
+    init {
+        require(temperature == null || temperature.isFinite() && temperature in 0.0..1.0)
+        require(maxOutputTokens == null || maxOutputTokens in 1..262144)
+    }
+}
+
 data class PromptAttachment(
     val name: String,
     val mime: String,
@@ -47,7 +54,9 @@ data class TokenUsage(
     operator fun plus(other: TokenUsage) = TokenUsage(
         total(input, other.input), total(output, other.output), total(reasoning, other.reasoning), total(cached, other.cached),
     )
-    private fun total(a: Long?, b: Long?): Long? = if (a == null && b == null) null else (a ?: 0L) + (b ?: 0L)
+    private fun total(a: Long?, b: Long?): Long? = if (a == null && b == null) null else (a ?: 0L).coerceAtLeast(0).let { first ->
+        first + (b ?: 0L).coerceIn(0, Long.MAX_VALUE - first)
+    }
 }
 
 data class StreamUpdate(
@@ -129,7 +138,7 @@ object ProviderProtocol {
         }.distinctBy { it.id }
     }
 
-    fun chatRequest(format: ProviderFormat, model: String, messages: List<PromptMessage>, effort: String, includeUsage: Boolean, includeThoughts: Boolean = false, tools: List<ToolDefinition> = emptyList()): JsonObject {
+    fun chatRequest(format: ProviderFormat, model: String, messages: List<PromptMessage>, effort: String, includeUsage: Boolean, includeThoughts: Boolean = false, tools: List<ToolDefinition> = emptyList(), options: GenerationOptions = GenerationOptions()): JsonObject {
         val encoded by lazy {
             jsonArray(messages.map { message ->
                 jsonObject {
@@ -249,6 +258,21 @@ object ProviderProtocol {
                         })
                     })
                 }
+            }
+        }.apply {
+            if (format == ProviderFormat.GEMINI) {
+                if (options.temperature != null || options.maxOutputTokens != null) {
+                    val generation = getAsJsonObject("generationConfig") ?: jsonObject {}.also { add("generationConfig", it) }
+                    options.temperature?.let { generation.addProperty("temperature", it) }
+                    options.maxOutputTokens?.let { generation.addProperty("maxOutputTokens", it) }
+                }
+            } else {
+                options.temperature?.let { addProperty("temperature", it) }
+                options.maxOutputTokens?.let { limit -> addProperty(when (format) {
+                    ProviderFormat.OPENAI -> "max_completion_tokens"
+                    ProviderFormat.RESPONSES -> "max_output_tokens"
+                    else -> "max_tokens"
+                }, limit) }
             }
         }
     }

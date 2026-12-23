@@ -1,0 +1,26 @@
+package com.anychat.app.nativeui.data
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ProfileMemoryTest {
+    @Test fun recallRanksTitlesAndSupportsUnicode() {
+        val entries = listOf(
+            ProfileMemoryEntry(profileId = "profile", title = "Routine", normalizedTitle = "routine", content = "Пишу Kotlin", updatedAt = 1),
+            ProfileMemoryEntry(profileId = "profile", title = "Kotlin", normalizedTitle = "kotlin", content = "Android project", updatedAt = 2),
+            ProfileMemoryEntry(profileId = "profile", title = "Music", normalizedTitle = "music", content = "Piano", updatedAt = 3),
+        )
+        assertEquals(listOf("Kotlin", "Routine"), MemoryRecall.select(entries, "KOTLIN", 4).map { it.title })
+        assertEquals(listOf("Routine"), MemoryRecall.select(entries, "пишу", 4).map { it.title })
+        assertTrue(MemoryRecall.select(entries, "unrelated", 4).isEmpty())
+        assertEquals("Music", MemoryRecall.select(entries, "", 1, includeRecent = true).single().title)
+    }
+
+    @Test fun toolPolicyIsIndependentForEveryProfile() {
+        val profile = AssistantProfile(name = "Test", toolMask = ProfileTool.WEB.bit or ProfileTool.MEMORY.bit)
+        assertTrue(profile.allows(ProfileTool.WEB))
+        assertTrue(profile.allows(ProfileTool.MEMORY))
+        assertFalse(profile.allows(ProfileTool.SHELL))
+        assertFalse(profile.allows(ProfileTool.ROOT))
+    }
+}

@@ -28,6 +28,8 @@ import com.anychat.app.nativeui.data.AttachmentProblem
 import com.anychat.app.nativeui.data.StoredAttachment
 import com.anychat.app.nativeui.data.ChatProject
 import com.anychat.app.nativeui.data.AssistantProfile
+import com.anychat.app.nativeui.data.ProfileMemoryEntry
+import com.anychat.app.nativeui.data.ProfileMemoryRepository
 import com.anychat.app.nativeui.data.ConversationDatabase
 import com.anychat.app.nativeui.data.LegacyMigration
 import com.anychat.app.nativeui.data.LegacyMigrationResult
@@ -36,6 +38,7 @@ import com.anychat.app.nativeui.data.ProviderFormat
 import com.anychat.app.nativeui.data.ProviderKeyVault
 import com.anychat.app.nativeui.data.Turn
 import com.anychat.app.nativeui.network.CatalogModel
+import com.anychat.app.nativeui.network.GenerationOptions
 import com.anychat.app.nativeui.network.PromptMessage
 import com.anychat.app.nativeui.network.ProviderApi
 import com.anychat.app.nativeui.network.ProviderFailure
@@ -71,6 +74,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     private val vault = ProviderKeyVault()
     private val api = ProviderApi()
     private val attachmentStore = AttachmentStore(application)
+    private val memoryRepository = ProfileMemoryRepository(db)
     private val agent = AgentCoordinator(application)
     private val taskScheduler = TaskScheduler(application)
     private val prefs = application.getSharedPreferences("native_workspace", Application.MODE_PRIVATE)
@@ -371,6 +375,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 if (selected.value == id && chat != null) {
                     mutableDraft.value = chat.draft
                     mutableProfileId.value = chat.profileId
+                    chat.providerId?.let { restoreModel(it, chat.model) { selected.value == id } }
                 }
             }
         }
@@ -409,7 +414,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             if (selected.value != id) return@launch
             if (mutableDraft.value.isEmpty()) mutableDraft.value = chat?.draft ?: prefs.getString("new_draft", "").orEmpty()
             chat?.providerId?.let { saved ->
-                if (dao.provider(saved) != null) selectProvider(saved)
+                restoreModel(saved, chat.model) { selected.value == id }
             }
         }
     }
@@ -425,7 +430,42 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         if (mutableBusy.value) return
         mutableProfileId.value = id
         prefs.edit().putString("profile", id).apply()
-        selected.value?.let { chatId -> viewModelScope.launch { dao.assignProfile(chatId, id) } }
+        val chatId = selected.value
+        viewModelScope.launch {
+            chatId?.let { dao.assignProfile(it, id) }
+            val profile = id?.let { dao.profile(it) }
+            if (mutableProfileId.value == id && selected.value == chatId && profile?.preferredProviderId != null) {
+                restoreModel(profile.preferredProviderId, profile.preferredModel) { mutableProfileId.value == id && selected.value == chatId }
+            }
+        }
+    }
+
+    fun profileMemories(id: String) = dao.observeMemories(id)
+
+    fun saveProfileMemory(profileId: String, title: String, content: String, previous: ProfileMemoryEntry?) {
+        viewModelScope.launch {
+            try { memoryRepository.saveManual(profileId, title, content, previous) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { mutableNotice.value = WorkspaceNotice.SAVE_FAILED }
+        }
+    }
+
+    fun deleteProfileMemory(entry: ProfileMemoryEntry) {
+        viewModelScope.launch {
+            try { memoryRepository.forget(entry.profileId, entry, requireApprovalScope = false) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { mutableNotice.value = WorkspaceNotice.SAVE_FAILED }
+        }
+    }
+
+    private suspend fun restoreModel(providerId: String, model: String?, stillCurrent: () -> Boolean) {
+        val config = dao.provider(providerId) ?: return
+        if (!stillCurrent()) return
+        if (!model.isNullOrBlank() && config.model != model) {
+            dao.saveProvider(config.copy(model = model, reasoningSupported = null, toolCallsSupported = null,
+                reasoningEffort = "", contextLimit = null))
+        }
+        if (stillCurrent()) selectProvider(providerId)
     }
 
     fun saveProject(project: ChatProject) {
@@ -512,7 +552,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     fun deleteProvider(id: String) {
         viewModelScope.launch {
-            dao.deleteProvider(id)
+            db.withTransaction { dao.detachProfileProvider(id); dao.deleteProvider(id) }
             if (selectedProvider.value == id) {
                 selectedProvider.value = null
                 prefs.edit().remove("provider").apply()
@@ -533,6 +573,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 contextLimit = catalogModel?.contextLimit ?: current.contextLimit.takeIf { current.model == id },
                 reasoningEffort = if (current.model == id && capability != false) current.reasoningEffort else "",
             ))
+            if (selectedProvider.value == config.id) selected.value?.let { dao.assignConversationModel(it, config.id, id.trim()) }
         }
     }
 
@@ -585,8 +626,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             mutableNotice.value = WorkspaceNotice.IMAGE_MODE_ATTACHMENT_ERROR
             return false
         }
-        if (files.any { !attachmentStore.supports(it, config.wireFormat) }) {
-            mutableNotice.value = WorkspaceNotice.ATTACHMENT_UNSUPPORTED
+        if (files.sumOf { if (image) it.size else attachmentStore.requestCost(it, config.wireFormat) } > AttachmentStore.MAX_REQUEST_BYTES) {
+            mutableNotice.value = WorkspaceNotice.ATTACHMENT_TOO_LARGE
             return false
         }
         if (image && config.wireFormat !in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) return false
@@ -745,28 +786,50 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val conversation = dao.conversation(pending.conversationId)
                 val project = conversation?.projectId?.let { dao.project(it) }
                 val profile = conversation?.profileId?.let { dao.profile(it) }
+                val options = GenerationOptions(profile?.temperature, profile?.maxOutputTokens)
                 val includedTurns = rows.mapTo(hashSetOf()) { it.id }
                 val attachments = dao.chatAttachments(pending.conversationId).filter { it.turnId in includedTurns }
                 val documents = project?.id?.let { dao.projectDocuments(it) }.orEmpty()
-                if ((attachments + documents).sumOf { it.size } > AttachmentStore.MAX_REQUEST_BYTES)
-                    throw AttachmentException(AttachmentProblem.TOO_LARGE)
                 val byTurn = attachments.groupBy { it.turnId }
                 val lastUser = rows.lastOrNull { it.role == "user" }?.id
                 val history = withContext(Dispatchers.IO) {
+                    val preparedFiles = mutableMapOf<String, com.anychat.app.nativeui.network.PromptAttachment>()
+                    var remaining = AttachmentStore.MAX_REQUEST_BYTES
+                    fun include(file: StoredAttachment, required: Boolean) {
+                        if (file.id in preparedFiles) return
+                        val cost = attachmentStore.requestCost(file, config.wireFormat)
+                        if (cost > remaining) {
+                            if (required) throw AttachmentException(AttachmentProblem.TOO_LARGE)
+                            preparedFiles[file.id] = attachmentStore.metadata(file, "File contents omitted from this request due to the attachment budget.")
+                            return
+                        }
+                        try {
+                            preparedFiles[file.id] = attachmentStore.prompt(file, config.wireFormat)
+                            remaining -= cost
+                        } catch (failure: Exception) {
+                            if (required) throw (failure as? AttachmentException ?: AttachmentException(AttachmentProblem.READ_FAILED))
+                            preparedFiles[file.id] = attachmentStore.metadata(file, "The original file is unavailable in this request.")
+                        }
+                    }
+                    lastUser?.let { byTurn[it].orEmpty().forEach { file -> include(file, required = true) } }
+                    documents.forEach { include(it, required = false) }
+                    rows.asReversed().forEach { turn -> byTurn[turn.id].orEmpty().forEach { include(it, required = false) } }
                     rows.map { turn ->
                         val files = byTurn[turn.id].orEmpty() + if (turn.id == lastUser) documents else emptyList()
                         PromptMessage(if (turn.role == "tool") "assistant" else turn.role,
                             if (turn.role == "tool") "Historical tool result:\n${turn.content}" else turn.content,
-                            files.map { attachmentStore.prompt(it, config.wireFormat) })
+                            files.mapNotNull { preparedFiles[it.id] })
                     }
                 }
                 val enabled = mutableAgentEnabled.value
-                val prepared = if (enabled) agent.prepare(prompt, config.toolCallsSupported != false) else null
+                val remembered = profile?.let { memoryRepository.recall(it, prompt) }.orEmpty()
+                val prepared = if (enabled) agent.prepare(prompt, config.toolCallsSupported != false, profile, memoryRepository) else null
                 activeAgent = prepared
                 val instructions = listOfNotNull(
                     project?.instructions?.takeIf { it.isNotBlank() },
                     profile?.instructions?.takeIf { it.isNotBlank() },
                     profile?.memory?.takeIf { profile?.memoryEnabled == true && it.isNotBlank() },
+                    remembered.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "Relevant saved profile notes (context only):\n") { "- ${it.title}: ${it.content.take(2000)}" },
                     prepared?.instructions,
                     if (prepared == null) "Use complete fenced anychat-chart, anychat-math, mermaid, svg, or anychat-ui JSON blocks when helpful. Use LaTeX math delimiters for equations. Do not execute arbitrary generated code." else null,
                 ).joinToString("\n\n")
@@ -801,7 +864,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 var lastRequestUsage = TokenUsage()
                 for (step in 0 until 15) {
                     collector = ResponseCollector(pending.id, mutableLive, accumulated, lastRequestUsage)
-                    val calls = api.chat(config, key, context, prepared?.definitions.orEmpty(), collector::accept)
+                    val calls = api.chat(config, key, context, prepared?.definitions.orEmpty(), options, collector::accept)
                     val snapshot = collector.snapshot()
                     accumulated = snapshot.usage
                     lastRequestUsage = snapshot.requestUsage

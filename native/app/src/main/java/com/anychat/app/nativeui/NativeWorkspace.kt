@@ -450,6 +450,10 @@ private fun Composer(
         shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
             AttachmentStrip(attachments, onRemove = onRemoveAttachment)
+            if (!imageMode && provider != null && attachments.any { !com.anychat.app.nativeui.data.AttachmentStore.supportsPayload(it, provider.wireFormat) }) {
+                Text(stringResource(R.string.attachment_text_fallback), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
+            }
             if (importingAttachments) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp))
             if (agentEnabled && provider?.toolCallsSupported == false && !imageMode) Text(
                 stringResource(R.string.agent_tool_unsupported), Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelSmall,

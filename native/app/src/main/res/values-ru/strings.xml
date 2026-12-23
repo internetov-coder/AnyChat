@@ -321,4 +321,24 @@
     <string name="history_empty">Пока нет чатов</string>
     <string name="context_limit_hint">Лимит токенов, необязательно. Заполняется автоматически из каталога моделей.</string>
     <string name="jump_to_latest">К последнему сообщению</string>
+    <string name="profile_model_settings">Предпочитаемая модель</string>
+    <string name="profile_current_provider">Текущий провайдер</string>
+    <string name="profile_temperature">Температура</string>
+    <string name="profile_temperature_hint">Необязательно, от 0 до 1. Пустое поле — значение провайдера.</string>
+    <string name="profile_max_output">Максимум выходных токенов</string>
+    <string name="profile_allowed_tools">Доступные инструменты</string>
+    <string name="profile_tool_policy_hint">Общие настройки инструментов и подтверждения команд действуют для профиля.</string>
+    <string name="profile_files_tool">Файлы рабочей папки</string>
+    <string name="profile_linux_tool">Linux shell</string>
+    <string name="profile_root_tool">Android root shell</string>
+    <string name="memory_add">Добавить запись</string>
+    <string name="memory_edit">Редактировать запись</string>
+    <string name="memory_delete">Удалить запись</string>
+    <string name="memory_active_hint">Подходящие записи используются в диалогах этого профиля. Изменения агентом требуют подтверждения.</string>
+    <string name="memory_disabled_hint">Память отключена для запросов модели. Сохранённые записи можно редактировать.</string>
+    <string name="memory_search">Поиск по памяти</string>
+    <string name="memory_empty">Пока нет записей</string>
+    <string name="memory_title">Название</string>
+    <string name="memory_content">Сохранённая запись</string>
+    <string name="attachment_text_fallback">Некоторые файлы будут переданы как извлечённый текст или сведения о файле.</string>
 </resources>

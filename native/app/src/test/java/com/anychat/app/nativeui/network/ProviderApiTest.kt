@@ -91,6 +91,22 @@ class ProviderApiTest {
         }
     }
 
+    @Test fun maxOutputFallbackKeepsRequestedLimitAndNeverRepeatsSuccessfulStream() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Unsupported max_completion_tokens"}}"""))
+            server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":"OK"},"finish_reason":"stop"}]}"""))
+            val output = mutableListOf<StreamUpdate>()
+            ProviderApi().chat(server.config(), "", listOf(PromptMessage("user", "Hello")), emptyList(), GenerationOptions(maxOutputTokens = 123)) { output.add(it) }
+            val first = JsonParser.parseString(server.takeRequest().body.readUtf8()).asJsonObject
+            val second = JsonParser.parseString(server.takeRequest().body.readUtf8()).asJsonObject
+            assertEquals(123, first["max_completion_tokens"].asInt)
+            assertFalse(second.has("max_completion_tokens"))
+            assertEquals(123, second["max_tokens"].asInt)
+            assertEquals("OK", output.joinToString("") { it.text })
+            assertEquals(2, server.requestCount)
+        }
+    }
+
     @Test fun imageGenerationReturnsBase64PayloadAndSendsPrompt() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("""{"data":[{"b64_json":"QUJD"}]}"""))
