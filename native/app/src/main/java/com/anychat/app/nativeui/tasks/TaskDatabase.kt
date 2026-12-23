@@ -37,6 +37,8 @@ interface TaskDao {
     suspend fun finish(id: String, token: String, status: String, result: String, error: String, now: Long)
     @Query("UPDATE scheduled_tasks SET status = 'cancelled', runToken = NULL WHERE id = :id")
     suspend fun cancel(id: String)
+    @Query("UPDATE scheduled_tasks SET status = 'cancelled', runToken = NULL WHERE id = :id AND runToken = :token AND lastRun = :startedAt AND status = 'running'")
+    suspend fun cancelRun(id: String, token: String, startedAt: Long): Int
     @Query("UPDATE scheduled_tasks SET status = 'scheduled', runToken = NULL, error = '' WHERE id = :id AND status != 'running'")
     suspend fun reset(id: String)
 }

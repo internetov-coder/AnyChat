@@ -336,6 +336,9 @@
     <string name="profile_set_default">Use by default in new chats</string>
     <string name="profile_clear_default">Clear new-chat default</string>
     <string name="file_library">Files</string>
+    <string name="export_chat_markdown">Export as Markdown</string>
+    <string name="markdown_user">User</string>
+    <string name="markdown_assistant">Assistant</string>
     <string name="library_media">Media</string>
     <string name="library_documents">Documents</string>
     <string name="library_search">Search files</string>

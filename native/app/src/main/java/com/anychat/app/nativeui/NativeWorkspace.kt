@@ -177,6 +177,14 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         if (uri != null && id != null) model.exportChat(id, uri)
         exportId = null
     }
+    val markdownLabels = ChatMarkdownLabels(stringResource(R.string.markdown_user), stringResource(R.string.markdown_assistant),
+        stringResource(R.string.tool_output), stringResource(R.string.historical_system_message), stringResource(R.string.file_library))
+    var markdownExportId by rememberSaveable { mutableStateOf<String?>(null) }
+    val markdownLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+        val id = markdownExportId
+        if (uri != null && id != null) model.exportChatMarkdown(id, uri, markdownLabels)
+        markdownExportId = null
+    }
     var imageMode by rememberSaveable { mutableStateOf(false) }
     var imageSize by rememberSaveable { mutableStateOf("") }
     val contextMeter = provider?.let { currentProvider ->
@@ -311,6 +319,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                     onTrash = { model.trashChats(setOf(chat.id)) },
                                     onRestore = { model.restoreChats(setOf(chat.id)) },
                                     onDelete = { deleteChats = setOf(chat.id) },
+                                    onExportMarkdown = {
+                                        markdownExportId = chat.id
+                                        val filename = chat.title.replace(Regex("[^\\p{L}\\p{N} _-]"), "_").take(60).ifBlank { "AnyChat" }
+                                        markdownLauncher.launch("$filename.md")
+                                    },
                                     onExport = {
                                         exportId = chat.id
                                         val filename = chat.title.replace(Regex("[^\\p{L}\\p{N} _-]"), "_").take(60).ifBlank { "AnyChat" }
@@ -561,7 +574,7 @@ private fun HistoryActions(section: HistorySection, close: () -> Unit, onArchive
 private fun HistoryChatRow(chat: Conversation, selected: Boolean, enabled: Boolean, section: HistorySection,
     selectionMode: Boolean, checked: Boolean, onToggle: () -> Unit, onOpen: () -> Unit,
     onRename: () -> Unit, onAssign: () -> Unit, onArchive: () -> Unit, onTrash: () -> Unit,
-    onRestore: () -> Unit, onDelete: () -> Unit, onExport: () -> Unit) {
+    onRestore: () -> Unit, onDelete: () -> Unit, onExport: () -> Unit, onExportMarkdown: () -> Unit) {
     var actions by remember { mutableStateOf(false) }
     Surface(
         color = if (selected || checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -593,6 +606,7 @@ private fun HistoryChatRow(chat: Conversation, selected: Boolean, enabled: Boole
                         DropdownMenuItem(text = { Text(stringResource(R.string.rename_chat)) }, onClick = { actions = false; onRename() })
                         DropdownMenuItem(text = { Text(stringResource(R.string.assign_project)) }, onClick = { actions = false; onAssign() })
                         DropdownMenuItem(text = { Text(stringResource(R.string.export_chat)) }, onClick = { actions = false; onExport() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.export_chat_markdown)) }, onClick = { actions = false; onExportMarkdown() })
                     }
                     HistoryActions(section, { actions = false }, onArchive, onTrash, onRestore, onDelete)
                 }

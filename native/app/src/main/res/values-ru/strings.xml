@@ -335,6 +335,9 @@
     <string name="profile_set_default">Использовать в новых чатах по умолчанию</string>
     <string name="profile_clear_default">Сбросить профиль для новых чатов</string>
     <string name="file_library">Файлы</string>
+    <string name="export_chat_markdown">Экспорт в Markdown</string>
+    <string name="markdown_user">Пользователь</string>
+    <string name="markdown_assistant">Ассистент</string>
     <string name="library_media">Медиа</string>
     <string name="library_documents">Документы</string>
     <string name="library_search">Поиск файлов</string>

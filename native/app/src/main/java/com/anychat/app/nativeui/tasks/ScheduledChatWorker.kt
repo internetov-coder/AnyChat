@@ -40,6 +40,7 @@ class ScheduledChatWorker(context: Context, parameters: WorkerParameters) : Coro
         var usage = TokenUsage()
         var usedProvider: ProviderConfig? = null
         try {
+            if (task.notify) notifyTask(taskId, token, now)
             val provider = conversations.dao().provider(task.providerId) ?: error("Provider was removed")
             val config = if (provider.model == task.model) provider else provider.copy(model = task.model, reasoningEffort = "",
                 reasoningSupported = null, toolCallsSupported = null, reasoningLevels = "", inputModalities = null, contextLimit = null, chatSupported = null)
@@ -69,13 +70,14 @@ class ScheduledChatWorker(context: Context, parameters: WorkerParameters) : Coro
             return Result.success()
         } finally {
             withContext(NonCancellable) {
+                applicationContext.getSystemService(NotificationManager::class.java).cancel(runningNotificationTag(token, now), 0)
                 try { runCatching { usedProvider?.let { provider -> UsageRecord.from(provider, provider.model, usage)?.let { conversations.dao().insertUsage(it) } } } }
                 finally { conversations.close() }
             }
         }
     }
 
-    private fun notifyTask(taskId: String) {
+    private fun notifyTask(taskId: String, runningToken: String? = null, startedAt: Long = 0) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val manager = applicationContext.getSystemService(NotificationManager::class.java)
         val channelId = "anychat_tasks"
@@ -84,12 +86,16 @@ class ScheduledChatWorker(context: Context, parameters: WorkerParameters) : Coro
         val intent = PendingIntent.getActivity(applicationContext, taskId.hashCode(),
             Intent(applicationContext, MainActivity::class.java).putExtra("open_tasks", true), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         runCatching {
-            manager.notify(taskId.hashCode(), NotificationCompat.Builder(applicationContext, channelId)
+            val alert = NotificationCompat.Builder(applicationContext, channelId)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(applicationContext.getString(R.string.task_notification_title))
-                .setContentText(applicationContext.getString(R.string.task_notification_body))
+                .setContentTitle(applicationContext.getString(if (runningToken == null) R.string.task_notification_title else R.string.task_status_running))
+                .setContentText(applicationContext.getString(if (runningToken == null) R.string.task_notification_body else R.string.tasks))
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setContentIntent(intent).setAutoCancel(true).build())
+                .setContentIntent(intent)
+            if (runningToken == null) manager.notify(taskId.hashCode(), alert.setAutoCancel(true).build())
+            else manager.notify(runningNotificationTag(runningToken, startedAt), 0, alert.setOngoing(true).setOnlyAlertOnce(true)
+                .addAction(R.drawable.ic_notification, applicationContext.getString(R.string.task_cancel),
+                    StopScheduledTaskReceiver.action(applicationContext, taskId, runningToken, startedAt)).build())
         }
     }
 }

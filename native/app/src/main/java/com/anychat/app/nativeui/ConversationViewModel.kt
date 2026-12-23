@@ -1296,6 +1296,27 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun exportChatMarkdown(chatId: String, uri: Uri, labels: ChatMarkdownLabels) {
+        viewModelScope.launch {
+            mutableNotice.value = try {
+                val snapshot = db.withTransaction {
+                    val chat = dao.conversation(chatId) ?: error("Missing chat")
+                    Triple(chat.title, dao.turns(chatId), dao.chatAttachments(chatId).groupBy { it.turnId })
+                }
+                val (title, turns, attachments) = snapshot
+                withContext(Dispatchers.IO) {
+                    val output = getApplication<Application>().contentResolver.openOutputStream(uri) ?: error("Missing output")
+                    output.bufferedWriter(Charsets.UTF_8).use { it.writeChatMarkdown(title, turns, attachments, labels) }
+                }
+                WorkspaceNotice.CHAT_EXPORTED
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                WorkspaceNotice.SAVE_FAILED
+            }
+        }
+    }
+
     fun saveImage(path: String, uri: Uri) {
         viewModelScope.launch {
             mutableNotice.value = try {

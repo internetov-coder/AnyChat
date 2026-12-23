@@ -335,6 +335,9 @@
     <string name="profile_set_default">Зробити типовим для нових чатів</string>
     <string name="profile_clear_default">Скинути типовий профіль для нових чатів</string>
     <string name="file_library">Файли</string>
+    <string name="export_chat_markdown">Експорт у Markdown</string>
+    <string name="markdown_user">Користувач</string>
+    <string name="markdown_assistant">Асистент</string>
     <string name="library_media">Медіа</string>
     <string name="library_documents">Документи</string>
     <string name="library_search">Пошук файлів</string>
