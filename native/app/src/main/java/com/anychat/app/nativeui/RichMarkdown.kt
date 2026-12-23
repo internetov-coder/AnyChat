@@ -1,14 +1,18 @@
 package com.anychat.app.nativeui
 
+import android.graphics.Bitmap
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,10 +20,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
@@ -29,12 +39,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.anychat.app.nativeui.visualization.ChartCard
+import com.anychat.app.nativeui.visualization.LocalLatexRenderer
 import com.anychat.app.nativeui.visualization.MathPlaneCard
 import com.anychat.app.nativeui.visualization.InteractiveUiCard
 import com.anychat.app.nativeui.visualization.MermaidCard
 import com.anychat.app.nativeui.visualization.SvgCard
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlinx.coroutines.withContext
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
@@ -97,20 +111,25 @@ private fun Node.children(): Sequence<Node> = sequence {
     }
 }
 
-private data class ParsedMarkdown(val source: String, val tree: Node)
+private data class ParsedMarkdown(val source: String, val tree: Node, val math: Map<String, MathExpression>)
 
 @Composable
 internal fun RichMarkdown(text: String, streaming: Boolean, modifier: Modifier = Modifier) {
     val prefix = remember(text, streaming) { if (streaming) text.substring(0, MarkdownParser.stablePrefix(text)) else text }
     val parsed by produceState<ParsedMarkdown?>(null, prefix) {
         value = if (prefix.isEmpty()) null else withContext(Dispatchers.Default) {
-            runCatching { ParsedMarkdown(prefix, MarkdownParser.parse(prefix)) }.getOrNull()
+            runCatching {
+                val prepared = MarkdownMath.prepare(prefix)
+                ParsedMarkdown(prefix, MarkdownParser.parse(prepared.source), prepared.math)
+            }.getOrNull()
         }
     }
     val document = parsed?.takeIf { text.startsWith(it.source) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        document?.tree?.children()?.forEachIndexed { index, node ->
-            key(index, node.javaClass.name, blockIdentity(node)) { MarkdownBlock(node) }
+        document?.let { current ->
+            current.tree.children().forEachIndexed { index, node ->
+                key(index, node.javaClass.name, blockIdentity(node)) { MarkdownBlock(node, current.math) }
+            }
         }
         val tail = text.substring(document?.source?.length ?: 0)
         if (tail.isNotEmpty()) SelectionContainer { Text(tail, style = MaterialTheme.typography.bodyLarge) }
@@ -124,13 +143,13 @@ private fun blockIdentity(node: Node): String = when (node) {
 }
 
 @Composable
-private fun MarkdownBlock(node: Node, depth: Int = 0) {
+private fun MarkdownBlock(node: Node, math: Map<String, MathExpression>, depth: Int = 0) {
     if (depth > 12) return
     val colors = MaterialTheme.colorScheme
     when (node) {
-        is Paragraph -> SelectionContainer { Text(inline(node), style = MaterialTheme.typography.bodyLarge) }
+        is Paragraph -> SelectionContainer { MathText(node, math, style = MaterialTheme.typography.bodyLarge) }
         is Heading -> SelectionContainer {
-            Text(inline(node), style = when (node.level) {
+            MathText(node, math, style = when (node.level) {
                 1 -> MaterialTheme.typography.headlineSmall
                 2 -> MaterialTheme.typography.titleLarge
                 else -> MaterialTheme.typography.titleMedium
@@ -152,7 +171,7 @@ private fun MarkdownBlock(node: Node, depth: Int = 0) {
             Row(Modifier.fillMaxWidth()) {
                 Surface(color = colors.primary, modifier = Modifier.width(4.dp).heightIn(min = 40.dp)) {}
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    node.children().forEach { MarkdownBlock(it, depth + 1) }
+                    node.children().forEach { MarkdownBlock(it, math, depth + 1) }
                 }
             }
         }
@@ -163,27 +182,37 @@ private fun MarkdownBlock(node: Node, depth: Int = 0) {
                     Text(if (node is OrderedList) "${start + index}." else "•", style = MaterialTheme.typography.bodyLarge,
                         color = colors.primary)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        child.children().forEach { MarkdownBlock(it, depth + 1) }
+                        child.children().forEach { MarkdownBlock(it, math, depth + 1) }
                     }
                 }
             }
         }
-        is TableBlock -> MarkdownTable(node)
+        is TableBlock -> MarkdownTable(node, math)
         is ThematicBreak -> HorizontalDivider()
         is HtmlBlock -> SelectionContainer { Text(node.literal, style = MaterialTheme.typography.bodyMedium) }
-        else -> node.children().forEach { MarkdownBlock(it, depth + 1) }
+        else -> node.children().forEach { MarkdownBlock(it, math, depth + 1) }
     }
 }
 
 @Composable
-private fun inline(node: Node): AnnotatedString {
+private fun inline(node: Node, math: Map<String, MathExpression>, rendered: Set<String>): AnnotatedString {
     val colors = MaterialTheme.colorScheme
     return buildAnnotatedString {
         fun appendChildren(parent: Node, depth: Int) {
             if (depth > 20) return
             parent.children().forEach { child ->
                 when (child) {
-                    is org.commonmark.node.Text -> append(child.literal)
+                    is org.commonmark.node.Text -> {
+                        var from = 0
+                        MarkdownMath.marker.findAll(child.literal).forEach { match ->
+                            append(child.literal.substring(from, match.range.first))
+                            val expression = math[match.value]
+                            if (expression != null && match.value in rendered) appendInlineContent(match.value, expression.raw)
+                            else append(expression?.raw ?: match.value)
+                            from = match.range.last + 1
+                        }
+                        append(child.literal.substring(from))
+                    }
                     is SoftLineBreak -> append(" ")
                     is HardLineBreak -> append("\n")
                     is Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = colors.surfaceContainerHighest, color = colors.primary)) {
@@ -210,8 +239,66 @@ private fun inline(node: Node): AnnotatedString {
     }
 }
 
+private fun mathIn(node: Node, math: Map<String, MathExpression>): Map<String, MathExpression> {
+    if (math.isEmpty()) return emptyMap()
+    val found = linkedMapOf<String, MathExpression>()
+    fun collect(parent: Node, depth: Int) {
+        if (depth > 20) return
+        parent.children().forEach { child ->
+            if (child is org.commonmark.node.Text) MarkdownMath.marker.findAll(child.literal).forEach { match ->
+                math[match.value]?.let { found[match.value] = it }
+            } else if (child !is Code) collect(child, depth + 1)
+        }
+    }
+    collect(node, 0)
+    return found
+}
+
 @Composable
-private fun MarkdownTable(node: TableBlock) {
+private fun MathText(node: Node, math: Map<String, MathExpression>, modifier: Modifier = Modifier,
+                     style: TextStyle, fontWeight: FontWeight? = null) {
+    val expressions = remember(node, math) { mathIn(node, math) }
+    val renderer = LocalLatexRenderer.current
+    val density = LocalDensity.current
+    val color = MaterialTheme.colorScheme.onSurface
+    val hex = "#%06X".format(java.util.Locale.ROOT, color.toArgb() and 0xFFFFFF)
+    val size = style.fontSize.value.takeIf { it.isFinite() } ?: 16f
+    val bitmaps by produceState<Map<String, Bitmap>>(emptyMap(), expressions, renderer, hex, size, density.fontScale) {
+        value = emptyMap()
+        if (renderer != null) expressions.forEach { (id, expression) ->
+            val bitmap = suspendCancellableCoroutine<Bitmap?> { continuation ->
+                renderer.enqueue(expression.body, expression.display, hex, size * density.fontScale) {
+                    if (continuation.isActive) continuation.resume(it)
+                }
+            }
+            if (bitmap != null) value = value + (id to bitmap)
+        }
+    }
+    val only = (node.firstChild as? org.commonmark.node.Text)?.let { child ->
+        if (child.next == null) expressions[child.literal.trim()]?.takeIf { it.display }?.let { child.literal.trim() } else null
+    }
+    val display = only?.let { bitmaps[it] }
+    if (display != null) {
+        val width = with(density) { display.width.toDp() }
+        val height = with(density) { display.height.toDp() }
+        Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.Center) {
+            Image(display.asImageBitmap(), only?.let { expressions[it]?.raw }, Modifier.size(width, height))
+        }
+    } else {
+        val contents = bitmaps.mapValues { (_, bitmap) ->
+            val w = with(density) { bitmap.width.toFloat().toSp().value }
+            val h = with(density) { bitmap.height.toFloat().toSp().value }
+            val scale = minOf(1f, 280f / w.coerceAtLeast(1f))
+            InlineTextContent(Placeholder((w * scale).sp, (h * scale).sp, PlaceholderVerticalAlign.Center)) { raw ->
+                Image(bitmap.asImageBitmap(), raw, Modifier.fillMaxSize())
+            }
+        }
+        Text(inline(node, math, bitmaps.keys), modifier, style = style, fontWeight = fontWeight, inlineContent = contents)
+    }
+}
+
+@Composable
+private fun MarkdownTable(node: TableBlock, math: Map<String, MathExpression>) {
     val rows = remember(node) { node.children().flatMap { it.children() }.filterIsInstance<TableRow>().take(100).toList() }
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.horizontalScroll(rememberScrollState())) {
@@ -220,7 +307,7 @@ private fun MarkdownTable(node: TableBlock) {
                     row.children().filterIsInstance<TableCell>().take(24).forEach { cell ->
                         Surface(color = if (cell.isHeader) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent) {
                             SelectionContainer {
-                                Text(inline(cell), Modifier.width(132.dp).padding(10.dp), style = MaterialTheme.typography.bodyMedium,
+                                MathText(cell, math, Modifier.width(132.dp).padding(10.dp), style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = if (cell.isHeader) FontWeight.SemiBold else FontWeight.Normal)
                             }
                         }

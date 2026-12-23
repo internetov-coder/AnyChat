@@ -14,12 +14,18 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody
+import okhttp3.MultipartBody
+import java.io.File
 import okhttp3.Response
 import okhttp3.ResponseBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+data class GeneratedImage(val bytes: ByteArray, val model: String?, val usage: TokenUsage)
 
 class ProviderApi {
     private val client = OkHttpClient.Builder()
@@ -95,27 +101,53 @@ class ProviderApi {
         return callCollector.finish()
     }
 
-    suspend fun generateImage(provider: ProviderConfig, key: String, prompt: String, size: String): ByteArray {
+    suspend fun generateImage(provider: ProviderConfig, key: String, prompt: String, size: String): GeneratedImage {
         require(provider.wireFormat in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES))
         val request = request(provider, key, endpoint(provider, "images/generations"), ProviderProtocol.imageRequest(provider.imageModel, prompt, size))
-        val image = execute(request, key) { response ->
-            val root = JsonParser.parseString(response.bodyRequired().boundedBytes(24 * 1024 * 1024).toString(Charsets.UTF_8)).obj()
-            val data = root.field("data").arr().firstOrNull().obj()
-            if (data == null) throw ProviderFailure(detail = "Image response has no data")
-            data
-        }
-        image.str("b64_json")?.let { encoded ->
-            val bytes = encoded.decodeBase64()?.toByteArray() ?: throw ProviderFailure(detail = "Invalid image data")
-            if (bytes.size > MAX_IMAGE_BYTES) throw ProviderFailure(detail = "Image exceeds size limit")
-            return bytes
-        }
-        val url = image.str("url")?.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isEmpty() && it.password.isEmpty() }
-            ?: throw ProviderFailure(detail = "Invalid image URL")
-        // Download the image without forwarding provider authorization to its host.
-        return execute(Request.Builder().url(url).get().build(), "") { it.bodyRequired().boundedBytes(MAX_IMAGE_BYTES) }
+        return decodeImage(request, key)
     }
 
-    private fun request(provider: ProviderConfig, key: String, url: HttpUrl, body: JsonObject? = null): Request {
+    suspend fun editImage(provider: ProviderConfig, key: String, prompt: String, size: String, images: List<Pair<File, String>>): GeneratedImage {
+        require(provider.wireFormat in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES))
+        require(images.isNotEmpty() && images.size <= 4)
+        require(images.sumOf { it.first.length() } <= 24L * 1024 * 1024)
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("prompt", prompt).addFormDataPart("n", "1").apply {
+                if (provider.imageModel.isNotBlank()) addFormDataPart("model", provider.imageModel)
+                if (size.isNotBlank()) addFormDataPart("size", size)
+                images.forEach { (file, mime) ->
+                    require(file.isFile && file.length() <= 20L * 1024 * 1024 && mime.startsWith("image/"))
+                    addFormDataPart(if (images.size == 1) "image" else "image[]", file.name, file.asRequestBody(mime.toMediaType()))
+                }
+            }.build()
+        return decodeImage(requestBody(provider, key, endpoint(provider, "images/edits"), body), key)
+    }
+
+    private suspend fun decodeImage(request: Request, key: String): GeneratedImage {
+        val envelope = execute(request, key) { response ->
+            JsonParser.parseString(response.bodyRequired().boundedBytes(24 * 1024 * 1024).toString(Charsets.UTF_8)).obj()
+                ?: throw ProviderFailure(detail = "Invalid image response")
+        }
+        val image = envelope.field("data").arr().firstOrNull().obj() ?: throw ProviderFailure(detail = "Image response has no data")
+        val usage = envelope.field("usage").obj()
+        val tokens = TokenUsage(usage.long("input_tokens"), usage.long("output_tokens"),
+            usage.field("output_tokens_details").obj().long("reasoning_tokens"),
+            usage.field("input_tokens_details").obj().long("cached_tokens"))
+        val bytes = image.str("b64_json")?.let { encoded ->
+            encoded.decodeBase64()?.toByteArray() ?: throw ProviderFailure(detail = "Invalid image data")
+        } ?: run {
+            val url = image.str("url")?.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isEmpty() && it.password.isEmpty() }
+                ?: throw ProviderFailure(detail = "Invalid image URL")
+            execute(Request.Builder().url(url).get().build(), "") { it.bodyRequired().boundedBytes(MAX_IMAGE_BYTES) }
+        }
+        if (bytes.size > MAX_IMAGE_BYTES) throw ProviderFailure(detail = "Image exceeds size limit")
+        return GeneratedImage(bytes, envelope.str("model"), tokens)
+    }
+
+    private fun request(provider: ProviderConfig, key: String, url: HttpUrl, body: JsonObject? = null): Request =
+        requestBody(provider, key, url, body?.toString()?.toRequestBody(JSON))
+
+    private fun requestBody(provider: ProviderConfig, key: String, url: HttpUrl, body: RequestBody?): Request {
         val builder = Request.Builder()
         var target = url
         if (key.isNotBlank()) {
@@ -130,7 +162,7 @@ class ProviderApi {
         if (provider.wireFormat == ProviderFormat.ANTHROPIC) builder.header("anthropic-version", "2023-06-01")
         if (provider.userAgent.isNotBlank()) builder.header("User-Agent", provider.userAgent)
         builder.url(target).header("Accept", "application/json, text/event-stream")
-        if (body != null) builder.post(body.toString().toRequestBody(JSON)) else builder.get()
+        if (body != null) builder.post(body) else builder.get()
         return builder.build()
     }
 
@@ -175,7 +207,7 @@ class ProviderApi {
                 ?: throw ProviderFailure(detail = "Invalid provider URL")
             require(url.username.isEmpty() && url.password.isEmpty() && url.fragment == null)
             var base = url.encodedPath.trimEnd('/')
-            listOf("/chat/completions", "/images/generations", "/responses", "/messages", "/models").firstOrNull {
+            listOf("/chat/completions", "/images/generations", "/images/edits", "/responses", "/messages", "/models").firstOrNull {
                 base.endsWith(it)
             }?.let { base = base.removeSuffix(it) }
             return url.newBuilder().encodedPath("$base/$path").build()

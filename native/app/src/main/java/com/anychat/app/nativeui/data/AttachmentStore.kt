@@ -69,6 +69,20 @@ class AttachmentStore(private val context: Context) {
         }
     }
 
+    fun copyGeneratedImage(path: String, draftKey: String): StoredAttachment {
+        val source = File(path).canonicalFile
+        require(source.parentFile == File(context.filesDir, "generated").canonicalFile)
+        require(source.isFile && source.length() <= MAX_BYTES)
+        val extension = source.extension.lowercase(Locale.ROOT)
+        val mime = when (extension) { "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; "webp" -> "image/webp"; else -> error("Invalid image") }
+        val target = File(directory, UUID.randomUUID().toString() + ".$extension")
+        try {
+            source.copyTo(target, false)
+            return StoredAttachment(name = "AnyChat-image.$extension", mime = mime, size = target.length(), path = target.absolutePath,
+                kind = "image", draftKey = draftKey)
+        } catch (failure: Exception) { target.delete(); throw failure }
+    }
+
     fun prompt(attachment: StoredAttachment, format: ProviderFormat): PromptAttachment {
         val file = ownedFile(attachment.path)
         if (!file.isFile || file.length() > MAX_BYTES) throw AttachmentException(AttachmentProblem.READ_FAILED)

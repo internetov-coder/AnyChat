@@ -116,7 +116,7 @@ internal class AgentCoordinator(private val context: Context) {
                     append("\n\nSelected enabled skill ").append(it.name).append(":\n").append(it.markdown.take(16_000))
                 }
             }
-            append("\nFor visualizations use the exact fenced formats: anychat-chart (type, title, labels, series[{name,values,color}]); anychat-math (bounds:[xmin,xmax,ymin,ymax], functions[{formula,label,color}], coefficients and points); mermaid; svg; anychat-ui (version:1, root with allowlisted native text, card, list, tabs, slider, toggle, input, button, table, progress, calculator, quiz, gallery or map nodes). Use valid JSON for declarative components.")
+            append("\nFor visualizations use the exact fenced formats: anychat-chart (type, title, labels, series[{name,values,color}]); anychat-math (bounds:[xmin,xmax,ymin,ymax], functions[{formula,label,color}], coefficients and points); mermaid; svg; anychat-ui (version:1, root with allowlisted native text, card, list, tabs, slider, toggle, input, button, table, progress, calculator, quiz, gallery or map nodes). Use valid JSON for declarative components. Use LaTeX math delimiters for equations.")
         }
         val definitions = mutableListOf<ToolDefinition>()
         val handlers = linkedMapOf<String, suspend (ModelToolCall, JsonObject) -> ToolOutcome>()

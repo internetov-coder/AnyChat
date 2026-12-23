@@ -95,12 +95,32 @@ class ProviderApiTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("""{"data":[{"b64_json":"QUJD"}]}"""))
             val image = ProviderApi().generateImage(server.config().copy(imageModel = "image-model"), "fixture-key", "Fixture picture", "1024x1024")
-            assertArrayEquals("ABC".toByteArray(), image)
+            assertArrayEquals("ABC".toByteArray(), image.bytes)
             val request = server.takeRequest(2, TimeUnit.SECONDS)!!
             assertEquals("/v1/images/generations", request.path)
             val body = JsonParser.parseString(request.body.readUtf8()).asJsonObject
             assertEquals("Fixture picture", body["prompt"].asString)
             assertEquals("1024x1024", body["size"].asString)
+        }
+    }
+    @Test fun imageEditUsesMultipartAndPreservesUsage() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"model":"image-actual","usage":{"input_tokens":13,"output_tokens":5},"data":[{"b64_json":"QUJD"}]}"""))
+            val file = kotlin.io.path.createTempFile(suffix = ".png").toFile()
+            try {
+                file.writeBytes("fixture-image".toByteArray())
+                val result = ProviderApi().editImage(server.config(), "fixture-key", "Make blue", "1024x1024", listOf(file to "image/png"))
+                assertArrayEquals("ABC".toByteArray(), result.bytes)
+                assertEquals("image-actual", result.model)
+                assertEquals(13L, result.usage.input)
+                val request = server.takeRequest(2, TimeUnit.SECONDS)!!
+                assertEquals("/v1/images/edits", request.path)
+                assertTrue(request.getHeader("Content-Type")!!.startsWith("multipart/form-data"))
+                val body = request.body.readUtf8()
+                assertTrue(body.contains("fixture-image"))
+                assertTrue(body.contains("Make blue"))
+                assertFalse(body.contains("name=\"model\""))
+            } finally { file.delete() }
         }
     }
 }

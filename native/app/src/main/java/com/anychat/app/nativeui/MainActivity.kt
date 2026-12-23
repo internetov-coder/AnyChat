@@ -31,6 +31,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.anychat.app.nativeui.visualization.LatexRenderer
+import com.anychat.app.nativeui.visualization.LocalLatexRenderer
 import com.anychat.app.nativeui.visualization.LocalMermaidRenderer
 import com.anychat.app.nativeui.visualization.NativeMermaidRenderer
 import com.anychat.app.nativeui.data.Appearance
@@ -46,12 +48,14 @@ class MainActivity : ComponentActivity() {
             val model: PreviewViewModel = viewModel()
             val appearance by model.appearance.collectAsStateWithLifecycle()
             val mermaid = remember { NativeMermaidRenderer(applicationContext) }
-            DisposableEffect(mermaid) { onDispose { mermaid.close() } }
+            val latex = remember { LatexRenderer(applicationContext) }
+            DisposableEffect(mermaid, latex) { onDispose { mermaid.close(); latex.close() } }
             AnyChatTheme(appearance) {
-                CompositionLocalProvider(LocalMermaidRenderer provides mermaid) {
+                CompositionLocalProvider(LocalMermaidRenderer provides mermaid, LocalLatexRenderer provides latex) {
                     var history by rememberSaveable { mutableStateOf(false) }
                     if (history) PreviewApp(model, appearance) { history = false }
-                    else NativeWorkspace(model, appearance, onHistory = { history = true })
+                    else NativeWorkspace(model, appearance, onHistory = { history = true },
+                        initialScreen = if (intent.getBooleanExtra("open_tasks", false)) "tasks" else "chat")
                 }
             }
         }

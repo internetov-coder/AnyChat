@@ -44,6 +44,7 @@ import com.anychat.app.nativeui.agent.AgentSettingsScreen
 import com.anychat.app.nativeui.agent.AgentStep
 import com.anychat.app.nativeui.agent.AgentTimeline
 import com.anychat.app.nativeui.agent.ToolApprovalDialog
+import com.anychat.app.nativeui.tasks.TasksScreen
 import com.anychat.app.nativeui.data.Conversation
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
@@ -56,7 +57,7 @@ import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appearance, onHistory: () -> Unit) {
+internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appearance, onHistory: () -> Unit, initialScreen: String = "chat") {
     val model: ConversationViewModel = viewModel()
     val providers by model.providers.collectAsStateWithLifecycle()
     val provider by model.provider.collectAsStateWithLifecycle()
@@ -102,7 +103,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    var screen by rememberSaveable { mutableStateOf("chat") }
+    var screen by rememberSaveable { mutableStateOf(initialScreen) }
     var editingProvider by rememberSaveable { mutableStateOf<String?>(null) }
     var picker by rememberSaveable { mutableStateOf(false) }
     var removeChat by remember { mutableStateOf<Conversation?>(null) }
@@ -133,7 +134,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             WorkspaceNotice.ATTACHMENT_FAILED -> R.string.attachment_failed
             WorkspaceNotice.ATTACHMENT_TOO_LARGE -> R.string.attachment_too_large
             WorkspaceNotice.ATTACHMENT_UNSUPPORTED -> R.string.attachment_unsupported
-            WorkspaceNotice.IMAGE_MODE_ATTACHMENT_ERROR -> R.string.image_mode_attachment_error
+            WorkspaceNotice.IMAGE_MODE_ATTACHMENT_ERROR -> R.string.image_edit_only_images
             WorkspaceNotice.ROOT_UNAVAILABLE -> R.string.root_unavailable
         })
     }
@@ -206,6 +207,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                             icon = { Icon(Icons.Default.List, null) }, onClick = { closeDrawer { screen = "projects" } })
                         NavigationDrawerItem(label = { Text(stringResource(R.string.assistant_profiles)) }, selected = false,
                             icon = { Icon(Icons.Default.Person, null) }, onClick = { closeDrawer { screen = "profiles" } })
+                        NavigationDrawerItem(label = { Text(stringResource(R.string.tasks)) }, selected = false,
+                            icon = { Icon(Icons.Default.DateRange, null) }, onClick = { closeDrawer { screen = "tasks" } })
                         NavigationDrawerItem(label = { Text(stringResource(R.string.agent_tools)) }, selected = false,
                             icon = { Icon(Icons.Default.Settings, null) }, onClick = { closeDrawer { screen = "agent" } })
                         NavigationDrawerItem(label = { Text(stringResource(R.string.provider_settings)) }, selected = false,
@@ -247,6 +250,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                             "projects" -> R.string.projects
                             "profiles" -> R.string.assistant_profiles
                             "agent" -> R.string.agent_tools
+                            "tasks" -> R.string.tasks
                             else -> R.string.appearance
                         }))
                     },
@@ -274,7 +278,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                         draft, model::updateDraft, busy, imageMode, { imageMode = it }, imageSize, { imageSize = it },
                         provider, onConfigure = { screen = "providers" },
                         attachments = draftFiles, importingAttachments = importing,
-                        onAttach = { attachmentPicker.launch(arrayOf("*/*")) }, onRemoveAttachment = model::removeAttachment,
+                        onAttach = { attachmentPicker.launch(if (imageMode) arrayOf("image/*") else arrayOf("*/*")) }, onRemoveAttachment = model::removeAttachment,
                         onVoice = {
                             runCatching { voiceInput.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -308,10 +312,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     "projects" -> ProjectManager(projects, model)
                     "profiles" -> ProfileManager(profiles, profileId, model, !busy)
                     "agent" -> AgentSettingsScreen(model)
+                    "tasks" -> TasksScreen(model)
                     else -> if (turns.isEmpty() && !busy) {
                         ChatWelcome(current?.title ?: profiles.firstOrNull { it.id == profileId }?.name, providers.isEmpty(), onConfigure = { screen = "providers" })
                     } else key(selected) {
-                        ConversationContent(turns, live, busy, pageSize, model, filesByTurn, tracesByTurn)
+                        ConversationContent(turns, live, busy, pageSize, model, filesByTurn, tracesByTurn,
+                            onEditImage = { path -> imageMode = true; model.stageGeneratedImage(path) })
                     }
                 }
             }
@@ -412,7 +418,7 @@ private fun Composer(
     var sizeMenu by remember { mutableStateOf(false) }
     val imageSupported = provider?.wireFormat in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)
     val canSend = provider != null && (imageMode || provider.model.isNotBlank()) &&
-        (draft.isNotBlank() || attachments.isNotEmpty()) && (!imageMode || imageSupported) && !importingAttachments
+        (draft.isNotBlank() || (!imageMode && attachments.isNotEmpty())) && (!imageMode || imageSupported) && !importingAttachments
     Surface(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
         shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
@@ -425,7 +431,8 @@ private fun Composer(
             TextField(
                 draft, onDraft,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(stringResource(if (imageMode) R.string.image_prompt else R.string.chat_input_hint)) },
+                placeholder = { Text(stringResource(if (imageMode && attachments.any { it.kind == "image" }) R.string.image_edit_prompt
+                    else if (imageMode) R.string.image_prompt else R.string.chat_input_hint)) },
                 minLines = 1, maxLines = 5,
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
@@ -439,7 +446,7 @@ private fun Composer(
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onAttach, enabled = !importingAttachments && !imageMode, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onAttach, enabled = !importingAttachments, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Default.Add, stringResource(R.string.attach_files), Modifier.size(22.dp))
                 }
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -503,6 +510,7 @@ private fun ConversationContent(
     turns: List<Turn>, live: LiveTurn?, busy: Boolean, pageSize: Int, model: ConversationViewModel,
     filesByTurn: Map<Long?, List<StoredAttachment>>,
     tracesByTurn: Map<Pair<Long, Int>, List<AgentStep>>,
+    onEditImage: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val speech = remember { SpeechOutput(context) }
@@ -521,7 +529,7 @@ private fun ConversationContent(
     ) {
         items(turns, key = { it.id }) { turn ->
             ChatTurn(turn, live?.takeIf { it.id == turn.id }, busy, turn.id == newestId, model, filesByTurn[turn.id].orEmpty(), speech,
-                tracesByTurn[turn.id to turn.variantIndex].orEmpty())
+                tracesByTurn[turn.id to turn.variantIndex].orEmpty(), onEditImage)
         }
         if (turns.size == pageSize) item {
             OutlinedButton(onClick = model::loadOlder, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.load_older)) }
@@ -531,7 +539,7 @@ private fun ConversationContent(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>) {
+private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>, onEditImage: (String) -> Unit) {
     val user = turn.role == "user"
     val context = LocalContext.current
     val speechUnavailable = stringResource(R.string.speech_unavailable)
@@ -585,7 +593,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                 Spacer(Modifier.height(8.dp))
             }
             if (text.isNotBlank()) RichMarkdown(text, isStreaming, Modifier.padding(horizontal = 2.dp))
-            turn.imagePath?.let { ImageResult(it, model) }
+            turn.imagePath?.let { ImageResult(it, model, onEdit = { if (!busy) onEditImage(it) }, enabled = !busy) }
             if (isStreaming && text.isBlank() && reasoning.isBlank() && steps.lastOrNull()?.resultsJson != "[]") {
                 Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     LoadingIndicator(Modifier.size(32.dp))
@@ -667,7 +675,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
 }
 
 @Composable
-private fun ImageResult(path: String, model: ConversationViewModel) {
+private fun ImageResult(path: String, model: ConversationViewModel, onEdit: () -> Unit, enabled: Boolean) {
     val bitmap by produceState<android.graphics.Bitmap?>(null, path) {
         value = withContext(Dispatchers.IO) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -685,8 +693,13 @@ private fun ImageResult(path: String, model: ConversationViewModel) {
             Image(image.asImageBitmap(), stringResource(R.string.image_result),
                 Modifier.fillMaxWidth().aspectRatio(image.width.toFloat() / image.height.coerceAtLeast(1)), contentScale = ContentScale.Fit)
         }
-        TextButton(onClick = { saver.launch("AnyChat-${File(path).name}") }, modifier = Modifier.padding(4.dp)) {
-            Text(stringResource(R.string.save_image))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = { saver.launch("AnyChat-${File(path).name}") }, modifier = Modifier.padding(4.dp)) {
+                Text(stringResource(R.string.save_image))
+            }
+            TextButton(onClick = onEdit, enabled = enabled, modifier = Modifier.padding(4.dp)) {
+                Text(stringResource(R.string.image_edit))
+            }
         }
     }
 }

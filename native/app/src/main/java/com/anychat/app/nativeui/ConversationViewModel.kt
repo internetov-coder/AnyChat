@@ -16,6 +16,8 @@ import com.anychat.app.nativeui.agent.McpServer
 import com.anychat.app.nativeui.agent.ToolOutcome
 import com.anychat.app.nativeui.agent.PreparedAgent
 import com.anychat.app.nativeui.linux.NativeLinuxEnvironment
+import com.anychat.app.nativeui.tasks.TaskScheduler
+import com.anychat.app.nativeui.tasks.ScheduledTask
 import com.anychat.app.nativeui.agent.calls
 import com.anychat.app.nativeui.agent.results
 import com.anychat.app.nativeui.data.Conversation
@@ -66,11 +68,19 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     private val api = ProviderApi()
     private val attachmentStore = AttachmentStore(application)
     private val agent = AgentCoordinator(application)
+    private val taskScheduler = TaskScheduler(application)
     private val prefs = application.getSharedPreferences("native_workspace", Application.MODE_PRIVATE)
     val providers = dao.observeProviders().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val conversations = dao.observeConversations().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val selected = MutableStateFlow(prefs.getString("conversation", null))
     val conversationId = selected.asStateFlow()
+    val tasks = taskScheduler.dao.observe().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    fun scheduleTask(task: ScheduledTask) { viewModelScope.launch {
+        runCatching { taskScheduler.schedule(task) }.onFailure { mutableNotice.value = WorkspaceNotice.SAVE_FAILED }
+    } }
+    fun runTask(id: String) { viewModelScope.launch { taskScheduler.runNow(id) } }
+    fun cancelTask(id: String) { viewModelScope.launch { taskScheduler.cancel(id) } }
+    fun deleteTask(id: String) { viewModelScope.launch { taskScheduler.delete(id) } }
     private fun agentKey(id: String?) = "agent_${id ?: "new"}"
     private val mutableAgentEnabled = MutableStateFlow(prefs.getBoolean(agentKey(selected.value), false))
     val agentEnabled = mutableAgentEnabled.asStateFlow()
@@ -272,6 +282,27 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             } finally {
                 mutableImporting.value = false
             }
+        }
+    }
+
+    fun stageGeneratedImage(path: String) {
+        if (mutableBusy.value || mutableImporting.value) return
+        val key = draftKey(selected.value)
+        mutableImporting.value = true
+        viewModelScope.launch {
+            var copied: StoredAttachment? = null
+            try {
+                withContext(NonCancellable + Dispatchers.IO) { copied = attachmentStore.copyGeneratedImage(path, key) }
+                copied?.let { dao.insertAttachment(it) }
+            } catch (cancelled: CancellationException) {
+                copied?.let { item -> withContext(NonCancellable + Dispatchers.IO) {
+                    if (dao.attachment(item.id) == null) attachmentStore.delete(item.path)
+                } }
+                throw cancelled
+            } catch (_: Exception) {
+                copied?.let { withContext(Dispatchers.IO) { attachmentStore.delete(it.path) } }
+                mutableNotice.value = WorkspaceNotice.ATTACHMENT_FAILED
+            } finally { mutableImporting.value = false }
         }
     }
 
@@ -517,7 +548,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         val key = draftKey(selected.value)
         val files = stagedAttachments.value.filter { it.draftKey == key }
         if ((prompt.isBlank() && files.isEmpty()) || (!image && config.model.isBlank()) || mutableBusy.value || mutableImporting.value) return false
-        if (image && files.isNotEmpty()) {
+        if (image && (files.any { it.kind != "image" } || files.size > 4 || prompt.isBlank())) {
             mutableNotice.value = WorkspaceNotice.IMAGE_MODE_ATTACHMENT_ERROR
             return false
         }
@@ -665,9 +696,13 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         try {
             val key = withContext(Dispatchers.IO) { vault.decrypt(config.encryptedKey) }
             if (pending.imageRequest) {
-                val bytes = api.generateImage(config, key, prompt, pending.imageSize)
+                val user = dao.turns(pending.conversationId).lastOrNull { it.id < pending.id && it.role == "user" }
+                val files = dao.chatAttachments(pending.conversationId).filter { it.turnId == user?.id }
+                val generated = if (files.isEmpty()) api.generateImage(config, key, prompt, pending.imageSize)
+                    else api.editImage(config, key, prompt, pending.imageSize, files.map { File(it.path) to it.mime })
+                collector.accept(StreamUpdate(usage = generated.usage))
                 withContext(NonCancellable + Dispatchers.IO) {
-                    result = result.copy(imagePath = persistImage(bytes))
+                    result = result.copy(imagePath = persistImage(generated.bytes), model = generated.model ?: pending.model)
                 }
             } else {
                 val previousSteps = agent.dao.steps(pending.conversationId).filter { it.turnId < pending.id }
@@ -698,7 +733,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     profile?.instructions?.takeIf { it.isNotBlank() },
                     profile?.memory?.takeIf { profile?.memoryEnabled == true && it.isNotBlank() },
                     prepared?.instructions,
-                    if (prepared == null) "Use complete fenced anychat-chart, anychat-math, mermaid, svg, or anychat-ui JSON blocks when helpful. Do not execute arbitrary generated code." else null,
+                    if (prepared == null) "Use complete fenced anychat-chart, anychat-math, mermaid, svg, or anychat-ui JSON blocks when helpful. Use LaTeX math delimiters for equations. Do not execute arbitrary generated code." else null,
                 ).joinToString("\n\n")
                 val context = mutableListOf<PromptMessage>()
                 if (instructions.isNotBlank()) context.add(PromptMessage("system", instructions))
