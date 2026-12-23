@@ -1,4 +1,5 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="attachments" path="attachments/" />
     <files-path name="generated" path="generated/" />
+    <cache-path name="private_chat" path="private-chat/" />
 </paths>

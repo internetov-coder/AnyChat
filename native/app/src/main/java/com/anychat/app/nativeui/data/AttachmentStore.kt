@@ -17,8 +17,8 @@ import java.util.UUID
 enum class AttachmentProblem { TOO_LARGE, UNSUPPORTED, READ_FAILED }
 class AttachmentException(val problem: AttachmentProblem) : IOException(problem.name)
 
-class AttachmentStore(private val context: Context) {
-    private val directory = File(context.filesDir, "attachments").apply { mkdirs() }
+class AttachmentStore(private val context: Context, privateDirectory: File? = null) {
+    private val directory = (privateDirectory ?: File(context.filesDir, "attachments")).apply { mkdirs() }
 
     fun import(uri: Uri, draftKey: String? = null, projectId: String? = null): StoredAttachment {
         require((draftKey != null) != (projectId != null))

@@ -361,4 +361,11 @@
     <string name="backup_export_description">Збережіть чати, вкладення, варіанти відповідей, проєкти, профілі, пам’ять, Skills та історію інструментів. API-ключі провайдерів і конфігурація MCP не включаються.</string>
     <string name="backup_export_progress">Створюємо резервну копію…</string>
     <string name="backup_export_success">Резервну копію робочого простору збережено.</string>
+    <string name="private_chat">Приватний чат</string>
+    <string name="private_chat_notice">Повідомлення та файли залишаються у тимчасовій сесії. Запити передаються обраному провайдеру. Інструменти агента та пам’ять профілю вимкнено.</string>
+    <string name="private_chat_empty">Почніть тимчасовий діалог</string>
+    <string name="private_edit_hint">Редагування замінить наступні повідомлення в цій приватній сесії.</string>
+    <string name="private_exit_title">Завершити приватний чат?</string>
+    <string name="private_exit_message">Тимчасовий діалог, чернетку та файли буде видалено.</string>
+    <string name="private_exit">Завершити приватний чат</string>
 </resources>

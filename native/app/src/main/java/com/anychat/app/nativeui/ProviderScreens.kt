@@ -146,7 +146,7 @@ internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, S
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, onAddProvider: () -> Unit) {
+internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, onAddProvider: () -> Unit, applyToConversation: Boolean = true) {
     val providers by model.providers.collectAsStateWithLifecycle()
     val current by model.provider.collectAsStateWithLifecycle()
     val catalog by model.catalog.collectAsStateWithLifecycle()
@@ -186,7 +186,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 }
                 items(matches, key = { it.id }) { entry ->
                     Surface(
-                        onClick = { model.setModel(entry.id); onDismiss() },
+                        onClick = { model.setModel(entry.id, applyToConversation); onDismiss() },
                         color = if (entry.id == current?.model) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth(),
@@ -207,7 +207,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(manual, { manual = it }, label = { Text(stringResource(R.string.model_id)) },
                     modifier = Modifier.weight(1f), singleLine = true)
-                Button(onClick = { model.setModel(manual); onDismiss() }, enabled = current != null && manual.isNotBlank()) {
+                Button(onClick = { model.setModel(manual, applyToConversation); onDismiss() }, enabled = current != null && manual.isNotBlank()) {
                     Text(stringResource(R.string.save))
                 }
             }

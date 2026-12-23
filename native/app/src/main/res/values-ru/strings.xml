@@ -361,4 +361,11 @@
     <string name="backup_export_description">Сохраните чаты, вложения, варианты ответов, проекты, профили, память, Skills и историю инструментов. API-ключи провайдеров и конфигурация MCP не включаются.</string>
     <string name="backup_export_progress">Создаём бэкап…</string>
     <string name="backup_export_success">Бэкап рабочего пространства сохранён.</string>
+    <string name="private_chat">Приватный чат</string>
+    <string name="private_chat_notice">Сообщения и файлы остаются во временной сессии. Запросы передаются выбранному провайдеру. Инструменты агента и память профиля отключены.</string>
+    <string name="private_chat_empty">Начните временный диалог</string>
+    <string name="private_edit_hint">Редактирование заменит последующие сообщения в этой приватной сессии.</string>
+    <string name="private_exit_title">Завершить приватный чат?</string>
+    <string name="private_exit_message">Временный диалог, черновик и файлы будут удалены.</string>
+    <string name="private_exit">Завершить приватный чат</string>
 </resources>

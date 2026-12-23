@@ -612,7 +612,15 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun setModel(id: String) {
+    fun restoreCurrentChatSelection() {
+        val id = selected.value ?: return
+        viewModelScope.launch {
+            val chat = dao.conversation(id) ?: return@launch
+            chat.providerId?.let { restoreModel(it, chat.model) { selected.value == id } }
+        }
+    }
+
+    fun setModel(id: String, applyToConversation: Boolean = true) {
         val config = provider.value ?: return
         if (id.isBlank()) return
         viewModelScope.launch {
@@ -624,7 +632,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 contextLimit = catalogModel?.contextLimit ?: current.contextLimit.takeIf { current.model == id },
                 reasoningEffort = if (current.model == id && capability != false) current.reasoningEffort else "",
             ))
-            if (selectedProvider.value == config.id) selected.value?.let { dao.assignConversationModel(it, config.id, id.trim()) }
+            if (applyToConversation && selectedProvider.value == config.id) selected.value?.let { dao.assignConversationModel(it, config.id, id.trim()) }
         }
     }
 

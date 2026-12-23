@@ -361,4 +361,11 @@
     <string name="backup_export_description">Save chats, attachments, answer variants, projects, profiles, memory, Skills and tool history. Provider API keys and MCP configuration are not included.</string>
     <string name="backup_export_progress">Creating backup…</string>
     <string name="backup_export_success">Workspace backup saved.</string>
+    <string name="private_chat">Private chat</string>
+    <string name="private_chat_notice">Messages and files remain in this temporary session. Requests still go to the selected provider. Agent tools and profile memory are disabled.</string>
+    <string name="private_chat_empty">Start a temporary conversation</string>
+    <string name="private_edit_hint">Editing replaces the later messages in this private session.</string>
+    <string name="private_exit_title">End private chat?</string>
+    <string name="private_exit_message">The temporary conversation, draft and files will be discarded.</string>
+    <string name="private_exit">End private chat</string>
 </resources>

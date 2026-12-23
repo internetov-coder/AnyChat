@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -63,6 +64,12 @@ import java.io.File
 @Composable
 internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appearance, onHistory: () -> Unit, initialScreen: String = "chat") {
     val model: ConversationViewModel = viewModel()
+    val privateModel: PrivateChatViewModel = viewModel()
+    val privateBusy by privateModel.busy.collectAsStateWithLifecycle()
+    val privateImporting by privateModel.importing.collectAsStateWithLifecycle()
+    val privateEntries by privateModel.entries.collectAsStateWithLifecycle()
+    val privateDraft by privateModel.draft.collectAsStateWithLifecycle()
+    val privateFiles by privateModel.files.collectAsStateWithLifecycle()
     val providers by model.providers.collectAsStateWithLifecycle()
     val provider by model.provider.collectAsStateWithLifecycle()
     val conversations by model.conversations.collectAsStateWithLifecycle()
@@ -126,6 +133,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val snackbar = remember { SnackbarHostState() }
     var screen by rememberSaveable { mutableStateOf(initialScreen) }
     var settingsParent by rememberSaveable { mutableStateOf(false) }
+    var privateReturn by rememberSaveable { mutableStateOf(false) }
+    var confirmPrivateExit by remember { mutableStateOf(false) }
+    LaunchedEffect(screen) { if (screen == "private") privateModel.start() }
     var editingProvider by rememberSaveable { mutableStateOf<String?>(null) }
     var picker by rememberSaveable { mutableStateOf(false) }
     var voicePanel by rememberSaveable { mutableStateOf(false) }
@@ -184,12 +194,19 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         scope.launch { drawer.close(); action() }
     }
     fun back() {
+        if (screen == "private") {
+            if (privateEntries.isNotEmpty() || privateDraft.isNotBlank() || privateFiles.isNotEmpty() || privateBusy || privateImporting) confirmPrivateExit = true
+            else { privateModel.end(); model.restoreCurrentChatSelection(); screen = "chat" }
+            return
+        }
         screen = when {
+            privateReturn && screen == "providers" -> "private"
             screen == "edit" -> "providers"
             settingsParent && screen in listOf("providers", "appearance", "agent", "backup") -> "settings"
             else -> "chat"
         }
-        if (screen == "chat") settingsParent = false
+        if (screen == "chat") { settingsParent = false; privateReturn = false }
+        if (screen == "private") privateReturn = false
     }
     BackHandler(screen != "chat") { back() }
     ModalNavigationDrawer(
@@ -203,11 +220,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                         Spacer(Modifier.width(12.dp))
                         Text("AnyChat", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     }
-                    Button(onClick = { closeDrawer { model.openChat(null); screen = "chat" } },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), enabled = !busy) {
-                        Icon(Icons.Default.Add, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.new_chat))
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(onClick = { closeDrawer { model.openChat(null); screen = "chat" } }, modifier = Modifier.weight(1f), enabled = !busy) {
+                            Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.new_chat))
+                        }
+                        FilledTonalIconButton(onClick = { closeDrawer { privateModel.start(); screen = "private" } }, enabled = !busy,
+                            modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.ic_private_chat), stringResource(R.string.private_chat)) }
                     }
                     OutlinedTextField(historySearch, model::searchHistory, placeholder = { Text(stringResource(R.string.search_history)) },
                         singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -264,10 +282,10 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             topBar = {
                 TopAppBar(
                     title = {
-                        if (screen == "chat") {
+                        if (screen == "chat" || screen == "private") {
                             Surface(
-                                onClick = { if (providers.isEmpty()) screen = "providers" else picker = true },
-                                enabled = !busy,
+                                onClick = { if (providers.isEmpty()) { privateReturn = screen == "private"; screen = "providers" } else picker = true },
+                                enabled = !busy && !privateBusy,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 shape = MaterialTheme.shapes.large,
                             ) {
@@ -275,7 +293,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                     Column(Modifier.weight(1f, fill = false)) {
                                         Text(provider?.model?.takeIf { it.isNotBlank() } ?: "AnyChat", style = MaterialTheme.typography.titleSmall,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        provider?.let { Text(it.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        provider?.let { Text(if (screen == "private") stringResource(R.string.private_chat) else it.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                     }
                                     Icon(Icons.Default.ArrowDropDown, stringResource(R.string.select_model), Modifier.size(20.dp))
@@ -349,6 +367,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     }
                     "settings" -> SettingsHub { target -> settingsParent = true; screen = target }
                     "backup" -> BackupMigrationScreen(model, onHistory)
+                    "private" -> CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+                        PrivateChatScreen(privateModel, provider, speech, onConfigure = { privateReturn = true; screen = "providers" }, onEffort = model::setEffort)
+                    }
                     "appearance" -> AppearanceScreen(appearance, appearanceModel)
                     "projects" -> ProjectManager(projects, model)
                     "profiles" -> ProfileManager(profiles, profileId, model, !busy)
@@ -365,8 +386,18 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         }
     }
     if (voicePanel) VoiceConversation(model, speech, turns) { voicePanel = false }
+    if (confirmPrivateExit) AlertDialog(onDismissRequest = { confirmPrivateExit = false }, title = { Text(stringResource(R.string.private_exit_title)) },
+        text = { Text(stringResource(R.string.private_exit_message)) },
+        confirmButton = { Button(onClick = { confirmPrivateExit = false; speech.stop(); privateModel.end(); model.restoreCurrentChatSelection(); screen = "chat"; privateReturn = false }) { Text(stringResource(R.string.private_exit)) } },
+        dismissButton = { TextButton(onClick = { confirmPrivateExit = false }) { Text(stringResource(R.string.cancel)) } })
     incomingShare?.let { share ->
         fun accept(newChat: Boolean) {
+            if (screen == "private") {
+                if (share.text.isNotBlank()) privateModel.updateDraft(listOf(privateModel.draft.value, share.text).filter(String::isNotBlank).joinToString("\n\n"))
+                if (share.files.isNotEmpty()) privateModel.addAttachments(share.files)
+                appearanceModel.dismissShare(share.id)
+                return
+            }
             if (newChat) model.openChat(null)
             if (share.text.isNotBlank()) model.updateDraft(listOf(model.draft.value, share.text).filter(String::isNotBlank).joinToString("\n\n"))
             if (share.files.isNotEmpty()) model.addAttachments(share.files)
@@ -380,13 +411,13 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     if (share.text.isNotBlank()) Text(share.text.take(1200), maxLines = 6, overflow = TextOverflow.Ellipsis)
                     if (share.files.isNotEmpty()) Text(stringResource(R.string.shared_files_count, share.files.size))
                     Text(stringResource(R.string.share_draft_hint), style = MaterialTheme.typography.bodySmall)
-                    if (!busy && !importing) OutlinedButton(onClick = { accept(true) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.new_chat)) }
+                    if (screen != "private" && !busy && !importing) OutlinedButton(onClick = { accept(true) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.new_chat)) }
                 }
-            }, confirmButton = { Button(onClick = { accept(false) }, enabled = !busy && !importing) { Text(stringResource(R.string.share_add_to_draft)) } },
+            }, confirmButton = { Button(onClick = { accept(false) }, enabled = !busy && !privateBusy && !privateImporting && !importing) { Text(stringResource(R.string.share_add_to_draft)) } },
             dismissButton = { TextButton(onClick = { appearanceModel.dismissShare(share.id) }) { Text(stringResource(R.string.cancel)) } })
     }
     approval?.let { request -> key(request.id) { ToolApprovalDialog(request) { model.approveTool(request.id, it) } } }
-    if (picker) ModelPicker(model, onDismiss = { picker = false }, onAddProvider = { picker = false; screen = "providers" })
+    if (picker) ModelPicker(model, onDismiss = { picker = false }, onAddProvider = { picker = false; privateReturn = screen == "private"; screen = "providers" }, applyToConversation = screen != "private")
     renameChat?.let { target ->
         var title by rememberSaveable(target.id) { mutableStateOf(target.title) }
         AlertDialog(onDismissRequest = { renameChat = null }, title = { Text(stringResource(R.string.rename_chat)) },
@@ -469,12 +500,13 @@ private fun ChatWelcome(title: String?, noProvider: Boolean, onConfigure: () -> 
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Composer(
+internal fun Composer(
     draft: String, onDraft: (String) -> Unit, busy: Boolean,
     imageMode: Boolean, onImageMode: (Boolean) -> Unit, imageSize: String, onImageSize: (String) -> Unit,
     provider: ProviderConfig?, contextMeter: ContextMeterValue?, onConfigure: () -> Unit, attachments: List<StoredAttachment>,
     importingAttachments: Boolean, onAttach: () -> Unit, onRemoveAttachment: (String) -> Unit,
     onVoice: () -> Unit, agentEnabled: Boolean, onAgent: (Boolean) -> Unit, onEffort: (String) -> Unit, onSend: () -> Unit,
+    agentAvailable: Boolean = true,
 ) {
     var effortMenu by remember { mutableStateOf(false) }
     var sizeMenu by remember { mutableStateOf(false) }
@@ -517,7 +549,7 @@ private fun Composer(
                 }
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(selected = agentEnabled, onClick = { onAgent(!agentEnabled) }, enabled = !busy && !imageMode,
+                    if (agentAvailable) FilterChip(selected = agentEnabled, onClick = { onAgent(!agentEnabled) }, enabled = !busy && !imageMode,
                         label = { Text(stringResource(R.string.agent_mode)) })
                     FilterChip(selected = imageMode, onClick = { onImageMode(!imageMode) }, enabled = (imageSupported || imageMode) && !busy,
                         label = { Text(stringResource(R.string.image_mode)) })
