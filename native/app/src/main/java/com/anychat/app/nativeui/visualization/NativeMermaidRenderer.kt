@@ -43,22 +43,24 @@ internal class NativeMermaidRenderer(private val context: Context) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
 
-    fun enqueue(source: String, dark: Boolean, colors: List<String>, callback: (ByteArray?) -> Unit) {
+    fun enqueue(source: String, dark: Boolean, colors: List<String>, callback: (ByteArray?) -> Unit): () -> Unit {
         val prefix = source.lineSequence().firstOrNull { it.isNotBlank() && !it.trimStart().startsWith("%%") }?.trimStart().orEmpty()
         val supported = Regex("^(flowchart|graph|sequenceDiagram|classDiagram|erDiagram|mindmap|stateDiagram(?:-v2)?)\\b")
         if (closed || source.length !in 1..12000 || !supported.containsMatchIn(prefix) ||
             source.contains("%%{") || source.lineSequence().take(401).count() > 400 || pending.size >= 12 ||
             colors.size != 12 || colors.any { !it.matches(Regex("#[a-fA-F0-9]{6}")) }) {
             callback(null)
-            return
+            return {}
         }
         val key = "$dark:${colors.joinToString(",")}:$source"
-        cache.get(key)?.let { callback(it); return }
-        pending.add(Work(source, dark, colors) { bytes ->
+        cache.get(key)?.let { callback(it); return {} }
+        val work = Work(source, dark, colors) { bytes ->
             if (bytes != null) cache.put(key, bytes)
             callback(bytes)
-        })
+        }
+        pending.add(work)
         runNext()
+        return { handler.post { pending.remove(work) } }
     }
 
     private fun runNext() {

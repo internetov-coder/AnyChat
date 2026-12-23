@@ -135,7 +135,7 @@ internal class AgentCoordinator(private val context: Context) {
             if (profile?.memoryEnabled == true && allows(ProfileTool.MEMORY) && toolsAllowed) {
                 append("\nProfile memory is scoped to this assistant. Search relevant saved notes when useful. Suggest storing or forgetting only information the user requests to remember or delete; each change requires their approval.")
             }
-            append("\nFor visualizations use the exact fenced formats: anychat-chart (type, title, labels, series[{name,values,color}]); anychat-math (bounds:[xmin,xmax,ymin,ymax], functions[{formula,label,color}], coefficients and points); mermaid; svg; anychat-ui (version:1, root with allowlisted native text, card, list, tabs, slider, toggle, input, button, table, progress, calculator, quiz, gallery or map nodes). Use valid JSON for declarative components. Use LaTeX math delimiters for equations.")
+            append("\nFor visualizations use the exact fenced formats: anychat-chart (type, title, labels, series[{name,values,color}], heatmap colorScale:{min,max,colors:[HEX stops]}); anychat-math (bounds:[xmin,xmax,ymin,ymax], functions[{formula,label,color}], coefficients and points); mermaid; svg; anychat-ui (version:1, root with allowlisted native text, card, list, tabs, slider, toggle, input, button, table, progress, calculator, quiz, gallery or map nodes). Use valid JSON for declarative components. Use LaTeX math delimiters for equations.")
         }
         val definitions = mutableListOf<ToolDefinition>()
         val handlers = linkedMapOf<String, suspend (ModelToolCall, JsonObject) -> ToolOutcome>()

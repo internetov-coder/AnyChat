@@ -368,4 +368,7 @@
     <string name="private_exit_title">Завершить приватный чат?</string>
     <string name="private_exit_message">Временный диалог, черновик и файлы будут удалены.</string>
     <string name="private_exit">Завершить приватный чат</string>
+    <string name="map_offline">Офлайн-карта</string>
+    <string name="map_reset">Сбросить вид карты</string>
+    <string name="diagram_render_failed">Не удалось отобразить визуализацию. Откройте исходный код или повторите попытку.</string>
 </resources>

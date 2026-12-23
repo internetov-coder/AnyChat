@@ -368,4 +368,7 @@
     <string name="private_exit_title">Завершити приватний чат?</string>
     <string name="private_exit_message">Тимчасовий діалог, чернетку та файли буде видалено.</string>
     <string name="private_exit">Завершити приватний чат</string>
+    <string name="map_offline">Офлайн-мапа</string>
+    <string name="map_reset">Скинути вигляд мапи</string>
+    <string name="diagram_render_failed">Не вдалося відобразити візуалізацію. Відкрийте вихідний код або повторіть спробу.</string>
 </resources>

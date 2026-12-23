@@ -26,6 +26,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
 import com.anychat.app.nativeui.R
 import com.anychat.app.nativeui.network.*
 import com.google.gson.JsonParser
@@ -35,6 +37,10 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import java.text.NumberFormat
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import kotlin.math.atan2
+import kotlin.math.PI
 
 internal val dataPalette = listOf(
     Color(0xFF2275CC), Color(0xFFE16A2D), Color(0xFF13A077), Color(0xFF9C5BCC),
@@ -48,19 +54,27 @@ internal fun dataColor(value: String?): Color? {
     return Color(0xff000000 or hex.toLong(16))
 }
 
-internal fun displayNumber(value: Double): String = NumberFormat.getNumberInstance().apply {
-    maximumFractionDigits = 3
-}.format(value)
+internal fun displayNumber(value: Double): String = if (value != 0.0 && (abs(value) < .001 || abs(value) >= 10_000_000)) {
+    DecimalFormat("0.###E0", DecimalFormatSymbols.getInstance()).format(value)
+} else NumberFormat.getNumberInstance().apply { maximumFractionDigits = 4 }.format(value)
 
+internal fun dataForeground(background: Color): Color = if (background.luminance() > .179f) Color.Black else Color.White
+
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun VisualizationFrame(title: String, source: @Composable () -> Unit, controls: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     var code by rememberSaveable { mutableStateOf(false) }
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(!code, { code = false }, label = { Text(stringResource(R.string.visualization_view)) })
-                FilterChip(code, { code = true }, label = { Text(stringResource(R.string.visualization_code)) })
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 280.dp)) {
+                    SegmentedButton(selected = !code, onClick = { code = false }, shape = SegmentedButtonDefaults.itemShape(0, 2),
+                        label = { Text(stringResource(R.string.visualization_view), maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                    SegmentedButton(selected = code, onClick = { code = true }, shape = SegmentedButtonDefaults.itemShape(1, 2),
+                        label = { Text(stringResource(R.string.visualization_code), maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                }
                 if (!code) controls?.invoke()
             }
             if (code) source() else content()
@@ -70,7 +84,8 @@ internal fun VisualizationFrame(title: String, source: @Composable () -> Unit, c
 
 private data class Series(val name: String, val values: List<Double>, val color: Color?)
 private data class Chart(val type: String, val title: String, val labels: List<String>, val series: List<Series>,
-    val xs: List<Double>?, val colors: List<Color>, val yMin: Double?, val yMax: Double?, val xMin: Double?, val xMax: Double?)
+    val xs: List<Double>?, val colors: List<Color>, val yMin: Double?, val yMax: Double?, val xMin: Double?, val xMax: Double?,
+    val heatMin: Double? = null, val heatMax: Double? = null)
 
 private fun parseChart(source: String): Chart? = runCatching {
     require(source.length <= 24_000)
@@ -107,15 +122,21 @@ private fun parseChart(source: String): Chart? = runCatching {
     require(xs == null || xs.size == labels.size)
     if (type == "scatter") require(xs != null)
     fun axis(name: String, key: String) = root.field(name).obj().field(key)?.let { it.asDouble.takeIf(Double::isFinite) }
-    Chart(type, title, labels, series, xs, root.field("colors").arr().mapNotNull { dataColor(it.asString) },
-        axis("yAxis", "min"), axis("yAxis", "max"), axis("xAxis", "min"), axis("xAxis", "max"))
+    fun palette(values: List<com.google.gson.JsonElement>) = values.mapNotNull { if (it.isJsonPrimitive && it.asJsonPrimitive.isString) dataColor(it.asString) else null }
+    val scale = root.field("colorScale").obj()
+    val colors = if (type == "heatmap") palette(scale.field("colors").arr()).ifEmpty { palette(root.field("colors").arr()) }
+        .ifEmpty { listOfNotNull(dataColor(scale.str("startColor") ?: root.str("startColor")), dataColor(scale.str("midColor") ?: root.str("midColor")), dataColor(scale.str("endColor") ?: root.str("endColor"))) }
+        else palette(root.field("colors").arr())
+    Chart(type, title, labels, series, xs, colors,
+        axis("yAxis", "min"), axis("yAxis", "max"), axis("xAxis", "min"), axis("xAxis", "max"),
+        axis("colorScale", "min"), axis("colorScale", "max"))
 }.getOrNull()
 
 @Composable
 internal fun ChartCard(source: String, code: @Composable () -> Unit) {
     val chart = remember(source) { parseChart(source) }
     if (chart == null) { code(); return }
-    var data by remember { mutableStateOf(false) }
+    var data by rememberSaveable(source.hashCode()) { mutableStateOf(false) }
     VisualizationFrame(chart.title, code, controls = {
         TextButton(onClick = { data = true }) { Text(stringResource(R.string.visualization_data)) }
     }) {
@@ -137,26 +158,38 @@ private fun Chart.seriesColor(index: Int) = series[index].color ?: colors.getOrN
 
 @Composable
 private fun Plot(chart: Chart) {
-    var selected by rememberSaveable { mutableIntStateOf(-1) }
+    var selected by rememberSaveable(chart.hashCode()) { mutableIntStateOf(-1) }
+    var hidden by rememberSaveable(chart.hashCode()) { mutableStateOf(BooleanArray(chart.series.size)) }
     val scheme = MaterialTheme.colorScheme
     if (chart.type == "pie") {
         val values = chart.series.first().values
         val sum = values.sum()
-        Canvas(Modifier.fillMaxWidth().height(208.dp).padding(12.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(208.dp).padding(12.dp).pointerInput(chart) {
+            detectTapGestures { point ->
+                val center = Offset(size.width / 2f, size.height / 2f)
+                if ((point - center).getDistance() > min(size.width, size.height) / 2f) selected = -1
+                else {
+                    val angle = ((atan2((point.y-center.y).toDouble(), (point.x-center.x).toDouble()) * 180 / PI + 90 + 360) % 360)
+                    var cumulative = 0.0
+                    selected = values.indices.firstOrNull { index -> cumulative += values[index] / sum * 360; angle < cumulative } ?: values.lastIndex
+                }
+            }
+        }) {
             val side = min(size.width, size.height)
             val origin = Offset((size.width - side) / 2, (size.height - side) / 2)
             var angle = -90f
             values.forEachIndexed { index, value ->
                 val sweep = (value / sum * 360).toFloat()
-                drawArc(chart.colors.getOrNull(index) ?: dataPalette[index % dataPalette.size], angle, sweep, true, origin, Size(side, side))
+                drawArc((chart.colors.getOrNull(index) ?: dataPalette[index % dataPalette.size]).let { color -> if (selected >= 0 && selected != index) color.copy(alpha = .45f) else color }, angle, sweep, true, origin, Size(side, side))
                 angle += sweep
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             chart.labels.forEachIndexed { i, label ->
-                LegendItem(label + " · " + displayNumber(values[i] / sum * 100) + "%", chart.colors.getOrNull(i) ?: dataPalette[i % dataPalette.size])
+                LegendItem(label + " · " + displayNumber(values[i] / sum * 100) + "%", chart.colors.getOrNull(i) ?: dataPalette[i % dataPalette.size], onClick = { selected = if (selected == i) -1 else i }, enabled = selected < 0 || selected == i)
             }
         }
+        if (selected in chart.labels.indices) Text("${chart.labels[selected]}: ${displayNumber(values[selected])}", style = MaterialTheme.typography.labelMedium)
         return
     }
     val values = chart.series.flatMap { it.values }
@@ -168,13 +201,13 @@ private fun Plot(chart: Chart) {
     val xs = chart.xs ?: chart.labels.indices.map { it.toDouble() }
     val xMin = chart.xMin ?: (xs.minOrNull() ?: 0.0)
     val xMax = (chart.xMax ?: xs.maxOrNull() ?: 1.0).takeIf { it > xMin } ?: xMin + 1
-    Canvas(Modifier.fillMaxWidth().height(230.dp).pointerInput(chart) {
+    Canvas(Modifier.fillMaxWidth().heightIn(max = 280.dp).aspectRatio(1.48f).pointerInput(chart) {
         detectTapGestures { point ->
             val left = 42.dp.toPx()
             val right = size.width - 8.dp.toPx()
             val fraction = ((point.x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f)
             val target = xMin + fraction * (xMax - xMin)
-            selected = xs.indices.minByOrNull { abs(xs[it] - target) } ?: 0
+            selected = if (bars) (fraction * chart.labels.size).toInt().coerceIn(chart.labels.indices) else xs.indices.minByOrNull { abs(xs[it] - target) } ?: 0
         }
     }) {
         val left = 42.dp.toPx()
@@ -183,7 +216,7 @@ private fun Plot(chart: Chart) {
         val bottom = size.height - 30.dp.toPx()
         fun xp(value: Double) = (left + (value - xMin) / (xMax - xMin) * (right - left)).toFloat()
         fun yp(value: Double) = (bottom - (value - yMin) / (yMax - yMin) * (bottom - top)).toFloat()
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = scheme.onSurfaceVariant.toArgb(); textSize = 10.dp.toPx() }
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = scheme.onSurfaceVariant.toArgb(); textSize = 10.sp.toPx() }
         for (i in 0..4) {
             val value = yMin + (yMax - yMin) * i / 4
             val y = yp(value)
@@ -198,15 +231,17 @@ private fun Plot(chart: Chart) {
             }
         }
         clipRect(left, top, right, bottom) {
-            chart.series.forEachIndexed { index, row ->
+            val visible = chart.series.indices.filterNot { hidden[it] }
+            visible.forEachIndexed { visibleIndex, index ->
+                val row = chart.series[index]
                 val color = chart.seriesColor(index)
                 if (bars) {
                     val group = (right - left) / chart.labels.size
-                    val width = group * 0.76f / chart.series.size
+                    val width = group * 0.76f / visible.size
                     row.values.forEachIndexed { i, value ->
                         val base = yp(0.0)
                         val y = yp(value)
-                        drawRect(color, Offset(left + group * i + group * 0.12f + width * index, min(base, y)), Size(width * 0.9f, abs(base - y)))
+                        drawRect(color, Offset(left + group * i + group * 0.12f + width * visibleIndex, min(base, y)), Size(width * 0.9f, abs(base - y)))
                     }
                 } else {
                     val offsets = row.values.mapIndexed { i, value -> Offset(xp(xs[i]), yp(value)) }
@@ -219,10 +254,10 @@ private fun Plot(chart: Chart) {
         }
     }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        chart.series.forEachIndexed { i, row -> LegendItem(row.name, chart.seriesColor(i)) }
+        chart.series.forEachIndexed { i, row -> LegendItem(row.name, chart.seriesColor(i), onClick = { hidden = hidden.copyOf().also { it[i] = !it[i] } }, enabled = !hidden[i]) }
     }
     if (selected in chart.labels.indices) {
-        Text(chart.labels[selected] + " · " + chart.series.joinToString("  ") { "${it.name}: ${displayNumber(it.values[selected])}" },
+        Text(chart.labels[selected] + " · " + chart.series.filterIndexed { index, _ -> !hidden[index] }.joinToString("  ") { "${it.name}: ${displayNumber(it.values[selected])}" },
             style = MaterialTheme.typography.labelMedium)
     }
 }
@@ -241,28 +276,46 @@ internal fun LegendItem(label: String, color: Color, onClick: (() -> Unit)? = nu
 @Composable
 private fun Heatmap(chart: Chart) {
     val values = chart.series.flatMap { it.values }
-    val low = values.minOrNull() ?: 0.0
-    val high = values.maxOrNull() ?: 1.0
-    val gradient = chart.colors.takeIf { it.size >= 2 } ?: listOf(Color(0xFFECEFF4), Color(0xFF2874CD), Color(0xFF193B74))
-    fun shade(value: Double, rowColor: Color?): Color {
-        val stops = if (rowColor == null) gradient else listOf(gradient.first(), rowColor)
-        val t = ((value - low) / (high - low).takeIf { it > 0 }.let { it ?: 1.0 }).toFloat().coerceIn(0f, 1f)
-        val position = t * (stops.size - 1)
-        val index = floor(position).toInt().coerceAtMost(stops.lastIndex - 1)
-        return lerp(stops[index], stops[index + 1], position - index)
+    val actualLow = values.minOrNull() ?: 0.0
+    val actualHigh = values.maxOrNull() ?: 1.0
+    val low = chart.heatMin ?: actualLow
+    val high = (chart.heatMax ?: actualHigh).takeIf { it >= low } ?: actualHigh.coerceAtLeast(low)
+    val specified = chart.colors.ifEmpty { chart.series.mapNotNull { it.color }.distinct() }
+    val gradient = when (specified.size) {
+        0 -> listOf(Color(0xFFECEFF4), Color(0xFF2874CD), Color(0xFF193B74))
+        1 -> listOf(Color(0xFFECEFF4), specified.first())
+        else -> specified
     }
-    Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Spacer(Modifier.width(70.dp))
-            chart.labels.forEach { Text(it, Modifier.width(56.dp), style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-        }
-        chart.series.forEach { row ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(row.name, Modifier.width(70.dp), style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                row.values.forEach { value ->
-                    val color = shade(value, row.color)
-                    Box(Modifier.size(56.dp, 42.dp).background(color, MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {
-                        Text(displayNumber(value), style = MaterialTheme.typography.labelSmall, color = if (color.luminance() > 0.42) Color.Black else Color.White)
+    fun shade(value: Double): Color {
+        val t = if (high > low) ((value - low) / (high - low)).toFloat().coerceIn(0f, 1f) else .5f
+        val position = t * (gradient.size - 1)
+        val index = floor(position).toInt().coerceAtMost(gradient.lastIndex - 1)
+        return lerp(gradient[index], gradient[index + 1], position - index)
+    }
+    var selectedRow by rememberSaveable(chart.hashCode()) { mutableIntStateOf(-1) }
+    var selectedColumn by rememberSaveable(chart.hashCode()) { mutableIntStateOf(-1) }
+    val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.7f)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val labelWidth = (74 * fontScale).dp
+        val available = (maxWidth - labelWidth - (chart.labels.size * 3).dp) / chart.labels.size.coerceAtLeast(1)
+        val cellWidth = available.coerceIn((48 * fontScale).dp, (96 * fontScale).dp)
+        val cellHeight = (cellWidth.value * .72f).dp.coerceIn((36 * fontScale).dp, (64 * fontScale).dp)
+        Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Spacer(Modifier.width(labelWidth))
+                chart.labels.forEach { Text(it, Modifier.width(cellWidth), style = MaterialTheme.typography.labelSmall, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+            }
+            chart.series.forEachIndexed { rowIndex, row ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(row.name, Modifier.width(labelWidth), style = MaterialTheme.typography.labelSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    row.values.forEachIndexed { column, value ->
+                        val color = shade(value)
+                        Surface(onClick = { selectedRow = rowIndex; selectedColumn = column }, shape = MaterialTheme.shapes.small, color = color,
+                            modifier = Modifier.size(cellWidth, cellHeight), border = if (selectedRow == rowIndex && selectedColumn == column)
+                                androidx.compose.foundation.BorderStroke(2.dp, dataForeground(color)) else null) {
+                            Box(contentAlignment = Alignment.Center) { Text(displayNumber(value), style = MaterialTheme.typography.labelSmall,
+                                color = dataForeground(color), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
                     }
                 }
             }
@@ -274,5 +327,8 @@ private fun Heatmap(chart: Chart) {
         Box(Modifier.weight(1f).height(10.dp).background(androidx.compose.ui.graphics.Brush.horizontalGradient(gradient), MaterialTheme.shapes.small))
         Spacer(Modifier.width(6.dp))
         Text(displayNumber(high), style = MaterialTheme.typography.labelSmall)
+    }
+    if (selectedRow in chart.series.indices && selectedColumn in chart.labels.indices) {
+        Text("${chart.series[selectedRow].name} · ${chart.labels[selectedColumn]}: ${displayNumber(chart.series[selectedRow].values[selectedColumn])}", style = MaterialTheme.typography.labelMedium)
     }
 }

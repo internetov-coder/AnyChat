@@ -368,4 +368,7 @@
     <string name="private_exit_title">End private chat?</string>
     <string name="private_exit_message">The temporary conversation, draft and files will be discarded.</string>
     <string name="private_exit">End private chat</string>
+    <string name="map_offline">Offline map</string>
+    <string name="map_reset">Reset map view</string>
+    <string name="diagram_render_failed">Could not render this visualization. View the source or retry.</string>
 </resources>

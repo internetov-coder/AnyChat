@@ -47,6 +47,7 @@ import com.anychat.app.nativeui.visualization.InteractiveUiCard
 import com.anychat.app.nativeui.visualization.MermaidCard
 import com.anychat.app.nativeui.visualization.SvgCard
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlinx.coroutines.withContext
@@ -76,31 +77,8 @@ internal object MarkdownParser {
     private val parser = Parser.builder().extensions(listOf(TablesExtension.create(), StrikethroughExtension.create())).build()
     fun parse(source: String): Node = parser.parse(source)
 
-    /** Only parse finalized paragraphs/fences during streaming. */
-    fun stablePrefix(source: String): Int {
-        var offset = 0
-        var stable = 0
-        var fence: Char? = null
-        var fenceLength = 0
-        for (line in source.splitToSequence('\n')) {
-            val next = offset + line.length + 1
-            if (next > source.length) break
-            val trimmed = line.trimStart().trimEnd('\r')
-            val char = trimmed.firstOrNull()
-            val run = if (char == '`' || char == '~') trimmed.takeWhile { it == char }.length else 0
-            if (fence == null && run >= 3) {
-                fence = char
-                fenceLength = run
-            } else if (fence == char && run >= fenceLength && trimmed.drop(run).isBlank()) {
-                fence = null
-                stable = next
-            } else if (fence == null && trimmed.isBlank()) {
-                stable = next
-            }
-            offset = next
-        }
-        return stable.coerceAtMost(source.length)
-    }
+    fun stablePrefix(source: String): Int = MarkdownBoundary().update(source)
+
 }
 
 private fun Node.children(): Sequence<Node> = sequence {
@@ -115,8 +93,11 @@ private data class ParsedMarkdown(val source: String, val tree: Node, val math: 
 
 @Composable
 internal fun RichMarkdown(text: String, streaming: Boolean, modifier: Modifier = Modifier) {
-    val prefix = remember(text, streaming) { if (streaming) text.substring(0, MarkdownParser.stablePrefix(text)) else text }
+    val boundary = remember { MarkdownBoundary() }
+    val stable = if (streaming) boundary.update(text) else text.length
+    val prefix = if (streaming) remember(stable, boundary.revision) { text.substring(0, stable) } else text
     val parsed by produceState<ParsedMarkdown?>(null, prefix) {
+        if (streaming) delay(48)
         value = if (prefix.isEmpty()) null else withContext(Dispatchers.Default) {
             runCatching {
                 val prepared = MarkdownMath.prepare(prefix)
@@ -156,7 +137,7 @@ private fun MarkdownBlock(node: Node, math: Map<String, MathExpression>, depth: 
             }, fontWeight = FontWeight.SemiBold)
         }
         is FencedCodeBlock -> {
-            val language = node.info.orEmpty().substringBefore(' ').lowercase()
+            val language = node.info.orEmpty().trim().substringBefore(' ').substringBefore('\t').lowercase()
             when (language) {
                 "anychat-chart" -> ChartCard(node.literal) { CodeBlock(node.literal, language) }
                 "anychat-math", "anychat-plot" -> MathPlaneCard(node.literal) { CodeBlock(node.literal, language) }
@@ -267,9 +248,10 @@ private fun MathText(node: Node, math: Map<String, MathExpression>, modifier: Mo
         value = emptyMap()
         if (renderer != null) expressions.forEach { (id, expression) ->
             val bitmap = suspendCancellableCoroutine<Bitmap?> { continuation ->
-                renderer.enqueue(expression.body, expression.display, hex, size * density.fontScale) {
+                val cancel = renderer.enqueue(expression.body, expression.display, hex, size * density.fontScale) {
                     if (continuation.isActive) continuation.resume(it)
                 }
+                continuation.invokeOnCancellation { cancel() }
             }
             if (bitmap != null) value = value + (id to bitmap)
         }

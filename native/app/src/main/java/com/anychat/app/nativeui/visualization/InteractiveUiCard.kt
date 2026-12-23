@@ -33,6 +33,7 @@ import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.concurrent.TimeUnit
 import kotlin.math.round
+import kotlin.coroutines.resume
 
 private sealed interface UiNode {
     data class Text(val value: String) : UiNode
@@ -90,7 +91,7 @@ private class UiReader {
             "slider" -> {
                 val min = number("min"); val max = number("max"); val value = number("value")
                 val step = row.field("step")?.asDouble
-                require(min < max && value in min..max && (step == null || step.isFinite() && step > 0))
+                require(min < max && min.toFloat() < max.toFloat() && value in min..max && (step == null || step.isFinite() && step > 0))
                 UiNode.Slider(id(value.toString()), label("label"), min, max, value, step)
             }
             "toggle" -> {
@@ -186,7 +187,7 @@ private fun UiRenderer(node: UiNode, values: Map<String, String>, change: (Strin
             UiRenderer(node.items[selected.coerceIn(node.items.indices)].second, values, change, reset)
         }
         is UiNode.Slider -> {
-            val value = values[node.id]?.toDoubleOrNull()?.coerceIn(node.min, node.max) ?: node.value
+            val value = values[node.id]?.toDoubleOrNull()?.takeIf(Double::isFinite)?.coerceIn(node.min, node.max) ?: node.value
             Text("${node.label} · ${displayNumber(value)}", style = MaterialTheme.typography.labelMedium)
             Slider(value = value.toFloat(), onValueChange = {
                 val adjusted = node.step?.let { step -> node.min + round((it - node.min) / step) * step } ?: it.toDouble()
@@ -223,7 +224,7 @@ private fun UiRenderer(node: UiNode, values: Map<String, String>, change: (Strin
             }
         }
         is UiNode.Progress -> {
-            val amount = (node.binding?.let { values[it]?.toDoubleOrNull() } ?: node.value).coerceIn(0.0, 1.0).toFloat()
+            val amount = (node.binding?.let { values[it]?.toDoubleOrNull()?.takeIf(Double::isFinite) } ?: node.value).coerceIn(0.0, 1.0).toFloat()
             Text("${node.label} · ${(amount * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
             LinearProgressIndicator(progress = { amount }, modifier = Modifier.fillMaxWidth())
         }
@@ -232,8 +233,8 @@ private fun UiRenderer(node: UiNode, values: Map<String, String>, change: (Strin
             node.inputs.forEach { UiRenderer(it, values, change, reset) }
             val variables = node.inputs.mapNotNull {
                 when (it) {
-                    is UiNode.Slider -> it.id to (values[it.id]?.toDoubleOrNull() ?: it.value)
-                    is UiNode.Input -> it.id to (values[it.id]?.replace(',', '.')?.toDoubleOrNull() ?: 0.0)
+                    is UiNode.Slider -> it.id to (values[it.id]?.toDoubleOrNull()?.takeIf(Double::isFinite)?.coerceIn(it.min, it.max) ?: it.value)
+                    is UiNode.Input -> it.id to (values[it.id]?.replace(',', '.')?.toDoubleOrNull()?.takeIf(Double::isFinite) ?: 0.0)
                     else -> null
                 }
             }.toMap()
@@ -278,34 +279,52 @@ private fun UiRenderer(node: UiNode, values: Map<String, String>, change: (Strin
 private val imageClient = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
     .followRedirects(false).followSslRedirects(false).build()
 
+private val galleryCache = object : android.util.LruCache<String, android.graphics.Bitmap>(8 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.byteCount
+}
+private data class GalleryResult(val finished: Boolean = false, val bitmap: android.graphics.Bitmap? = null)
+
 @Composable
 private fun GalleryImage(url: String, label: String) {
-    var load by rememberSaveable(url) { mutableStateOf(false) }
-    val bitmap by produceState<android.graphics.Bitmap?>(null, load, url) {
-        if (load) value = withContext(Dispatchers.IO) {
-            runCatching {
-                imageClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
-                    val body = response.body ?: return@use null
-                    val source = body.source()
-                    if (!response.isSuccessful || source.request(6L * 1024 * 1024 + 1)) return@use null
-                    val bytes = source.readByteArray()
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@use null
-                    var sample = 1
-                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 800) sample *= 2
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    var attempt by rememberSaveable(url) { mutableIntStateOf(0) }
+    val result by produceState(GalleryResult(), attempt, url) {
+        value = GalleryResult()
+        if (attempt == 0) return@produceState
+        val cached = galleryCache.get(url)
+        val bitmap = cached ?: kotlinx.coroutines.suspendCancellableCoroutine<android.graphics.Bitmap?> { continuation ->
+            val call = imageClient.newCall(Request.Builder().url(url).build())
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) { if (continuation.isActive) continuation.resume(null) }
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    val image = runCatching {
+                        response.use { reply ->
+                            val body = reply.body ?: return@use null
+                            val source = body.source()
+                            if (!reply.isSuccessful || source.request(6L * 1024 * 1024 + 1)) return@use null
+                            val bytes = source.readByteArray()
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@use null
+                            var sample = 1
+                            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 800) sample *= 2
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                        }
+                    }.getOrNull()
+                    if (image != null) galleryCache.put(url, image)
+                    if (continuation.isActive) continuation.resume(image)
                 }
-            }.getOrNull()
+            })
         }
+        value = GalleryResult(true, bitmap)
     }
     val uri = LocalUriHandler.current
     Card(Modifier.width(180.dp)) {
-        val image = bitmap
+        val image = result.bitmap
         if (image != null) Image(image.asImageBitmap(), label, Modifier.fillMaxWidth().height(140.dp), contentScale = ContentScale.Fit)
-        else FilledTonalButton(onClick = { load = true }, modifier = Modifier.padding(8.dp), enabled = !load) {
-            Text(stringResource(R.string.open_attachment))
-        }
+        else if (attempt > 0 && !result.finished) Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp)) }
+        else FilledTonalButton(onClick = { attempt++ }, modifier = Modifier.padding(8.dp)) { Text(stringResource(if (attempt == 0) R.string.open_attachment else R.string.retry)) }
+        if (attempt > 0 && result.finished && image == null) Text(stringResource(R.string.diagram_render_failed), Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall)
         TextButton(onClick = { runCatching { uri.openUri(url) } }) { Text(label.ifBlank { stringResource(R.string.markdown_link) }) }
     }
 }
