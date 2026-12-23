@@ -51,7 +51,7 @@ data class Conversation(
     val trashedAt: Long? = null,
 )
 
-data class HistoryPreview(val conversationId: String, val preview: String?)
+data class HistoryPreview(val conversationId: String, val preview: String?, val matchId: Long?)
 
 @Entity(tableName = "chat_projects")
 data class ChatProject(
@@ -237,6 +237,12 @@ interface ConversationDao {
     suspend fun trashConversations(ids: List<String>, now: Long)
     @Query("UPDATE conversations SET trashedAt = NULL WHERE id IN (:ids) AND trashedAt IS NOT NULL")
     suspend fun restoreConversations(ids: List<String>)
+    @Query("SELECT id FROM conversations WHERE id IN (:ids) AND trashedAt IS NULL AND archived != :archived")
+    suspend fun chatsWithOppositeArchiveState(ids: List<String>, archived: Boolean): List<String>
+    @Query("SELECT id FROM conversations WHERE id IN (:ids) AND trashedAt IS NULL")
+    suspend fun activeHistoryIds(ids: List<String>): List<String>
+    @Query("UPDATE conversations SET trashedAt = NULL WHERE id IN (:ids) AND trashedAt = :timestamp")
+    suspend fun undoTrash(ids: List<String>, timestamp: Long)
     @Query("UPDATE conversations SET parentId = NULL, forkedFromTurnId = NULL WHERE parentId = :id")
     suspend fun detachConversationBranches(id: String)
     @Query("UPDATE conversations SET draft = :draft WHERE id = :id")
@@ -256,13 +262,19 @@ interface ConversationDao {
              AND t.content LIKE :pattern ESCAPE '!' ORDER BY t.id DESC LIMIT 1),
             (SELECT substr(t.content, 1, 240) FROM turns t WHERE t.conversationId = c.id
              AND t.role IN ('user', 'assistant') AND t.content != '' ORDER BY t.id DESC LIMIT 1)
-        ) AS preview FROM conversations c
+         ) AS preview,
+         (SELECT t.id FROM turns t WHERE t.conversationId = c.id AND t.role IN ('user', 'assistant')
+          AND t.content LIKE :pattern ESCAPE '!' ORDER BY t.id DESC LIMIT 1) AS matchId
+         FROM conversations c
         WHERE :pattern IS NULL OR c.title LIKE :pattern ESCAPE '!' OR EXISTS (
             SELECT 1 FROM turns t WHERE t.conversationId = c.id AND t.role IN ('user', 'assistant')
             AND t.content LIKE :pattern ESCAPE '!'
         )
     """)
     fun observeHistoryPreviews(term: String, pattern: String?): Flow<List<HistoryPreview>>
+
+    @Query("SELECT COUNT(*) FROM turns WHERE conversationId = :chatId AND id > :turnId")
+    suspend fun turnsAfter(chatId: String, turnId: Long): Int
 
     @Query("SELECT * FROM chat_projects ORDER BY name COLLATE NOCASE")
     fun observeProjects(): Flow<List<ChatProject>>

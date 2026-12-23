@@ -259,7 +259,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         val pattern = term.takeIf { it.isNotEmpty() }?.let {
             "%" + it.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
         }
-        dao.observeHistoryPreviews(term, pattern).map { rows -> term to rows.associate { it.conversationId to it.preview } }
+        dao.observeHistoryPreviews(term, pattern).map { rows -> term to rows.associateBy { it.conversationId } }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "" to emptyMap())
     private val mutableDraft = MutableStateFlow(if (selected.value == null) prefs.getString("new_draft", "").orEmpty() else "")
     val draft = mutableDraft.asStateFlow()
@@ -813,6 +813,15 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         pageSize.value += 80
     }
 
+    suspend fun prepareSearchJump(chatId: String, turnId: Long): Boolean {
+        val target = dao.turn(turnId) ?: return false
+        if (target.conversationId != chatId || selected.value != chatId) return false
+        val newer = dao.turnsAfter(chatId, turnId)
+        if (selected.value != chatId) return false
+        pageSize.value = maxOf(pageSize.value, (newer.toLong() + 41L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+        return true
+    }
+
     fun send(input: String, image: Boolean, size: String): Boolean {
         val config = provider.value ?: return false
         val prompt = input.trim()
@@ -1195,12 +1204,38 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun archiveChats(ids: Set<String>, archived: Boolean) = changeHistory(ids) { batch ->
-        dao.archiveConversations(batch, archived)
+    internal data class HistoryUndo(val ids: Set<String>, val archived: Boolean? = null, val trashedAt: Long? = null)
+    private val mutableHistoryUndo = MutableStateFlow<HistoryUndo?>(null)
+    internal val historyUndo = mutableHistoryUndo.asStateFlow()
+
+    fun archiveChats(ids: Set<String>, archived: Boolean) {
+        val affected = mutableSetOf<String>()
+        changeHistory(ids, after = {
+            if (affected.isNotEmpty()) mutableHistoryUndo.value = HistoryUndo(affected.toSet(), archived = archived)
+        }) { batch ->
+            affected += dao.chatsWithOppositeArchiveState(batch, archived)
+            dao.archiveConversations(batch, archived)
+        }
     }
 
-    fun trashChats(ids: Set<String>) = changeHistory(ids, closeSelected = true) { batch ->
-        dao.trashConversations(batch, System.currentTimeMillis())
+    fun trashChats(ids: Set<String>) {
+        val timestamp = System.currentTimeMillis()
+        val affected = mutableSetOf<String>()
+        changeHistory(ids, closeSelected = true, after = {
+            if (affected.isNotEmpty()) mutableHistoryUndo.value = HistoryUndo(affected.toSet(), trashedAt = timestamp)
+        }) { batch ->
+            affected += dao.activeHistoryIds(batch)
+            dao.trashConversations(batch, timestamp)
+        }
+    }
+
+    internal fun finishHistoryUndo(action: HistoryUndo, undo: Boolean) {
+        if (!mutableHistoryUndo.compareAndSet(action, null) || !undo) return
+        changeHistory(action.ids) { batch ->
+            val timestamp = action.trashedAt
+            if (timestamp != null) dao.undoTrash(batch, timestamp)
+            else action.archived?.let { dao.archiveConversations(batch, !it) }
+        }
     }
 
     fun restoreChats(ids: Set<String>) = changeHistory(ids) { batch -> dao.restoreConversations(batch) }
@@ -1228,6 +1263,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     private fun changeHistory(
         ids: Set<String>, closeSelected: Boolean = false, transactional: Boolean = true,
+        after: () -> Unit = {},
         change: suspend (List<String>) -> Unit,
     ) {
         if (ids.isEmpty() || mutableBusy.value || mutableImporting.value) return
@@ -1242,6 +1278,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val batches = ids.chunked(400)
                 if (transactional) db.withTransaction { batches.forEach { change(it) } }
                 else batches.forEach { change(it) }
+                after()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

@@ -449,4 +449,8 @@
     <string name="response_notification_permission">Разреши уведомления в настройках Android.</string>
     <string name="response_notification_system_settings">Настройки уведомлений Android</string>
     <string name="composer_tools">Вложения и параметры сообщения</string>
+    <string name="history_undo">Отменить</string>
+    <string name="history_archived_notice">Перемещено в архив</string>
+    <string name="history_unarchived_notice">Убрано из архива</string>
+    <string name="history_trashed_notice">Перемещено в корзину</string>
 </resources>

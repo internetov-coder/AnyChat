@@ -449,4 +449,8 @@
     <string name="response_notification_permission">Дозволь сповіщення в налаштуваннях Android.</string>
     <string name="response_notification_system_settings">Налаштування сповіщень Android</string>
     <string name="composer_tools">Вкладення й параметри повідомлення</string>
+    <string name="history_undo">Скасувати</string>
+    <string name="history_archived_notice">Переміщено до архіву</string>
+    <string name="history_unarchived_notice">Вилучено з архіву</string>
+    <string name="history_trashed_notice">Переміщено до кошика</string>
 </resources>

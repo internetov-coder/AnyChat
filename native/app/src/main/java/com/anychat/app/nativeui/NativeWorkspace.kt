@@ -136,7 +136,22 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val current = conversations.firstOrNull { it.id == selected }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val historyUndo by model.historyUndo.collectAsStateWithLifecycle()
+    val undoLabel = stringResource(R.string.history_undo)
+    val undoMessage = historyUndo?.let {
+        stringResource(when (it.archived) {
+            true -> R.string.history_archived_notice
+            false -> R.string.history_unarchived_notice
+            null -> R.string.history_trashed_notice
+        })
+    }
+    LaunchedEffect(historyUndo, undoMessage) {
+        val action = historyUndo ?: return@LaunchedEffect
+        val result = snackbar.showSnackbar(undoMessage.orEmpty(), undoLabel, withDismissAction = true, duration = SnackbarDuration.Short)
+        model.finishHistoryUndo(action, result == SnackbarResult.ActionPerformed)
+    }
     var screen by rememberSaveable { mutableStateOf("home") }
+    var pendingSearchTurn by rememberSaveable { mutableStateOf<Long?>(null) }
     var settingsParent by rememberSaveable { mutableStateOf(false) }
     var providerParent by rememberSaveable { mutableStateOf("chat") }
     var imageMode by rememberSaveable { mutableStateOf(false) }
@@ -149,7 +164,13 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     fun navigate(target: String) {
         focus.clearFocus()
         markedChats = emptySet()
+        if (target == "home") pendingSearchTurn = null
         screen = target
+    }
+    LaunchedEffect(screen, selected, pendingSearchTurn) {
+        val target = pendingSearchTurn ?: return@LaunchedEffect
+        val chatId = selected ?: return@LaunchedEffect
+        if (screen == "chat" && !model.prepareSearchJump(chatId, target)) pendingSearchTurn = null
     }
     var confirmPrivateExit by remember { mutableStateOf(false) }
     LaunchedEffect(screen) { if (screen == "private") privateModel.start() }
@@ -164,6 +185,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             when {
                 request == "tasks" -> navigate("tasks")
                 request.startsWith("chat:") -> {
+                    pendingSearchTurn = null
                     model.openNotificationChat(request.removePrefix("chat:"))
                     imageMode = false
                     navigate("chat")
@@ -281,7 +303,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         else { exportId = chat.id; exportLauncher.launch("$filename.json") }
     }
     Scaffold(
-            snackbarHost = { SnackbarHost(snackbar) },
+            snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (showNavigation) WorkspaceNavigationClearance else 0.dp)) },
              topBar = {
                  if (screen != "profiles") TopAppBar(
                     title = {
@@ -410,10 +432,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          onFilter = { markedChats = emptySet(); model.filterProject(it); scope.launch { historyListState.scrollToItem(0) } },
                          onClear = { markedChats = emptySet() }, onSelectAll = { markedChats = it },
                          onToggle = { id -> focus.clearFocus(); markedChats = if (id in markedChats) markedChats - id else markedChats + id },
-                         onOpen = { chat ->
+                         onOpen = { chat, turnId ->
                              if (chat.id == selected || (!busy && !importing)) {
                                  if (chat.id != selected) imageMode = false
                                  model.openChat(chat.id)
+                                 pendingSearchTurn = turnId
                                  navigate("chat")
                              }
                          },
@@ -460,6 +483,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     } else key(selected) {
                          ConversationContent(turns, live, busy, pageSize, model, filesByTurn, tracesByTurn, speech,
                              profile = profiles.firstOrNull { it.id == profileId },
+                             searchTurn = pendingSearchTurn, onSearchTurnShown = { pendingSearchTurn = null },
                              onStageImage = { path, edit -> imageMode = edit; model.stageGeneratedImage(path) })
                      }
                   }
@@ -764,13 +788,24 @@ private fun ConversationContent(
     tracesByTurn: Map<Pair<Long, Int>, List<AgentStep>>,
     speech: SpeechOutput,
     profile: AssistantProfile?,
+    searchTurn: Long?, onSearchTurnShown: () -> Unit,
     onStageImage: (String, Boolean) -> Unit,
 ) {
     val state = rememberLazyListState()
     val newestId = turns.firstOrNull()?.id
-    LaunchedEffect(newestId) {
-        if (newestId != null && state.firstVisibleItemIndex <= 1) state.scrollToItem(0)
+    val searchIndex = remember(turns, searchTurn) { if (searchTurn == null) -1 else turns.indexOfFirst { it.id == searchTurn } }
+    var revealed by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(searchTurn, searchIndex) {
+        if (searchTurn != null && searchIndex >= 0) {
+            state.scrollToItem(searchIndex)
+            revealed = searchTurn
+            onSearchTurnShown()
+        }
     }
+    LaunchedEffect(newestId) {
+        if (newestId != null && searchTurn == null && state.firstVisibleItemIndex <= 1) state.scrollToItem(0)
+    }
+    LaunchedEffect(revealed) { if (revealed != null) { kotlinx.coroutines.delay(2400); revealed = null } }
     val scope = rememberCoroutineScope()
     val awayFromBottom by remember { derivedStateOf { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 80 } }
     Box(Modifier.fillMaxSize()) {
@@ -782,8 +817,13 @@ private fun ConversationContent(
             verticalArrangement = Arrangement.spacedBy(13.dp),
         ) {
             items(turns, key = { it.id }) { turn ->
-                ChatTurn(turn, live?.takeIf { it.id == turn.id }, busy, turn.id == newestId, model, filesByTurn[turn.id].orEmpty(), speech,
-                     tracesByTurn[turn.id to turn.variantIndex].orEmpty(), onStageImage, profile)
+                Box(Modifier.fillMaxWidth().background(
+                    if (turn.id == revealed) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .55f) else Color.Transparent,
+                    MaterialTheme.shapes.medium,
+                )) {
+                    ChatTurn(turn, live?.takeIf { it.id == turn.id }, busy, turn.id == newestId, model, filesByTurn[turn.id].orEmpty(), speech,
+                        tracesByTurn[turn.id to turn.variantIndex].orEmpty(), onStageImage, profile)
+                }
             }
             if (turns.size == pageSize) item {
                 OutlinedButton(onClick = model::loadOlder, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.load_older)) }

@@ -114,7 +114,7 @@ internal fun ChatHistoryScreen(
     model: ConversationViewModel, section: HistorySection, chats: List<Conversation>, projects: List<ChatProject>,
     projectFilter: String?, query: String, state: LazyListState, marks: Set<String>, busy: Boolean, activeChat: String?,
     bottomSpace: Dp, onQuery: (String) -> Unit, onFilter: (String?) -> Unit, onClear: () -> Unit,
-    onSelectAll: (Set<String>) -> Unit, onToggle: (String) -> Unit, onOpen: (Conversation) -> Unit,
+    onSelectAll: (Set<String>) -> Unit, onToggle: (String) -> Unit, onOpen: (Conversation, Long?) -> Unit,
     onRename: (Conversation) -> Unit, onAssign: (Conversation) -> Unit, onExport: (Conversation, Boolean) -> Unit,
     onArchive: (Set<String>) -> Unit, onTrash: (Set<String>) -> Unit, onRestore: (Set<String>) -> Unit, onDelete: (Set<String>) -> Unit,
 ) {
@@ -190,7 +190,8 @@ internal fun ChatHistoryScreen(
                     val top = if (index == 0) 28.dp else 10.dp
                     val bottom = if (index == group.lastIndex) 28.dp else 10.dp
                     val date = Date(chat.updatedAt)
-                    val rawPreview = previews[chat.id].takeIf { visibleQuery == resolvedQuery }
+                    val result = previews[chat.id].takeIf { visibleQuery == resolvedQuery }
+                    val rawPreview = result?.preview
                     val preview = remember(rawPreview, resolvedQuery) {
                         rawPreview?.let { text ->
                             if (resolvedQuery.isNotEmpty()) text.replace('\n', ' ').trim()
@@ -207,7 +208,7 @@ internal fun ChatHistoryScreen(
                             preview = remember(preview, visibleQuery, colors.primary) { preview?.let { highlighted(it, visibleQuery, colors.primary) } },
                             timestamp = if (label == R.string.history_today) timeFormat.format(date) else dateFormat.format(date), shape = shape,
                             selectionMode = marks.isNotEmpty(), checked = chat.id in marks, onToggle = { onToggle(chat.id) },
-                            onOpen = { onOpen(chat) })
+                            onOpen = { onOpen(chat, result?.matchId.takeUnless { pendingSearch }) })
                     }
                 }
             }
