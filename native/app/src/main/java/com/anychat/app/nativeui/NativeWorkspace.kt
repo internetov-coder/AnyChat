@@ -445,11 +445,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     else -> if (turns.isEmpty() && !busy) {
                          ChatWelcome(current?.title ?: profiles.firstOrNull { it.id == profileId }?.name, providers.isEmpty(), onConfigure = ::configureProvider)
                     } else key(selected) {
-                        ConversationContent(turns, live, busy, pageSize, model, filesByTurn, tracesByTurn, speech,
-                            profile = profiles.firstOrNull { it.id == profileId },
-                            onStageImage = { path, edit -> imageMode = edit; model.stageGeneratedImage(path) })
-                 }
-                 if (tab != null && showNavigation) WorkspaceNavigation(
+                         ConversationContent(turns, live, busy, pageSize, model, filesByTurn, tracesByTurn, speech,
+                             profile = profiles.firstOrNull { it.id == profileId },
+                             onStageImage = { path, edit -> imageMode = edit; model.stageGeneratedImage(path) })
+                     }
+                  }
+                  if (tab != null && showNavigation) WorkspaceNavigation(
                      selected = tab, canCreate = !busy && !importing,
                      onSelect = { target -> if (target != tab) { settingsParent = false; navigate(target.route) } },
                      onNewChat = ::openNewChat,
