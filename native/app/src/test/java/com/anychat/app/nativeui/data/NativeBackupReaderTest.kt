@@ -39,8 +39,21 @@ class NativeBackupReaderTest {
         assertTrue(archive.profiles.single().memoryEnabled)
         assertEquals("Old answer", archive.turns.single().variants.single().value.content)
         assertEquals("project", archive.attachments.single().value.projectId)
+        assertFalse(archive.conversations.single().archived)
+        assertNull(archive.conversations.single().trashedAt)
         assertEquals(mapOf(hash to "QUJD"), payloads)
         assertEquals(archive.digest, NativeBackupReader.read(bytes.inputStream(), LegacyPayloadSink { _, _ -> }).digest)
+    }
+
+    @Test fun preservesArchiveAndTrashStateInNativeBackups() {
+        val root = fixture()
+        root.getAsJsonArray("conversations")[0].asJsonObject.apply {
+            addProperty("archived", true)
+            addProperty("trashedAt", 1234L)
+        }
+        val chat = NativeBackupReader.read(pack(root).inputStream(), LegacyPayloadSink { _, _ -> }).conversations.single()
+        assertTrue(chat.archived)
+        assertEquals(1234L, chat.trashedAt)
     }
 
     @Test fun usageRecordsAreOptionalAndDeduplicatedByStableIdentity() {

@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -60,6 +61,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+private enum class HistorySection(val label: Int) {
+    CHATS(R.string.history_chats), ARCHIVE(R.string.history_archive), TRASH(R.string.history_trash);
+
+    fun contains(chat: Conversation): Boolean = when (this) {
+        CHATS -> chat.trashedAt == null && !chat.archived
+        ARCHIVE -> chat.trashedAt == null && chat.archived
+        TRASH -> chat.trashedAt != null
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appearance, onHistory: () -> Unit, initialScreen: String = "chat") {
@@ -94,8 +105,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         }
     }
 
-    val historyItems = remember(conversations, searchResults, historySearch, projectFilter) {
-        (if (historySearch.isBlank()) conversations else searchResults).filter { projectFilter == null || it.projectId == projectFilter }
+    var historySection by rememberSaveable { mutableStateOf(HistorySection.CHATS) }
+    var markedChats by remember { mutableStateOf(emptySet<String>()) }
+    val historyItems = remember(conversations, searchResults, historySearch, projectFilter, historySection) {
+        (if (historySearch.isBlank()) conversations else searchResults).filter {
+            historySection.contains(it) && (projectFilter == null || it.projectId == projectFilter)
+        }
     }
     val today = java.time.LocalDate.now()
     val groups = remember(historyItems, today) { historyItems.groupBy { chat ->
@@ -129,6 +144,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val notice by model.notice.collectAsStateWithLifecycle()
     val current = conversations.firstOrNull { it.id == selected }
     val drawer = rememberDrawerState(DrawerValue.Closed)
+    LaunchedEffect(drawer.isOpen) { if (!drawer.isOpen) markedChats = emptySet() }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var screen by rememberSaveable { mutableStateOf(initialScreen) }
@@ -151,7 +167,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         }
     }
     LaunchedEffect(selected) { speech.stop() }
-    var removeChat by remember { mutableStateOf<Conversation?>(null) }
+    var deleteChats by remember { mutableStateOf(emptySet<String>()) }
     var renameChat by remember { mutableStateOf<Conversation?>(null) }
     var assignChat by remember { mutableStateOf<Conversation?>(null) }
     var exportId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -222,6 +238,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         if (screen == "private") privateReturn = false
     }
     BackHandler(screen != "chat") { back() }
+    BackHandler(drawer.isOpen && markedChats.isNotEmpty()) { markedChats = emptySet() }
     ModalNavigationDrawer(
         drawerState = drawer,
         gesturesEnabled = screen == "chat" && !busy,
@@ -240,22 +257,42 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                         FilledTonalIconButton(onClick = { closeDrawer { privateModel.start(); screen = "private" } }, enabled = !busy,
                             modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.ic_private_chat), stringResource(R.string.private_chat)) }
                     }
-                    OutlinedTextField(historySearch, model::searchHistory, placeholder = { Text(stringResource(R.string.search_history)) },
+                    OutlinedTextField(historySearch, { markedChats = emptySet(); model.searchHistory(it) }, placeholder = { Text(stringResource(R.string.search_history)) },
                         singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         shape = RoundedCornerShape(22.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HistorySection.entries.forEach { section ->
+                            FilterChip(selected = historySection == section, onClick = { historySection = section; markedChats = emptySet() },
+                                label = { Text(stringResource(section.label)) })
+                        }
+                    }
                     if (projects.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = projectFilter == null, onClick = { model.filterProject(null) },
+                        FilterChip(selected = projectFilter == null, onClick = { markedChats = emptySet(); model.filterProject(null) },
                             label = { Text(stringResource(R.string.all_projects)) })
                         projects.forEach { project ->
-                            FilterChip(selected = projectFilter == project.id, onClick = { model.filterProject(project.id) },
+                            FilterChip(selected = projectFilter == project.id, onClick = { markedChats = emptySet(); model.filterProject(project.id) },
                                 label = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) })
                         }
+                    }
+                    if (markedChats.isNotEmpty()) {
+                        HistorySelectionBar(historySection, markedChats.size, !busy,
+                            onClear = { markedChats = emptySet() },
+                            onSelectAll = { markedChats = historyItems.mapTo(mutableSetOf()) { it.id } },
+                            onArchive = { model.archiveChats(markedChats, historySection == HistorySection.CHATS); markedChats = emptySet() },
+                            onTrash = { model.trashChats(markedChats); markedChats = emptySet() },
+                            onRestore = { model.restoreChats(markedChats); markedChats = emptySet() },
+                            onDelete = { deleteChats = markedChats })
                     }
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         if (historyItems.isEmpty()) item {
-                            Text(stringResource(if (historySearch.isNotBlank()) R.string.no_results else R.string.history_empty),
+                            Text(stringResource(when {
+                                historySearch.isNotBlank() || projectFilter != null -> R.string.no_results
+                                historySection == HistorySection.ARCHIVE -> R.string.history_archive_empty
+                                historySection == HistorySection.TRASH -> R.string.history_trash_empty
+                                else -> R.string.history_empty
+                            }),
                                 Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         groups.forEach { (label, chats) ->
@@ -264,9 +301,15 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             items(chats, key = { it.id }) { chat ->
-                                HistoryChatRow(chat, selected == chat.id, !busy,
+                                HistoryChatRow(chat, selected == chat.id, !busy, historySection,
+                                    selectionMode = markedChats.isNotEmpty(), checked = chat.id in markedChats,
+                                    onToggle = { markedChats = if (chat.id in markedChats) markedChats - chat.id else markedChats + chat.id },
                                     onOpen = { closeDrawer { model.openChat(chat.id); screen = "chat" } },
-                                    onRename = { renameChat = chat }, onAssign = { assignChat = chat }, onDelete = { removeChat = chat },
+                                    onRename = { renameChat = chat }, onAssign = { assignChat = chat },
+                                    onArchive = { model.archiveChats(setOf(chat.id), !chat.archived) },
+                                    onTrash = { model.trashChats(setOf(chat.id)) },
+                                    onRestore = { model.restoreChats(setOf(chat.id)) },
+                                    onDelete = { deleteChats = setOf(chat.id) },
                                     onExport = {
                                         exportId = chat.id
                                         val filename = chat.title.replace(Regex("[^\\p{L}\\p{N} _-]"), "_").take(60).ifBlank { "AnyChat" }
@@ -461,42 +504,92 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             },
             confirmButton = { TextButton(onClick = { assignChat = null }) { Text(stringResource(R.string.close)) } })
     }
-    removeChat?.let { target ->
+    if (deleteChats.isNotEmpty()) {
         AlertDialog(
-            onDismissRequest = { removeChat = null },
-            title = { Text(stringResource(R.string.remove_chat_title)) },
-            text = { Text(target.title) },
-            confirmButton = { TextButton(onClick = { model.removeConversation(target.id); removeChat = null }) { Text(stringResource(R.string.remove_chat)) } },
-            dismissButton = { TextButton(onClick = { removeChat = null }) { Text(stringResource(R.string.cancel)) } },
+            onDismissRequest = { deleteChats = emptySet() },
+            title = { Text(stringResource(R.string.history_delete_forever)) },
+            text = { Text(stringResource(R.string.history_delete_detail, deleteChats.size)) },
+            confirmButton = { TextButton(enabled = !busy, onClick = {
+                model.deleteTrashedChats(deleteChats)
+                deleteChats = emptySet()
+                markedChats = emptySet()
+            }) { Text(stringResource(R.string.history_delete_forever), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deleteChats = emptySet() }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
 
 @Composable
-private fun HistoryChatRow(chat: Conversation, selected: Boolean, enabled: Boolean, onOpen: () -> Unit,
-    onRename: () -> Unit, onAssign: () -> Unit, onDelete: () -> Unit, onExport: () -> Unit) {
+private fun HistorySelectionBar(
+    section: HistorySection, count: Int, enabled: Boolean, onClear: () -> Unit, onSelectAll: () -> Unit,
+    onArchive: () -> Unit, onTrash: () -> Unit, onRestore: () -> Unit, onDelete: () -> Unit,
+) {
+    var actions by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onClear) { Icon(Icons.Default.Close, stringResource(R.string.cancel)) }
+        Text(stringResource(R.string.history_selection_count, count), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+        Box {
+            IconButton(onClick = { actions = true }, enabled = enabled) { Icon(Icons.Default.MoreVert, stringResource(R.string.chat_tools)) }
+            DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.history_select_all)) }, onClick = { actions = false; onSelectAll() })
+                HistoryActions(section, { actions = false }, onArchive, onTrash, onRestore, onDelete)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryActions(section: HistorySection, close: () -> Unit, onArchive: () -> Unit,
+    onTrash: () -> Unit, onRestore: () -> Unit, onDelete: () -> Unit) {
+    if (section == HistorySection.TRASH) {
+        DropdownMenuItem(text = { Text(stringResource(R.string.history_restore)) }, onClick = { close(); onRestore() })
+        DropdownMenuItem(text = { Text(stringResource(R.string.history_delete_forever), color = MaterialTheme.colorScheme.error) },
+            onClick = { close(); onDelete() })
+    } else {
+        DropdownMenuItem(text = { Text(stringResource(if (section == HistorySection.CHATS) R.string.history_move_to_archive else R.string.history_unarchive)) },
+            onClick = { close(); onArchive() })
+        DropdownMenuItem(text = { Text(stringResource(R.string.history_move_to_trash)) }, onClick = { close(); onTrash() })
+    }
+}
+
+@Composable
+private fun HistoryChatRow(chat: Conversation, selected: Boolean, enabled: Boolean, section: HistorySection,
+    selectionMode: Boolean, checked: Boolean, onToggle: () -> Unit, onOpen: () -> Unit,
+    onRename: () -> Unit, onAssign: () -> Unit, onArchive: () -> Unit, onTrash: () -> Unit,
+    onRestore: () -> Unit, onDelete: () -> Unit, onExport: () -> Unit) {
     var actions by remember { mutableStateOf(false) }
     Surface(
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        color = if (selected || checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable(enabled = enabled, onClick = onOpen).padding(horizontal = 12.dp, vertical = 10.dp)) {
-                Text(chat.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (chat.parentId != null) Text(stringResource(R.string.forked_chat), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).combinedClickable(enabled = enabled, onLongClick = onToggle,
+                onLongClickLabel = stringResource(R.string.history_select),
+                onClick = if (selectionMode || section == HistorySection.TRASH) onToggle else onOpen)
+                .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (selectionMode) {
+                    Checkbox(checked = checked, onCheckedChange = null)
+                    Spacer(Modifier.width(10.dp))
+                }
+                Column {
+                    Text(chat.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (chat.parentId != null) Text(stringResource(R.string.forked_chat), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            Box {
-                IconButton(onClick = { actions = true }, enabled = enabled, modifier = Modifier.size(42.dp)) {
+            if (!selectionMode) Box {
+                IconButton(onClick = { actions = true }, enabled = enabled) {
                     Icon(Icons.Default.MoreVert, stringResource(R.string.chat_tools), Modifier.size(20.dp))
                 }
                 DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.rename_chat)) }, onClick = { actions = false; onRename() })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.assign_project)) }, onClick = { actions = false; onAssign() })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.export_chat)) }, onClick = { actions = false; onExport() })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.remove_chat), color = MaterialTheme.colorScheme.error) },
-                        onClick = { actions = false; onDelete() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.history_select)) }, onClick = { actions = false; onToggle() })
+                    if (section != HistorySection.TRASH) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.rename_chat)) }, onClick = { actions = false; onRename() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.assign_project)) }, onClick = { actions = false; onAssign() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.export_chat)) }, onClick = { actions = false; onExport() })
+                    }
+                    HistoryActions(section, { actions = false }, onArchive, onTrash, onRestore, onDelete)
                 }
             }
         }

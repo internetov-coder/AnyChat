@@ -99,7 +99,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         prefs.edit().putBoolean("response_notifications", value).apply()
     }
     fun openNotificationChat(id: String) {
-        viewModelScope.launch { if (!mutableBusy.value && dao.conversation(id) != null) openChat(id) }
+        viewModelScope.launch {
+            if (dao.conversation(id)?.let { it.trashedAt == null } == true) openChat(id)
+        }
     }
     val providers = dao.observeProviders().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val conversations = dao.observeConversations().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -452,10 +454,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             if (initialId == null) restoreNewChatPreference(initialRevision)
             initialId?.let { id ->
                 val chat = dao.conversation(id)
-                if (selected.value == id && chat != null) {
+                if (selected.value == id && chat != null && chat.trashedAt == null) {
                     mutableDraft.value = chat.draft
                     mutableProfileId.value = chat.profileId
                     chat.providerId?.let { restoreModel(it, chat.model) { selected.value == id && modelSelectionRevision == initialRevision } }
+                } else if (selected.value == id) {
+                    openChat(null)
                 }
             }
         }
@@ -478,6 +482,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     fun openChat(id: String?) {
         if (mutableBusy.value || selected.value == id) return
+        if (id != null && conversations.value.any { it.id == id && it.trashedAt != null }) return
         val revision = ++modelSelectionRevision
         val previous = selected.value
         val previousDraft = mutableDraft.value
@@ -493,6 +498,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             persistDraft(previous, previousDraft)
             val chat = id?.let { dao.conversation(it) }
             if (selected.value != id) return@launch
+            if (id != null && (chat == null || chat.trashedAt != null)) {
+                openChat(null)
+                return@launch
+            }
             if (mutableDraft.value.isEmpty()) mutableDraft.value = chat?.draft ?: prefs.getString("new_draft", "").orEmpty()
             if (modelSelectionRevision == revision) {
                 if (id == null) restoreNewChatPreference(revision)
@@ -787,7 +796,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         mutableBusy.value = true
         generation = viewModelScope.launch {
             try {
-                val conversation = selected.value?.let { dao.conversation(it) } ?: Conversation(
+                val chatId = selected.value
+                val existing = chatId?.let { dao.conversation(it) }
+                if (chatId != null && (existing == null || existing.trashedAt != null)) return@launch
+                val conversation = existing ?: Conversation(
                     title = prompt.replace(Regex("\\s+"), " ").take(60).ifBlank { files.firstOrNull()?.name.orEmpty() },
                     providerId = config.id, model = config.model,
                     projectId = mutableProjectFilter.value, profileId = mutableProfileId.value,
@@ -894,7 +906,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         if (prompt.isBlank() && attachments[source.id].isNullOrEmpty()) return
         val branch = original.copy(id = UUID.randomUUID().toString(), title = prompt.take(60).ifBlank { original.title },
             parentId = original.id, forkedFromTurnId = source.id, updatedAt = System.currentTimeMillis(),
-            providerId = config.id, model = config.model, draft = "", profileId = mutableProfileId.value, legacyMetadata = null)
+            providerId = config.id, model = config.model, draft = "", profileId = mutableProfileId.value,
+            legacyMetadata = null, archived = false, trashedAt = null)
         val ids = mutableMapOf<Long, Long>()
         val pending = db.withTransaction {
             dao.saveConversation(branch)
@@ -1147,21 +1160,61 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun removeConversation(id: String) {
-        if (mutableBusy.value || mutableImporting.value) return
-        viewModelScope.launch {
-            val files = (dao.turns(id).mapNotNull { it.imagePath } + dao.variantImages(id)).distinct()
+    fun archiveChats(ids: Set<String>, archived: Boolean) = changeHistory(ids) { batch ->
+        dao.archiveConversations(batch, archived)
+    }
+
+    fun trashChats(ids: Set<String>) = changeHistory(ids, closeSelected = true) { batch ->
+        dao.trashConversations(batch, System.currentTimeMillis())
+    }
+
+    fun restoreChats(ids: Set<String>) = changeHistory(ids) { batch -> dao.restoreConversations(batch) }
+
+    fun deleteTrashedChats(ids: Set<String>) = changeHistory(ids, closeSelected = true, transactional = false) { batch ->
+        for (id in batch) {
+            if (dao.conversation(id)?.trashedAt == null) continue
+            val files = (dao.turnImages(id) + dao.variantImages(id)).distinct()
             val attached = (dao.chatAttachments(id) + dao.draftAttachments(draftKey(id))).map { it.path }
-            db.withTransaction {
-                dao.deleteDraftAttachments(draftKey(id))
-                dao.deleteConversation(id)
+            withContext(NonCancellable) {
+                db.withTransaction {
+                    dao.detachConversationBranches(id)
+                    dao.deleteDraftAttachments(draftKey(id))
+                    dao.deleteConversation(id)
+                }
+                deleteUnusedAttachments(attached)
+                agent.dao.deleteConversationSteps(id)
+                for (path in files) {
+                    if (dao.imageReferences(path) == 0) withContext(Dispatchers.IO) { File(path).delete() }
+                }
+                prefs.edit().remove(agentKey(id)).apply()
             }
-            deleteUnusedAttachments(attached)
-            agent.dao.deleteConversationSteps(id)
-            for (path in files) {
-                if (dao.imageReferences(path) == 0) withContext(Dispatchers.IO) { File(path).delete() }
+        }
+    }
+
+    private fun changeHistory(
+        ids: Set<String>, closeSelected: Boolean = false, transactional: Boolean = true,
+        change: suspend (List<String>) -> Unit,
+    ) {
+        if (ids.isEmpty() || mutableBusy.value || mutableImporting.value) return
+        mutableBusy.value = true
+        viewModelScope.launch {
+            val current = selected.value?.takeIf { closeSelected && it in ids }
+            try {
+                if (current != null) {
+                    draftJob?.cancel()
+                    persistDraft(current, mutableDraft.value)
+                }
+                val batches = ids.chunked(400)
+                if (transactional) db.withTransaction { batches.forEach { change(it) } }
+                else batches.forEach { change(it) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutableNotice.value = WorkspaceNotice.SAVE_FAILED
+            } finally {
+                mutableBusy.value = false
+                if (current != null && selected.value == current) openChat(null)
             }
-            if (selected.value == id) openChat(null)
         }
     }
 

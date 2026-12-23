@@ -47,6 +47,8 @@ data class Conversation(
     val forkedFromTurnId: Long? = null,
     @ColumnInfo(defaultValue = "''") val draft: String = "",
     val legacyMetadata: String? = null,
+    @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
+    val trashedAt: Long? = null,
 )
 
 @Entity(tableName = "chat_projects")
@@ -225,6 +227,14 @@ interface ConversationDao {
     suspend fun conversation(id: String): Conversation?
     @Upsert suspend fun saveConversation(conversation: Conversation)
     @Query("DELETE FROM conversations WHERE id = :id") suspend fun deleteConversation(id: String)
+    @Query("UPDATE conversations SET archived = :archived WHERE id IN (:ids) AND trashedAt IS NULL")
+    suspend fun archiveConversations(ids: List<String>, archived: Boolean)
+    @Query("UPDATE conversations SET trashedAt = :now WHERE id IN (:ids) AND trashedAt IS NULL")
+    suspend fun trashConversations(ids: List<String>, now: Long)
+    @Query("UPDATE conversations SET trashedAt = NULL WHERE id IN (:ids) AND trashedAt IS NOT NULL")
+    suspend fun restoreConversations(ids: List<String>)
+    @Query("UPDATE conversations SET parentId = NULL, forkedFromTurnId = NULL WHERE parentId = :id")
+    suspend fun detachConversationBranches(id: String)
     @Query("UPDATE conversations SET draft = :draft WHERE id = :id")
     suspend fun saveDraft(id: String, draft: String)
     @Query("UPDATE conversations SET title = :title WHERE id = :id")
@@ -302,6 +312,8 @@ interface ConversationDao {
     suspend fun variant(turnId: Long, index: Int): AnswerVariant?
     @Query("SELECT * FROM answer_variants WHERE turnId = :turnId ORDER BY variantIndex")
     suspend fun variants(turnId: Long): List<AnswerVariant>
+    @Query("SELECT imagePath FROM turns WHERE conversationId = :id AND imagePath IS NOT NULL")
+    suspend fun turnImages(id: String): List<String>
     @Query("SELECT imagePath FROM answer_variants WHERE imagePath IS NOT NULL AND turnId IN (SELECT id FROM turns WHERE conversationId = :id)")
     suspend fun variantImages(id: String): List<String>
     @Query("SELECT * FROM attachments WHERE draftKey = :key ORDER BY name COLLATE NOCASE")
@@ -338,7 +350,7 @@ interface ConversationDao {
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class], version = 11, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class], version = 12, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -442,8 +454,14 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_usage_records_recordedAt ON usage_records(recordedAt)")
             }
         }
+        private val migration11To12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN trashedAt INTEGER")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12).build()
     }
 }
