@@ -49,6 +49,7 @@ data class PromptMessage(
     val toolCallId: String? = null,
     val toolName: String? = null,
     val reasoning: String? = null,
+    val replay: List<ReplayItem> = emptyList(),
 )
 data class TokenUsage(
     val input: Long? = null,
@@ -72,6 +73,7 @@ data class StreamUpdate(
     val thinking: String = "",
     val usage: TokenUsage = TokenUsage(),
     val tools: List<ToolDelta> = emptyList(),
+    val replay: List<ReplayItem> = emptyList(),
 )
 
 class ProviderFailure(val status: Int? = null, val detail: String = "") : Exception("Provider request failed")
@@ -93,10 +95,13 @@ internal fun jsonObject(block: JsonObject.() -> Unit) = JsonObject().apply(block
 internal fun jsonArray(items: Iterable<JsonElement>) = JsonArray().apply { items.forEach { add(it) } }
 
 private val reasoningFamilyPattern = Regex("(?i)(reasoner|thinking|qwen[34]|qwen-[34]|gpt-5|deepseek-(r1|v4|flash)|-r1|qwq|glm-4[.][567]|gemini-(2[.]5|3)|(^|[/ -])o[134](-|$))")
-internal fun isReasoningFamily(model: String): Boolean = reasoningFamilyPattern.containsMatchIn(model)
+private val adaptiveClaude = Regex("(?i)claude[-.](?:(?:opus|sonnet|haiku|fable|mythos)[-.])?(?:4[-.][6-9]|[5-9])(?:[-.]|$)")
+private val legacyThinkingClaude = Regex("(?i)claude[-.](?:3[-.]7|(?:opus|sonnet)[-.]4|haiku[-.]4[-.]5)(?:[-.]|$)")
+private fun usesAdaptiveThinking(model: String) = adaptiveClaude.containsMatchIn(model) || model.contains("claude-mythos-preview", true)
+internal fun isReasoningFamily(model: String): Boolean = reasoningFamilyPattern.containsMatchIn(model) || usesAdaptiveThinking(model) || legacyThinkingClaude.containsMatchIn(model)
 
 internal fun reasoningLevels(provider: ProviderConfig): List<String> {
-    if (provider.reasoningSupported == false || provider.model.isBlank() || provider.wireFormat == ProviderFormat.ANTHROPIC) return emptyList()
+    if (provider.reasoningSupported == false || provider.model.isBlank()) return emptyList()
     val declared = provider.reasoningLevels.split(',').filter { it.matches(Regex("[a-z][a-z0-9_-]{0,23}")) }.distinct()
     if (declared.isNotEmpty()) return declared
     val family = provider.model.lowercase().substringAfterLast('/')
@@ -113,7 +118,12 @@ internal fun reasoningLevels(provider: ProviderConfig): List<String> {
             provider.reasoningSupported == true || isReasoningFamily(family) || host.isNotEmpty() && host != "api.openai.com" -> listOf("low", "medium", "high")
             else -> emptyList()
         }
-        ProviderFormat.ANTHROPIC -> emptyList()
+        ProviderFormat.ANTHROPIC -> when {
+            usesAdaptiveThinking(family) -> listOf("low", "medium", "high") +
+                if (Regex("(?i)claude[-.](?:opus|sonnet)[-.]4[-.]6(?:[-.]|$)").containsMatchIn(family) || family.contains("mythos-preview")) listOf("max") else listOf("xhigh", "max")
+            legacyThinkingClaude.containsMatchIn(family) || provider.reasoningSupported == true -> listOf("none", "low", "medium", "high")
+            else -> emptyList()
+        }
     }
 }
 
@@ -265,7 +275,13 @@ object ProviderProtocol {
                     if (message.role == "tool") listOf(jsonObject {
                         addProperty("type", "function_call_output"); addProperty("call_id", message.toolCallId); addProperty("output", message.content)
                     }) else buildList {
-                        if (message.content.isNotBlank() || message.attachments.isNotEmpty() || message.toolCalls.isEmpty()) {
+                        val replay = if (message.role == "assistant") message.replay.mapNotNull { validatedReplay(format, it) }.sortedBy { it.index } else emptyList()
+                        val replayedText = replay.filter { it.payload.str("type") == "message" }.joinToString("") { item ->
+                            item.payload.field("content").arr().joinToString("") { part -> part.obj().str("text") ?: part.obj().str("refusal").orEmpty() }
+                        }
+                        val matches = replayedText.isNotEmpty() && replayedText == message.content
+                        addAll(replay.filter { it.payload.str("type") == "reasoning" || matches }.map { it.payload })
+                        if (!matches && (message.content.isNotBlank() || message.attachments.isNotEmpty() || message.toolCalls.isEmpty() && replay.isEmpty())) {
                             add(jsonObject { addProperty("role", message.role); add("content", encodeContent(format, message)) })
                         }
                         message.toolCalls.forEach { call -> add(jsonObject {
@@ -283,8 +299,23 @@ object ProviderProtocol {
             }
             ProviderFormat.ANTHROPIC -> jsonObject {
                 addProperty("model", model)
-                addProperty("max_tokens", 8192)
+                val limit = options.maxOutputTokens ?: 8192
+                addProperty("max_tokens", limit)
                 addProperty("stream", true)
+                if (effort.isNotBlank()) {
+                    if (usesAdaptiveThinking(model)) {
+                        if (effort != "none") {
+                            add("thinking", jsonObject { addProperty("type", "adaptive") })
+                            val level = when (effort) { "minimal" -> "low"; "ultra" -> "max"; else -> effort }
+                            add("output_config", jsonObject { addProperty("effort", level) })
+                        }
+                    } else if (effort == "none") add("thinking", jsonObject { addProperty("type", "disabled") })
+                    else {
+                        if (limit <= 1024) throw ProviderFailure(detail = "Extended thinking needs more than 1024 output tokens")
+                        val budget = when (effort) { "minimal", "low" -> 1024; "medium" -> 2048; "high" -> 4096; else -> 8192 }
+                        add("thinking", jsonObject { addProperty("type", "enabled"); addProperty("budget_tokens", minOf(budget, limit - 1)) })
+                    }
+                }
                 val system = messages.filter { it.role == "system" }.joinToString("\n") { it.content }
                 if (system.isNotEmpty()) addProperty("system", system)
                 add("messages", jsonArray(groupToolMessages(messages.filter { it.role != "system" }).map { group ->
@@ -293,8 +324,9 @@ object ProviderProtocol {
                         addProperty("role", if (message.role == "assistant") "assistant" else "user")
                         if (message.role == "tool") add("content", jsonArray(group.map { result -> jsonObject {
                             addProperty("type", "tool_result"); addProperty("tool_use_id", result.toolCallId); addProperty("content", result.content)
-                        } })) else if (message.toolCalls.isNotEmpty()) {
+                        } })) else if (message.role == "assistant" && (message.toolCalls.isNotEmpty() || message.replay.isNotEmpty())) {
                             val content = mutableListOf<JsonElement>()
+                            content.addAll(message.replay.mapNotNull { validatedReplay(format, it) }.sortedBy { it.index }.map { it.payload })
                             if (message.content.isNotBlank()) content.add(jsonObject { addProperty("type", "text"); addProperty("text", message.content) })
                             message.toolCalls.forEach { call -> content.add(jsonObject {
                                 addProperty("type", "tool_use"); addProperty("id", call.id); addProperty("name", call.name)
@@ -364,7 +396,9 @@ object ProviderProtocol {
                     options.maxOutputTokens?.let { generation.addProperty("maxOutputTokens", it) }
                 }
             } else {
-                options.temperature?.let { addProperty("temperature", it) }
+                if (format != ProviderFormat.ANTHROPIC || !usesAdaptiveThinking(model) && (effort.isBlank() || effort == "none")) {
+                    options.temperature?.let { addProperty("temperature", it) }
+                }
                 options.maxOutputTokens?.let { limit -> addProperty(when (format) {
                     ProviderFormat.OPENAI -> "max_completion_tokens"
                     ProviderFormat.RESPONSES -> "max_output_tokens"
@@ -508,7 +542,7 @@ class ProtocolStream(private val format: ProviderFormat) {
         if (plain || type == "response.completed" || type == "response.incomplete") {
             completed = true
             if (type == "response.incomplete" || response.str("status") == "incomplete") truncatedTools = true
-            if (!hasText) text = response.field("output").arr().joinToString("") { item ->
+            if (!hasText) text = response.field("output").arr().filter { it.obj().str("type") in listOf(null, "message") }.joinToString("") { item ->
                 item.obj().field("content").arr().joinToString("") { part ->
                     part.obj().str("text") ?: part.obj().str("refusal") ?: ""
                 }
@@ -532,11 +566,16 @@ class ProtocolStream(private val format: ProviderFormat) {
                 if (row.str("type") == "function_call") calls.add(ToolDelta(i, row.str("call_id"), row.str("name"), row.str("arguments"), true))
             }
         }
+        val replay = if (plain || type == "response.completed" || type == "response.incomplete") {
+            response.field("output").arr().mapIndexedNotNull { i, output -> output.obj()?.let { validatedReplay(format, ReplayItem(i, it)) } }
+        } else if (type == "response.output_item.done" && item != null) listOfNotNull(validatedReplay(format, ReplayItem(index, item))) else emptyList()
         val usage = response.field("usage").obj()
         return StreamUpdate(text, thinking, TokenUsage(usage.long("input_tokens"), usage.long("output_tokens"),
             usage.field("output_tokens_details").obj().long("reasoning_tokens"),
-            usage.field("input_tokens_details").obj().long("cached_tokens") ?: usage.long("cached_tokens")), calls)
+            usage.field("input_tokens_details").obj().long("cached_tokens") ?: usage.long("cached_tokens")), calls, replay)
     }
+
+    private val anthropicReasoning = AnthropicReplayCollector()
 
     private fun anthropic(root: JsonObject, plain: Boolean): StreamUpdate {
         val type = root.str("type")
@@ -559,8 +598,10 @@ class ProtocolStream(private val format: ProviderFormat) {
                 "input_json_delta" -> calls.add(ToolDelta(index, arguments = row.str("partial_json")))
             }
         }
+        val replay = if (plain) blocks.mapIndexedNotNull { i, block -> block.obj()?.let { validatedReplay(format, ReplayItem(i, it)) } }
+            else anthropicReasoning.accept(root)
         return StreamUpdate(text, thinking, TokenUsage(input, usage.long("output_tokens"),
-            usage.field("output_tokens_details").obj().long("thinking_tokens"), usage.long("cache_read_input_tokens")), calls)
+            usage.field("output_tokens_details").obj().long("thinking_tokens"), usage.long("cache_read_input_tokens")), calls, replay)
     }
 
     private fun providerError(error: JsonObject): ProviderFailure {

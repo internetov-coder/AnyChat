@@ -1,27 +1,26 @@
 # AnyChat native migration
 
-This standalone Android module is a Kotlin/Jetpack Compose migration preview with a native conversation engine. The existing Flutter app remains the production app.
+AnyChat's native preview uses Kotlin, Jetpack Compose, Room and a Rust math kernel. The Flutter app is still the production release. The preview application ID is `com.anychat.app.nativepreview`, so both apps can coexist on the same device.
 
 ## Preview features
 
-- Material 3 Expressive theme, system/dark/light appearance and Android dynamic colors.
-- English, Russian and Ukrainian resources.
-- Provider and model management, OpenAI Chat Completions and Responses, Anthropic, and Gemini text streaming, and OpenAI-compatible image generation.
-- Encrypted provider credentials, local native conversations, cancellation, retry, and usage display.
-- Chat projects, searchable history, persistent drafts, edited-message forks, and personal assistant profiles with opt-in scoped memory notes.
-- Separate image model configuration, including the provider default, and original AnyChat assistant mark.
-- Persistent chat attachments and project documents, UTF-8/UTF-16 text and supported media parts.
-- Native Markdown, tables, code copy/export, diagrams, charts, fixed-bound mathematical plots, declarative interactive widgets, offline maps, and SVG.
-- Android speech recognition and on-demand response playback.
-- Agent mode with multi-step tool calls, Brave/Exa, Markdown skills, remote MCP tools, and explicitly selected workspace files. File modifications and MCP calls require approval.
-- Local chat history preview from AnyChat gzip backups (versions 1 and 2), with branch selection, usage, reasoning and attachment names.
-- Atomic imports into a separate Room database, deduplicated by the decoded archive checksum.
-- Bounded compressed/decoded input and attachment checksums. Individual message previews are limited to 128 Ki UTF-16 code units. The original backup is kept by the user and is needed for the future full migration.
-
-Imported Flutter history stays read-only in the preview. Newly created native chats support text and image generation. The preview includes embedded ARM64 PRoot, optional Chroot, local stdio MCP and explicitly confirmed Linux or root commands. Full legacy attachment restoration and background agent workflows remain migration work. The preview debug application ID is `com.anychat.app.nativepreview`, allowing it to coexist with the Flutter app.
+- Material 3 Expressive, system, light, dark, monochrome and dynamic colors. English, Russian and Ukrainian resources.
+- OpenAI Chat Completions and Responses, Anthropic Messages and Gemini GenerateContent with streaming, provider catalog capability metadata, native tool calls, reasoning and usage. Provider-issued continuation data is scoped to the originating provider and model.
+- OpenAI-compatible image generation and editing, Gemini image generation and editing, separate chat and image model selection, encrypted credentials.
+- Searchable activity-ordered conversations, projects, project documents, drafts, edited-message forks, alternative answers, retry and cancellation.
+- Personal assistant profiles with per-profile provider/model preferences, generation options, tool permissions and opt-in scoped memory.
+- Persistent chat attachments, text previews and supported media, incoming Android share and text-processing intents, image saving and sharing.
+- Markdown, LaTeX, code copy/export, Mermaid, SVG, charts, heatmaps, mathematical plots, interactive declarative components and offline maps with zoom and marker details.
+- Android push-to-talk voice conversation with transcript review and response playback.
+- Multi-step agent tool calls, Brave/Exa web search, Markdown skills, remote HTTP/SSE and local stdio MCP, and access to a user-selected workspace. File changes and external tool execution use explicit approvals.
+- ARM64 PRoot and optional Chroot support. Environment availability depends on the physical device.
+- Scheduled text prompts with Android notifications, private sessions with temporary attachments, and native workspace backup/restore. Workspace archives exclude provider credentials and connection configuration.
+- Transactional import of Flutter gzip backups (versions 1 and 2), including editable chats, branches, alternative answers, projects and attachments. Imports are deduplicated by archive checksum.
 
 ## Build and validation
 
-The Native Preview workflow runs JVM tests, Android lint and a debug APK build on GitHub Actions. Download the `AnyChat-native-preview` artifact to install it on a physical Android device. Android 7.0/API 24 and later are supported.
+The [Native Preview workflow](https://github.com/internetov-coder/AnyChat/actions/workflows/native-preview.yml) runs JVM tests, Android lint, Rust tests and compilation for three Android ABIs, and a signed debug APK build. Download the `AnyChat-native-preview` artifact for physical-device testing. Android 7.0/API 24 and later are supported.
 
-Native toolchain: JDK 21 for Gradle, JVM 17 target, Gradle 9.6.0, Android SDK 37.0. The project uses the repository's MIT license. See [the migration parity matrix](../docs/kotlin-migration-parity.md). The Rust math kernel is built for three Android ABIs by CI and evaluates bounded declarative expressions locally.
+The current migration maintains CI-validated preview builds. End-to-end verification of the complete feature set on physical devices, production data migration and the release cutover are pending.
+
+Native toolchain: JDK 21 for Gradle, JVM 17 target, Gradle 9.6.0, Android SDK 37.0. The project uses the repository's MIT license. See [the migration parity matrix](../docs/kotlin-migration-parity.md).

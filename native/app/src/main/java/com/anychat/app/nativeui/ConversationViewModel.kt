@@ -50,6 +50,10 @@ import com.anychat.app.nativeui.network.ProviderApi
 import com.anychat.app.nativeui.network.ProviderFailure
 import com.anychat.app.nativeui.network.StreamUpdate
 import com.anychat.app.nativeui.network.TokenUsage
+import com.anychat.app.nativeui.network.ReasoningReplay
+import com.anychat.app.nativeui.network.ReplayItem
+import com.anychat.app.nativeui.network.decodeReplay
+import com.anychat.app.nativeui.network.encodeReplay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -775,7 +779,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     dao.saveVariant(AnswerVariant.from(old))
                     val next = old.copy(content = "", reasoning = "", imagePath = null, status = "streaming", model = if (old.imageRequest) config.imageModel.ifBlank { null } else config.model,
                         inputTokens = 0, outputTokens = 0, reasoningTokens = 0, cachedTokens = 0, error = null,
-                        variantIndex = old.variantCount, variantCount = old.variantCount + 1, contextTokens = null, contextSource = null)
+                        variantIndex = old.variantCount, variantCount = old.variantCount + 1, contextTokens = null, contextSource = null, replayJson = null)
                     dao.updateTurn(next)
                     next
                 }
@@ -866,7 +870,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private suspend fun generate(pending: Turn, config: ProviderConfig, prompt: String) {
-        var collector = ResponseCollector(pending.id, mutableLive)
+        var collector = ResponseCollector(pending.id, mutableLive, config.wireFormat)
         var activeAgent: PreparedAgent? = null
         var result = pending
         var status = "complete"
@@ -885,7 +889,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val previousSteps = agent.dao.steps(pending.conversationId).filter { it.turnId < pending.id }
                 val stepTurnIds = previousSteps.mapTo(hashSetOf()) { it.turnId }
                 val rows = dao.turns(pending.conversationId)
-                    .filter { it.id < pending.id && !it.imageRequest && (it.role == "user" || it.content.isNotBlank() || it.id in stepTurnIds) }
+                    .filter { it.id < pending.id && !it.imageRequest && (it.role == "user" || it.content.isNotBlank() || it.replayJson != null || it.id in stepTurnIds) }
                 val conversation = dao.conversation(pending.conversationId)
                 val project = conversation?.projectId?.let { dao.project(it) }
                 val profile = conversation?.profileId?.let { dao.profile(it) }
@@ -921,7 +925,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         val files = byTurn[turn.id].orEmpty() + if (turn.id == lastUser) documents else emptyList()
                         PromptMessage(if (turn.role == "tool") "assistant" else turn.role,
                             if (turn.role == "tool") "Historical tool result:\n${turn.content}" else turn.content,
-                            files.mapNotNull { preparedFiles[it.id] }, reasoning = turn.reasoning.takeIf { turn.role == "assistant" })
+                            files.mapNotNull { preparedFiles[it.id] }, reasoning = turn.reasoning.takeIf { turn.role == "assistant" && turn.contextSource == contextSource(config) },
+                            replay = if (turn.role == "assistant" && turn.contextSource == contextSource(config)) decodeReplay(config.wireFormat, turn.replayJson) else emptyList())
                     }
                 }
                 val enabled = mutableAgentEnabled.value
@@ -942,18 +947,24 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val toolNames = prepared?.definitions.orEmpty().mapTo(hashSetOf()) { it.name }
                 for ((index, message) in history.withIndex()) {
                     val row = rows[index]
+                    var replayCompatible = true
                     if (row.role == "assistant") {
                         for (step in oldSteps[row.id to row.variantIndex].orEmpty()) {
                             val calls = step.calls()
                             val outcomes = step.results()
-                            if (calls.isEmpty() || calls.map { it.id }.toSet() != outcomes.map { it.id }.toSet()) continue
+                            if (calls.isEmpty() || calls.map { it.id }.toSet() != outcomes.map { it.id }.toSet()) {
+                                replayCompatible = false
+                                continue
+                            }
                             if (toolNames.isNotEmpty() && row.contextSource == contextSource(config) && calls.all { it.name in toolNames }) {
-                                context.add(PromptMessage("assistant", step.text, toolCalls = calls, reasoning = step.reasoning))
+                                context.add(PromptMessage("assistant", step.text, toolCalls = calls, reasoning = step.reasoning,
+                                    replay = if (step.replaySource == contextSource(config)) decodeReplay(config.wireFormat, step.replayJson) else emptyList()))
                                 outcomes.forEach { output ->
                                     context.add(PromptMessage("tool", output.output, toolCallId = output.id,
                                         toolName = calls.first { it.id == output.id }.name))
                                 }
                             } else {
+                                replayCompatible = false
                                 val summary = step.text + outcomes.joinToString("\n") { output ->
                                     "\nPrevious tool result (${output.name}):\n${output.output.take(12_000)}"
                                 }
@@ -961,23 +972,25 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                             }
                         }
                     }
-                    if (message.role == "user" || message.content.isNotBlank() || message.attachments.isNotEmpty()) context.add(message)
+                    val finalMessage = if (replayCompatible) message else message.copy(replay = emptyList())
+                    if (finalMessage.role == "user" || finalMessage.content.isNotBlank() || finalMessage.attachments.isNotEmpty() || finalMessage.replay.isNotEmpty()) context.add(finalMessage)
                 }
                 var accumulated = TokenUsage()
                 var lastRequestUsage = TokenUsage()
                 for (step in 0 until 15) {
-                    collector = ResponseCollector(pending.id, mutableLive, accumulated, lastRequestUsage)
+                    collector = ResponseCollector(pending.id, mutableLive, config.wireFormat, accumulated, lastRequestUsage)
                     val calls = api.chat(config, key, context, prepared?.definitions.orEmpty(), options, collector::accept)
                     val snapshot = collector.snapshot()
+                    val replay = collector.replayItems()
                     accumulated = snapshot.usage
                     lastRequestUsage = snapshot.requestUsage
                     if (calls.isEmpty()) break
                     if (prepared == null || prepared.definitions.isEmpty()) throw ProviderFailure(detail = "Model requested unavailable tools")
                     if (calls.size > 12) throw ProviderFailure(detail = "Too many tool calls")
                     val record = AgentStep(pending.conversationId, pending.id, pending.variantIndex, step,
-                        snapshot.reasoning, snapshot.text, agent.saveJson(calls), "[]")
+                        snapshot.reasoning, snapshot.text, agent.saveJson(calls), "[]", encodeReplay(replay), contextSource(config))
                     agent.dao.saveStep(record)
-                    collector = ResponseCollector(pending.id, mutableLive, accumulated, lastRequestUsage)
+                    collector = ResponseCollector(pending.id, mutableLive, config.wireFormat, accumulated, lastRequestUsage)
                     mutableLive.value = collector.snapshot()
                     val results = try {
                         coroutineScope { calls.map { call -> async { prepared.execute(call) } }.awaitAll() }
@@ -990,7 +1003,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         throw cancelled
                     }
                     agent.dao.saveStep(record.copy(resultsJson = agent.saveResults(results)))
-                    context.add(PromptMessage("assistant", snapshot.text, toolCalls = calls, reasoning = snapshot.reasoning))
+                    context.add(PromptMessage("assistant", snapshot.text, toolCalls = calls, reasoning = snapshot.reasoning, replay = replay))
                     results.forEach { output ->
                         context.add(PromptMessage("tool", output.output, toolCallId = output.id,
                             toolName = calls.first { it.id == output.id }.name))
@@ -1021,6 +1034,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 reasoningTokens = snapshot.usage.reasoning ?: 0, cachedTokens = snapshot.usage.cached ?: 0,
                 contextTokens = if (!pending.imageRequest) snapshot.requestUsage.input?.let { input -> safeTokenSum(input, snapshot.requestUsage.output ?: 0) } else null,
                 contextSource = if (!pending.imageRequest) contextSource(config) else null,
+                replayJson = if (!pending.imageRequest && status == "complete") encodeReplay(collector.replayItems()) else null,
             )
             withContext(NonCancellable) {
                 db.withTransaction {
@@ -1153,14 +1167,16 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private class ResponseCollector(private val id: Long, private val flow: MutableStateFlow<LiveTurn?>,
-        private val previousUsage: TokenUsage = TokenUsage(), private val previousRequestUsage: TokenUsage = TokenUsage()) {
+        format: ProviderFormat, private val previousUsage: TokenUsage = TokenUsage(), private val previousRequestUsage: TokenUsage = TokenUsage()) {
         private val text = StringBuilder()
         private val reasoning = StringBuilder()
+        private val replay = ReasoningReplay(format)
         private var usage = TokenUsage()
         private var lastPublish = 0L
 
         @Synchronized fun accept(update: StreamUpdate) {
             usage = usage.merge(update.usage)
+            replay.accept(update.replay)
             val remaining = 512 * 1024 - text.length - reasoning.length
             if (update.text.length + update.thinking.length > remaining) {
                 val textPart = update.text.take(remaining)
@@ -1176,6 +1192,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 lastPublish = now
             }
         }
+
+        @Synchronized fun replayItems(): List<ReplayItem> = replay.snapshot()
 
         @Synchronized fun snapshot() = LiveTurn(id, text.toString(), reasoning.toString(), previousUsage + usage, if (usage.input != null) usage else previousRequestUsage)
     }

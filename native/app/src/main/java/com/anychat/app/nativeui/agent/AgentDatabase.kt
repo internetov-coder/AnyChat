@@ -52,6 +52,8 @@ data class AgentStep(
     val text: String,
     val callsJson: String,
     val resultsJson: String,
+    val replayJson: String? = null,
+    val replaySource: String? = null,
 )
 
 @Dao
@@ -75,7 +77,7 @@ interface AgentDao {
     @Query("DELETE FROM agent_steps WHERE conversationId = :id") suspend fun deleteConversationSteps(id: String)
 }
 
-@Database(entities = [AgentPreferences::class, Skill::class, McpServer::class, AgentStep::class], version = 2, exportSchema = true)
+@Database(entities = [AgentPreferences::class, Skill::class, McpServer::class, AgentStep::class], version = 3, exportSchema = true)
 abstract class AgentDatabase : RoomDatabase() {
     abstract fun dao(): AgentDao
     companion object {
@@ -89,7 +91,13 @@ abstract class AgentDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE mcp_servers ADD COLUMN argumentsJson TEXT NOT NULL DEFAULT '[]'")
             }
         }
+        private val migration2To3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agent_steps ADD COLUMN replayJson TEXT")
+                db.execSQL("ALTER TABLE agent_steps ADD COLUMN replaySource TEXT")
+            }
+        }
         fun open(context: Context): AgentDatabase = Room.databaseBuilder(context, AgentDatabase::class.java, "anychat-agents.db")
-            .addMigrations(migration1To2).build()
+            .addMigrations(migration1To2, migration2To3).build()
     }
 }

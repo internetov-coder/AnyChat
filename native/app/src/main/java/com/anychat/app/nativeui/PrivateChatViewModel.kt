@@ -15,6 +15,8 @@ import com.anychat.app.nativeui.network.PromptMessage
 import com.anychat.app.nativeui.network.ProviderApi
 import com.anychat.app.nativeui.network.ProviderFailure
 import com.anychat.app.nativeui.network.TokenUsage
+import com.anychat.app.nativeui.network.ReplayItem
+import com.anychat.app.nativeui.network.ReasoningReplay
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +27,7 @@ internal data class PrivateAnswer(
     val content: String = "", val reasoning: String = "", val usage: TokenUsage = TokenUsage(),
     val status: String = "streaming", val model: String? = null, val error: String? = null, val image: String? = null,
     val source: String? = null,
+    val replay: List<ReplayItem> = emptyList(),
 )
 internal sealed interface PrivateEntry { val id: Long }
 internal data class PrivateUser(override val id: Long, val text: String, val files: List<StoredAttachment>, val imageRequest: Boolean, val imageSize: String) : PrivateEntry
@@ -32,11 +35,13 @@ internal data class PrivateAssistant(override val id: Long, val answers: List<Pr
     val answer: PrivateAnswer get() = answers[selected]
 }
 
-internal fun privateTextHistory(history: List<PrivateEntry>, files: Map<String, com.anychat.app.nativeui.network.PromptAttachment>): List<PromptMessage> =
+internal fun privateTextHistory(history: List<PrivateEntry>, files: Map<String, com.anychat.app.nativeui.network.PromptAttachment>, source: String? = null): List<PromptMessage> =
     listOf(PromptMessage("system", "Use complete fenced anychat-chart, anychat-math, mermaid, svg, or anychat-ui blocks when helpful. Use LaTeX for math.")) +
         history.mapNotNull { entry -> when (entry) {
             is PrivateUser -> if (entry.imageRequest) null else PromptMessage("user", entry.text, entry.files.mapNotNull { files[it.id] })
-            is PrivateAssistant -> entry.answer.takeIf { it.image == null && it.content.isNotBlank() }?.let { PromptMessage("assistant", it.content) }
+            is PrivateAssistant -> entry.answer.takeIf { it.image == null && (it.content.isNotBlank() || source != null && it.source == source && it.replay.isNotEmpty()) }?.let {
+                PromptMessage("assistant", it.content, replay = it.replay.takeIf { _ -> source != null && it.source == source }.orEmpty())
+            }
         } }
 
 /** A private session never uses Room, agent tools, profile memory, or persistent chat storage. */
@@ -205,6 +210,7 @@ internal class PrivateChatViewModel(application: Application) : AndroidViewModel
             var result = assistant.answer
             val text = StringBuilder()
             val reasoning = StringBuilder()
+            val replay = ReasoningReplay(config.wireFormat)
             var usage = TokenUsage()
             var status = "complete"
             try {
@@ -226,11 +232,12 @@ internal class PrivateChatViewModel(application: Application) : AndroidViewModel
                                 budget -= cost; storage.prompt(file, config)
                             } else storage.metadata(file, "File contents omitted due to the attachment budget.")
                         } }
-                        privateTextHistory(history, prepared)
+                        privateTextHistory(history, prepared, contextSource(config))
                     }
                     var published = 0L
                     val toolCalls = api.chat(config, key, messages) { update ->
                         usage = usage.merge(update.usage)
+                        replay.accept(update.replay)
                         val remaining = 512 * 1024 - text.length - reasoning.length
                         if (update.text.length + update.thinking.length > remaining) throw ProviderFailure(detail = "Response exceeds size limit")
                         text.append(update.text); reasoning.append(update.thinking)
@@ -248,7 +255,8 @@ internal class PrivateChatViewModel(application: Application) : AndroidViewModel
             finally {
                 if (session == id) {
                     val finished = result.copy(content = text.toString(), reasoning = reasoning.toString(), usage = usage, status = status,
-                        source = if (!user.imageRequest) contextSource(config) else null)
+                        source = if (!user.imageRequest) contextSource(config) else null,
+                        replay = if (!user.imageRequest && status == "complete") replay.snapshot() else emptyList())
                     val updated = assistant.answers.toMutableList().apply { set(assistant.selected, finished) }
                     mutableEntries.value = mutableEntries.value.dropLast(1) + assistant.copy(answers = updated)
                     mutableLive.value = null; mutableBusy.value = false

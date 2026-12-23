@@ -59,6 +59,8 @@ class ProviderApi {
         options: GenerationOptions, onUpdate: (StreamUpdate) -> Unit): List<ModelToolCall> {
         var emitted = false
         val callCollector = ToolCallCollector()
+        var includeEncryptedReasoning = provider.wireFormat == ProviderFormat.RESPONSES && provider.reasoningSupported != false &&
+            (provider.reasoningSupported == true || provider.reasoningEffort.isNotBlank() || isReasoningFamily(provider.model))
         suspend fun stream(includeUsage: Boolean, legacyMaxTokens: Boolean) {
             val format = provider.wireFormat
             val url = when (format) {
@@ -72,6 +74,9 @@ class ProviderApi {
                 (provider.reasoningSupported == true || provider.model.contains("gemini-2.5") || provider.model.contains("gemini-3"))
             val request = withContext(Dispatchers.Default) {
                 val body = ProviderProtocol.chatRequest(format, provider.model, messages, provider.reasoningEffort, includeUsage, includeThoughts, tools, options)
+                if (format == ProviderFormat.RESPONSES && includeEncryptedReasoning) {
+                    body.add("include", com.google.gson.JsonArray().apply { add("reasoning.encrypted_content") })
+                }
                 if (format == ProviderFormat.OPENAI && url.host == "api.deepseek.com" && provider.model.contains("deepseek", true) && provider.reasoningEffort.isNotBlank()) {
                     if (provider.reasoningEffort == "none") body.remove("reasoning_effort")
                     body.add("thinking", jsonObject { addProperty("type", if (provider.reasoningEffort == "none") "disabled" else "enabled") })
@@ -91,7 +96,7 @@ class ProviderApi {
                 val isJson = mediaType?.subtype?.contains("json", ignoreCase = true) == true ||
                     looksLikeJson(source)
                 fun emit(update: StreamUpdate) {
-                    emitted = emitted || update.text.isNotEmpty() || update.thinking.isNotEmpty() || update.tools.isNotEmpty()
+                    emitted = emitted || update.text.isNotEmpty() || update.thinking.isNotEmpty() || update.tools.isNotEmpty() || update.replay.isNotEmpty()
                     callCollector.accept(update.tools)
                     onUpdate(update)
                 }
@@ -115,8 +120,10 @@ class ProviderApi {
                 stream(includeUsage, legacyMaxTokens)
                 break
             } catch (failure: ProviderFailure) {
-                if (emitted || provider.wireFormat != ProviderFormat.OPENAI || failure.status !in listOf(400, 422)) throw failure
+                if (emitted || failure.status !in listOf(400, 422)) throw failure
                 when {
+                    provider.wireFormat == ProviderFormat.RESPONSES && includeEncryptedReasoning && failure.detail.contains("include", ignoreCase = true) -> includeEncryptedReasoning = false
+                    provider.wireFormat != ProviderFormat.OPENAI -> throw failure
                     includeUsage && failure.detail.contains("stream_options", ignoreCase = true) -> includeUsage = false
                     !legacyMaxTokens && options.maxOutputTokens != null && failure.detail.contains("max_completion_tokens", ignoreCase = true) -> legacyMaxTokens = true
                     else -> throw failure

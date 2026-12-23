@@ -117,6 +117,7 @@ data class Turn(
     val createdAt: Long? = System.currentTimeMillis(),
     val contextTokens: Long? = null,
     val contextSource: String? = null,
+    val replayJson: String? = null,
 )
 
 @Entity(
@@ -140,18 +141,19 @@ data class AnswerVariant(
     val error: String?,
     val contextTokens: Long? = null,
     val contextSource: String? = null,
+    val replayJson: String? = null,
 ) {
     fun applyTo(turn: Turn) = turn.copy(
         variantIndex = variantIndex, content = content, reasoning = reasoning, status = status,
         model = model, imagePath = imagePath, inputTokens = inputTokens, outputTokens = outputTokens,
         reasoningTokens = reasoningTokens, cachedTokens = cachedTokens, error = error,
-        contextTokens = contextTokens, contextSource = contextSource,
+        contextTokens = contextTokens, contextSource = contextSource, replayJson = replayJson,
     )
 
     companion object {
         fun from(turn: Turn) = AnswerVariant(turn.id, turn.variantIndex, turn.content, turn.reasoning, turn.status,
             turn.model, turn.imagePath, turn.inputTokens, turn.outputTokens, turn.reasoningTokens, turn.cachedTokens, turn.error,
-            turn.contextTokens, turn.contextSource)
+            turn.contextTokens, turn.contextSource, turn.replayJson)
     }
 }
 
@@ -305,7 +307,7 @@ interface ConversationDao {
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class], version = 8, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class], version = 9, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -389,8 +391,14 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE providers ADD COLUMN chatSupported INTEGER")
             }
         }
+        private val migration8To9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE turns ADD COLUMN replayJson TEXT")
+                db.execSQL("ALTER TABLE answer_variants ADD COLUMN replayJson TEXT")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9).build()
     }
 }
