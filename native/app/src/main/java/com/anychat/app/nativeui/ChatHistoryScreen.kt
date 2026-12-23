@@ -261,29 +261,34 @@ private fun highlighted(text: String, term: String, color: Color): AnnotatedStri
 }
 
 @Composable
-internal fun ConversationBadge(id: String, size: Dp) {
-    val number = id.hashCode().toUInt()
+internal fun ConversationBadge(chat: Conversation, size: Dp, appearance: ChatBadge = ChatBadge.resolve(chat.id, chat.badge)) {
     val colors = MaterialTheme.colorScheme
-    val (background, foreground) = when (number % 6u) {
-        0u -> Color(0xFF184F72) to Color(0xFFB7E5FF)
-        1u -> Color(0xFF45417B) to Color(0xFFE0D9FF)
-        2u -> Color(0xFF763C58) to Color(0xFFFFD8EA)
-        3u -> Color(0xFF235744) to Color(0xFFB1F1D2)
-        4u -> Color(0xFF70451F) to Color(0xFFFFDEB6)
+    val (background, foreground) = when (appearance.tone) {
+        0 -> Color(0xFF184F72) to Color(0xFFB7E5FF)
+        1 -> Color(0xFF45417B) to Color(0xFFE0D9FF)
+        2 -> Color(0xFF763C58) to Color(0xFFFFD8EA)
+        3 -> Color(0xFF235744) to Color(0xFFB1F1D2)
+        4 -> Color(0xFF70451F) to Color(0xFFFFDEB6)
         else -> colors.primaryContainer to colors.onPrimaryContainer
     }
-    val shape = when ((number / 4u) % 3u) {
-        0u -> CircleShape
-        1u -> RoundedCornerShape(34)
+    val shape = when (appearance.shape) {
+        0 -> CircleShape
+        1 -> RoundedCornerShape(34)
+        3 -> RoundedCornerShape(topStartPercent = 16, topEndPercent = 48, bottomEndPercent = 16, bottomStartPercent = 48)
+        4 -> RoundedCornerShape(18)
         else -> RoundedCornerShape(topStartPercent = 48, topEndPercent = 24, bottomEndPercent = 48, bottomStartPercent = 24)
     }
     Surface(Modifier.size(size), shape = shape, color = background, contentColor = foreground) {
         Box(contentAlignment = Alignment.Center) {
-            when ((number / 12u) % 4u) {
-                0u -> Icon(painterResource(R.drawable.ic_chat_outline), null, Modifier.size(size * .48f))
-                1u -> Icon(Icons.Default.Star, null, Modifier.size(size * .48f))
-                2u -> Icon(Icons.Default.Edit, null, Modifier.size(size * .48f))
-                else -> Icon(Icons.Default.FavoriteBorder, null, Modifier.size(size * .48f))
+            val iconSize = Modifier.size(size * .48f)
+            when (appearance.icon) {
+                0 -> Icon(painterResource(R.drawable.ic_chat_outline), null, iconSize)
+                1 -> Icon(Icons.Default.Star, null, iconSize)
+                2 -> Icon(Icons.Default.Edit, null, iconSize)
+                3 -> Icon(Icons.Default.FavoriteBorder, null, iconSize)
+                4 -> Icon(painterResource(R.drawable.ic_folder_outline), null, iconSize)
+                5 -> Icon(Icons.Default.DateRange, null, iconSize)
+                else -> Icon(Icons.Default.Place, null, iconSize)
             }
         }
     }

@@ -43,6 +43,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -200,6 +202,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     LaunchedEffect(selected) { speech.stop() }
     var deleteChats by remember { mutableStateOf(emptySet<String>()) }
     var renameChat by remember { mutableStateOf<Conversation?>(null) }
+    var badgeChatId by rememberSaveable { mutableStateOf<String?>(null) }
     var assignChat by remember { mutableStateOf<Conversation?>(null) }
     var exportId by rememberSaveable { mutableStateOf<String?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -309,7 +312,10 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     title = {
                          if (screen == "chat" && current != null) {
                              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                 ConversationBadge(current.id, 38.dp)
+                                 IconButton(onClick = { badgeChatId = current.id }, enabled = !busy) {
+                                     val label = stringResource(R.string.chat_badge_title)
+                                     Box(Modifier.semantics { contentDescription = label }) { ConversationBadge(current, 38.dp) }
+                                 }
                                  Text(current.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                              }
                          } else if (screen == "chat" || screen == "private") {
@@ -376,7 +382,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                  DropdownMenuItem(text = { Text(stringResource(R.string.voice_conversation)) }, enabled = provider != null && !busy,
                                      onClick = { menu = false; imageMode = false; focus.clearFocus(); speech.stop(); voicePanel = true })
                                  if (current != null) {
-                                     HorizontalDivider()
+                                      HorizontalDivider()
+                                      DropdownMenuItem(text = { Text(stringResource(R.string.chat_badge_title)) }, enabled = !busy,
+                                          onClick = { menu = false; badgeChatId = current.id })
                                      ChatManagementItems(
                                          onRename = { menu = false; renameChat = current },
                                          onAssign = { menu = false; assignChat = current },
@@ -534,6 +542,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             confirmButton = { TextButton(onClick = { model.renameChat(target.id, title); renameChat = null }, enabled = title.isNotBlank()) { Text(stringResource(R.string.save)) } },
             dismissButton = { TextButton(onClick = { renameChat = null }) { Text(stringResource(R.string.cancel)) } })
     }
+    conversations.firstOrNull { it.id == badgeChatId && it.trashedAt == null }?.let { target ->
+        ChatBadgeEditor(target, onDismiss = { badgeChatId = null }, onSave = { value ->
+            badgeChatId = null
+            model.setChatBadge(target.id, value)
+        })
+    }
     assignChat?.let { target ->
         AlertDialog(onDismissRequest = { assignChat = null }, title = { Text(stringResource(R.string.assign_project)) },
             text = {
@@ -615,7 +629,7 @@ internal fun HistoryChatRow(chat: Conversation, enabled: Boolean, actionsEnabled
                 if (selectionMode) {
                     Checkbox(checked = checked, onCheckedChange = null)
                 } else {
-                    ConversationBadge(chat.id, 42.dp)
+                    ConversationBadge(chat, 42.dp)
                 }
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -516,6 +516,14 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     fun searchHistory(query: String) { mutableSearch.value = query }
 
+    fun setChatBadge(id: String, badge: String?) {
+        viewModelScope.launch {
+            try { dao.updateConversationBadge(id, badge) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { mutableNotice.value = WorkspaceNotice.SAVE_FAILED }
+        }
+    }
+
     fun filterProject(id: String?) {
         if (mutableProjectFilter.value == id) return
         mutableProjectFilter.value = id

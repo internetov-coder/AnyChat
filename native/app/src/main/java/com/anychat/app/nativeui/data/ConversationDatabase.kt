@@ -49,6 +49,7 @@ data class Conversation(
     val legacyMetadata: String? = null,
     @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
     val trashedAt: Long? = null,
+    val badge: String? = null,
 )
 
 data class HistoryPreview(val conversationId: String, val preview: String?, val matchId: Long?)
@@ -249,6 +250,8 @@ interface ConversationDao {
     suspend fun saveDraft(id: String, draft: String)
     @Query("UPDATE conversations SET title = :title WHERE id = :id")
     suspend fun renameConversation(id: String, title: String)
+    @Query("UPDATE conversations SET badge = :badge WHERE id = :id AND trashedAt IS NULL")
+    suspend fun updateConversationBadge(id: String, badge: String?)
     @Query("UPDATE conversations SET projectId = :project WHERE id = :id")
     suspend fun assignProject(id: String, project: String?)
     @Query("UPDATE conversations SET providerId = :providerId, model = :model WHERE id = :id")
@@ -386,7 +389,7 @@ interface ConversationDao {
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class], version = 13, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class], version = 14, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -502,8 +505,13 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE assistant_profiles ADD COLUMN badgeTone TEXT")
             }
         }
+        private val migration13To14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE conversations ADD COLUMN badge TEXT")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14).build()
     }
 }
