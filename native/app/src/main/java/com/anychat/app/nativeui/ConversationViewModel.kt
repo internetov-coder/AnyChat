@@ -255,10 +255,13 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     val activeProfileId = mutableProfileId.asStateFlow()
     private val mutableSearch = MutableStateFlow("")
     val search = mutableSearch.asStateFlow()
-    val searchResults = mutableSearch.debounce(180).flatMapLatest { query ->
-        if (query.isBlank()) dao.observeConversations()
-        else dao.searchConversations("%" + query.trim().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%")
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val historyPreviews = mutableSearch.debounce(180).flatMapLatest { query ->
+        val term = query.trim()
+        val pattern = term.takeIf { it.isNotEmpty() }?.let {
+            "%" + it.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+        }
+        dao.observeHistoryPreviews(term, pattern).map { rows -> term to rows.associate { it.conversationId to it.preview } }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "" to emptyMap())
     private val mutableDraft = MutableStateFlow(if (selected.value == null) prefs.getString("new_draft", "").orEmpty() else "")
     val draft = mutableDraft.asStateFlow()
     private var draftJob: Job? = null

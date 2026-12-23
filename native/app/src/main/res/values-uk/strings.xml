@@ -98,7 +98,7 @@
     <string name="image_result">Створене зображення</string>
     <string name="history_loading">Завантаження історії чату…</string>
     <string name="provider_list_empty">Провайдерів ще не додано</string>
-    <string name="chat_input_hint">Повідомлення моделі</string>
+    <string name="chat_input_hint">Запитайте будь-що</string>
     <string name="model_reasoning_supported">Підтримує міркування</string>
     <string name="model_reasoning_filter">Міркування</string>
     <string name="model_image_output_filter">Генерація зображень</string>
@@ -138,7 +138,7 @@
     <string name="choose_profile">Вибрати профіль</string>
     <string name="delete_profile">Видалити профіль</string>
     <string name="delete_profile_title">Видалити цей профіль?</string>
-    <string name="search_history">Пошук в історії</string>
+    <string name="search_history">Пошук у чатах і повідомленнях</string>
     <string name="no_results">Нічого не знайдено</string>
     <string name="rename_chat">Перейменувати чат</string>
     <string name="chat_title">Назва чату</string>

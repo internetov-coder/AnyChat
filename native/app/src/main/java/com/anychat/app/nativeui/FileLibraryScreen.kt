@@ -8,16 +8,20 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,7 +43,7 @@ private enum class LibraryFilter(val label: Int) {
 }
 
 @Composable
-internal fun FileLibraryScreen(model: ConversationViewModel, canAttach: Boolean, onAttach: (String) -> Unit) {
+internal fun FileLibraryScreen(model: ConversationViewModel, canAttach: Boolean, bottomSpace: Dp, onAttach: (String) -> Unit) {
     val source = remember(model) { model.fileLibrary() }
     val files by source.collectAsStateWithLifecycle(initialValue = emptyList())
     var query by rememberSaveable { mutableStateOf("") }
@@ -50,16 +54,21 @@ internal fun FileLibraryScreen(model: ConversationViewModel, canAttach: Boolean,
     }
     val context = LocalContext.current
     val failed = stringResource(R.string.open_file_failed)
-    Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(query, { query = it }, singleLine = true,
-            label = { Text(stringResource(R.string.library_search)) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().imePadding()) {
+        TextField(query, { query = it }, singleLine = true, placeholder = { Text(stringResource(R.string.library_search)) },
+            leadingIcon = { Icon(Icons.Default.Search, null) }, shape = CircleShape,
+            colors = TextFieldDefaults.colors(focusedContainerColor = colors.surfaceContainerHighest, unfocusedContainerColor = colors.surfaceContainerHighest,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             LibraryFilter.entries.forEach { option ->
-                FilterChip(filter == option, onClick = { filter = option }, label = { Text(stringResource(option.label)) })
+                FilterChip(filter == option, onClick = { filter = option }, shape = CircleShape, label = { Text(stringResource(option.label)) })
             }
         }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomSpace),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (shown.isEmpty()) item {
                 Text(stringResource(if (query.isBlank() && filter == LibraryFilter.ALL) R.string.library_empty else R.string.no_results),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)

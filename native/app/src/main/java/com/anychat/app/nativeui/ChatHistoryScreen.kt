@@ -1,0 +1,276 @@
+package com.anychat.app.nativeui
+
+import android.text.format.DateFormat
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.anychat.app.nativeui.data.AssistantProfile
+import com.anychat.app.nativeui.data.ChatProject
+import com.anychat.app.nativeui.data.Conversation
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Date
+
+internal val WorkspaceNavigationClearance = 88.dp
+
+internal enum class WorkspaceTab(val route: String, val label: Int) {
+    CHATS("home", R.string.history_chats), FILES("files", R.string.file_library), SETTINGS("settings", R.string.settings),
+}
+
+@Composable
+internal fun WorkspaceNavigation(
+    selected: WorkspaceTab, canCreate: Boolean, onSelect: (WorkspaceTab) -> Unit, onNewChat: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Surface(shape = CircleShape, color = colors.primaryContainer, shadowElevation = 4.dp) {
+            Row(Modifier.padding(6.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+                WorkspaceTab.entries.forEach { tab ->
+                    val label = stringResource(tab.label)
+                    val active = tab == selected
+                    val tint = if (active) colors.onPrimary else colors.onPrimaryContainer
+                    Row(Modifier.height(48.dp).clip(CircleShape).background(if (active) colors.primary else Color.Transparent)
+                        .selectable(selected = active, role = Role.Tab, onClick = { onSelect(tab) }).padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        when (tab) {
+                            WorkspaceTab.CHATS -> Icon(painterResource(R.drawable.ic_chat_outline), label.takeUnless { active }, tint = tint)
+                            WorkspaceTab.FILES -> Icon(painterResource(R.drawable.ic_folder_outline), label.takeUnless { active }, tint = tint)
+                            WorkspaceTab.SETTINGS -> Icon(Icons.Default.Settings, label.takeUnless { active }, tint = tint)
+                        }
+                        if (active) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(label, color = tint, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 92.dp))
+                        }
+                    }
+                }
+            }
+        }
+        FilledIconButton(onClick = onNewChat, enabled = canCreate, modifier = Modifier.size(56.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer)) {
+            Icon(Icons.Default.Edit, stringResource(R.string.new_chat))
+        }
+    }
+}
+
+@Composable
+internal fun HomeHistoryMenu(
+    profile: AssistantProfile?, onSection: (HistorySection) -> Unit, onProfiles: () -> Unit,
+    onProjects: () -> Unit, onPrivate: () -> Unit, canOpenPrivate: Boolean,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        val label = stringResource(R.string.chat_tools)
+        IconButton(onClick = { expanded = true }, modifier = Modifier.semantics { contentDescription = label }) {
+            AnyChatMark(38.dp, profile = profile)
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            HistorySection.entries.forEach { section ->
+                DropdownMenuItem(text = { Text(stringResource(section.label)) }, onClick = { expanded = false; onSection(section) })
+            }
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text(stringResource(R.string.assistant_profiles)) }, onClick = { expanded = false; onProfiles() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.projects)) }, onClick = { expanded = false; onProjects() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.private_chat)) }, enabled = canOpenPrivate,
+                onClick = { expanded = false; onPrivate() })
+        }
+    }
+}
+
+@Composable
+internal fun ChatHistoryScreen(
+    model: ConversationViewModel, section: HistorySection, chats: List<Conversation>, projects: List<ChatProject>,
+    projectFilter: String?, query: String, state: LazyListState, marks: Set<String>, busy: Boolean, activeChat: String?,
+    bottomSpace: Dp, onQuery: (String) -> Unit, onFilter: (String?) -> Unit, onClear: () -> Unit,
+    onSelectAll: (Set<String>) -> Unit, onToggle: (String) -> Unit, onOpen: (Conversation) -> Unit,
+    onRename: (Conversation) -> Unit, onAssign: (Conversation) -> Unit, onExport: (Conversation, Boolean) -> Unit,
+    onArchive: (Set<String>) -> Unit, onTrash: (Set<String>) -> Unit, onRestore: (Set<String>) -> Unit, onDelete: (Set<String>) -> Unit,
+) {
+    val (resolvedQuery, previews) = model.historyPreviews.collectAsStateWithLifecycle().value
+    val term = query.trim()
+    val pendingSearch = term.isNotEmpty() && term != resolvedQuery
+    val included = remember(chats, section, projectFilter, term, resolvedQuery, previews) {
+        chats.filter { section.contains(it) && (projectFilter == null || it.projectId == projectFilter) &&
+            (term.isEmpty() || (term == resolvedQuery && previews.containsKey(it.id))) }
+    }
+    val zone = ZoneId.systemDefault()
+    val today = LocalDate.now(zone)
+    val groups = remember(included, today, zone) {
+        included.groupBy { chat ->
+            val date = Instant.ofEpochMilli(chat.updatedAt).atZone(zone).toLocalDate()
+            when {
+                !date.isBefore(today) -> R.string.history_today
+                date == today.minusDays(1) -> R.string.history_yesterday
+                !date.isBefore(today.minusDays(7)) -> R.string.history_week
+                else -> R.string.history_older
+            }
+        }
+    }
+    val context = LocalContext.current
+    val timeFormat = DateFormat.getTimeFormat(context)
+    val dateFormat = DateFormat.getMediumDateFormat(context)
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().imePadding()) {
+        TextField(query, onQuery, singleLine = true, placeholder = { Text(stringResource(R.string.search_history)) },
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Close, stringResource(R.string.cancel)) } }) else null,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), shape = CircleShape,
+            colors = TextFieldDefaults.colors(focusedContainerColor = colors.surfaceContainerHighest, unfocusedContainerColor = colors.surfaceContainerHighest,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+        if (section == HistorySection.CHATS && projects.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = projectFilter == null, onClick = { onFilter(null) }, shape = CircleShape,
+                    label = { Text(stringResource(R.string.all_models)) })
+                projects.forEach { project ->
+                    FilterChip(selected = projectFilter == project.id, onClick = { onFilter(project.id) }, shape = CircleShape,
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_folder_outline), null, Modifier.size(18.dp)) },
+                        label = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp)) })
+                }
+            }
+        }
+        if (marks.isNotEmpty()) HistorySelectionBar(section, marks.size, !busy,
+            onClear = onClear, onSelectAll = { onSelectAll(included.mapTo(mutableSetOf()) { it.id }) },
+            onArchive = { onArchive(marks) }, onTrash = { onTrash(marks) }, onRestore = { onRestore(marks) }, onDelete = { onDelete(marks) })
+        LazyColumn(state = state, modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomSpace), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (included.isEmpty() && !pendingSearch) item {
+                Text(stringResource(when {
+                    term.isNotEmpty() || projectFilter != null -> R.string.no_results
+                    section == HistorySection.ARCHIVE -> R.string.history_archive_empty
+                    section == HistorySection.TRASH -> R.string.history_trash_empty
+                    else -> R.string.history_empty
+                }), Modifier.padding(12.dp), color = colors.onSurfaceVariant)
+            }
+            groups.forEach { (label, group) ->
+                item(key = "heading-$label") {
+                    Text(stringResource(label), Modifier.padding(start = 12.dp, top = 14.dp, bottom = 10.dp),
+                        style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                }
+                itemsIndexed(group, key = { _, chat -> chat.id }) { index, chat ->
+                    val top = if (index == 0) 28.dp else 10.dp
+                    val bottom = if (index == group.lastIndex) 28.dp else 10.dp
+                    val date = Date(chat.updatedAt)
+                    val preview = previews[chat.id].takeIf { resolvedQuery == term }?.let { text ->
+                        if (term.isNotEmpty()) text.replace('\n', ' ').trim()
+                        else text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
+                    }?.takeIf { it.isNotEmpty() }
+                    val shape = RoundedCornerShape(top, top, bottom, bottom)
+                    val archive = { onArchive(setOf(chat.id)) }
+                    val trash = { onTrash(setOf(chat.id)) }
+                    val restore = { onRestore(setOf(chat.id)) }
+                    SwipeHistoryRow(section, shape, enabled = !busy && marks.isEmpty(), onArchive = archive, onTrash = trash, onRestore = restore) {
+                        HistoryChatRow(chat, enabled = !busy || chat.id == activeChat, actionsEnabled = !busy, section = section,
+                            title = highlighted(chat.title, term, colors.primary), preview = preview?.let { highlighted(it, term, colors.primary) },
+                            timestamp = if (label == R.string.history_today) timeFormat.format(date) else dateFormat.format(date), shape = shape,
+                            selectionMode = marks.isNotEmpty(), checked = chat.id in marks, onToggle = { onToggle(chat.id) },
+                            onOpen = { onOpen(chat) }, onRename = { onRename(chat) }, onAssign = { onAssign(chat) },
+                            onArchive = archive, onTrash = trash, onRestore = restore, onDelete = { onDelete(setOf(chat.id)) },
+                            onExport = { onExport(chat, false) }, onExportMarkdown = { onExport(chat, true) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeHistoryRow(
+    section: HistorySection, shape: RoundedCornerShape, enabled: Boolean,
+    onArchive: () -> Unit, onTrash: () -> Unit, onRestore: () -> Unit, content: @Composable () -> Unit,
+) {
+    val state = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, positionalThreshold = { it * .35f }) }
+    val handleSwipe by rememberUpdatedState<(SwipeToDismissBoxValue) -> Unit> { direction ->
+        if (enabled) when (direction) {
+            SwipeToDismissBoxValue.StartToEnd -> if (section == HistorySection.TRASH) onRestore() else onArchive()
+            SwipeToDismissBoxValue.EndToStart -> if (section != HistorySection.TRASH) onTrash()
+            SwipeToDismissBoxValue.Settled -> Unit
+        }
+    }
+    LaunchedEffect(state.settledValue) {
+        if (state.settledValue != SwipeToDismissBoxValue.Settled) {
+            handleSwipe(state.settledValue)
+            state.reset()
+        }
+    }
+    val colors = MaterialTheme.colorScheme
+    SwipeToDismissBox(state, modifier = Modifier.clip(shape), gesturesEnabled = enabled,
+        enableDismissFromEndToStart = section != HistorySection.TRASH,
+        backgroundContent = {
+            val toTrash = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            Box(Modifier.fillMaxSize().background(if (toTrash) colors.errorContainer else colors.tertiaryContainer)
+                .padding(horizontal = 24.dp), contentAlignment = if (toTrash) Alignment.CenterEnd else Alignment.CenterStart) {
+                Icon(if (toTrash) Icons.Default.Delete else Icons.Default.Check, null,
+                    tint = if (toTrash) colors.onErrorContainer else colors.onTertiaryContainer)
+            }
+        }) { content() }
+}
+
+private fun highlighted(text: String, term: String, color: Color): AnnotatedString = buildAnnotatedString {
+    append(text)
+    if (term.isNotEmpty()) {
+        var index = text.indexOf(term, ignoreCase = true)
+        while (index >= 0) {
+            addStyle(SpanStyle(color = color), index, index + term.length)
+            index = text.indexOf(term, startIndex = index + term.length, ignoreCase = true)
+        }
+    }
+}
+
+@Composable
+internal fun ConversationBadge(id: String, size: Dp) {
+    val number = id.hashCode().toUInt()
+    val colors = MaterialTheme.colorScheme
+    val (background, foreground) = when (number % 4u) {
+        0u -> colors.primaryContainer to colors.onPrimaryContainer
+        1u -> colors.secondaryContainer to colors.onSecondaryContainer
+        2u -> colors.tertiaryContainer to colors.onTertiaryContainer
+        else -> colors.inverseSurface to colors.inverseOnSurface
+    }
+    val shape = when ((number / 4u) % 3u) {
+        0u -> CircleShape
+        1u -> RoundedCornerShape(34)
+        else -> RoundedCornerShape(topStartPercent = 48, topEndPercent = 24, bottomEndPercent = 48, bottomStartPercent = 24)
+    }
+    Surface(Modifier.size(size), shape = shape, color = background, contentColor = foreground) {
+        Box(contentAlignment = Alignment.Center) {
+            when ((number / 12u) % 4u) {
+                0u -> Icon(painterResource(R.drawable.ic_chat_outline), null, Modifier.size(size * .48f))
+                1u -> Icon(Icons.Default.Star, null, Modifier.size(size * .48f))
+                2u -> Icon(Icons.Default.Edit, null, Modifier.size(size * .48f))
+                else -> Icon(Icons.Default.FavoriteBorder, null, Modifier.size(size * .48f))
+            }
+        }
+    }
+}

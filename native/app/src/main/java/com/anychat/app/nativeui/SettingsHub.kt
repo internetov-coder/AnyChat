@@ -14,13 +14,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private data class SettingDestination(val route: String, val title: Int, val description: Int, val icon: ImageVector)
 
 @Composable
-internal fun SettingsHub(onOpen: (String) -> Unit) {
+internal fun SettingsHub(bottomSpace: Dp, onOpen: (String) -> Unit) {
     val items = listOf(
         SettingDestination("providers", R.string.provider_settings, R.string.settings_providers_summary, Icons.Default.Settings),
         SettingDestination("chat_settings", R.string.chat_settings, R.string.chat_settings_summary, Icons.Default.Notifications),
@@ -29,7 +30,8 @@ internal fun SettingsHub(onOpen: (String) -> Unit) {
         SettingDestination("usage", R.string.usage_title, R.string.usage_settings_summary, Icons.Default.Info),
         SettingDestination("backup", R.string.backup_migration, R.string.settings_backup_summary, Icons.Default.List),
     )
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomSpace),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items.forEach { item ->
             Surface(onClick = { onOpen(item.route) }, color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
@@ -44,6 +46,11 @@ internal fun SettingsHub(onOpen: (String) -> Unit) {
                     Icon(Icons.Default.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        listOf("profiles" to R.string.assistant_profiles, "projects" to R.string.projects, "tasks" to R.string.tasks).forEach { (route, label) ->
+            ListItem(headlineContent = { Text(stringResource(label)) }, modifier = Modifier.fillMaxWidth(),
+                trailingContent = { IconButton(onClick = { onOpen(route) }) { Icon(Icons.Default.ArrowForward, stringResource(label)) } })
         }
     }
 }

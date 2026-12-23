@@ -14,7 +14,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -23,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -34,13 +34,16 @@ import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,7 +65,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private enum class HistorySection(val label: Int) {
+internal enum class HistorySection(val label: Int) {
     CHATS(R.string.history_chats), ARCHIVE(R.string.history_archive), TRASH(R.string.history_trash);
 
     fun contains(chat: Conversation): Boolean = when (this) {
@@ -74,7 +77,7 @@ private enum class HistorySection(val label: Int) {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appearance, onHistory: () -> Unit, initialScreen: String = "chat") {
+internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appearance, onHistory: () -> Unit) {
     val model: ConversationViewModel = viewModel()
     val privateModel: PrivateChatViewModel = viewModel()
     val privateBusy by privateModel.busy.collectAsStateWithLifecycle()
@@ -87,12 +90,13 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val conversations by model.conversations.collectAsStateWithLifecycle()
     val projects by model.projects.collectAsStateWithLifecycle()
     val profiles by model.profiles.collectAsStateWithLifecycle()
+    val defaultProfileId by model.defaultProfileId.collectAsStateWithLifecycle()
     val projectFilter by model.projectFilter.collectAsStateWithLifecycle()
     val profileId by model.activeProfileId.collectAsStateWithLifecycle()
     val historySearch by model.search.collectAsStateWithLifecycle()
-    val searchResults by model.searchResults.collectAsStateWithLifecycle()
     val draft by model.draft.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val focus = LocalFocusManager.current
     val appLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val speech = remember(context) { SpeechOutput(context) }
     DisposableEffect(speech) { onDispose { speech.close() } }
@@ -108,21 +112,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
 
     var historySection by rememberSaveable { mutableStateOf(HistorySection.CHATS) }
     var markedChats by remember { mutableStateOf(emptySet<String>()) }
-    val historyItems = remember(conversations, searchResults, historySearch, projectFilter, historySection) {
-        (if (historySearch.isBlank()) conversations else searchResults).filter {
-            historySection.contains(it) && (projectFilter == null || it.projectId == projectFilter)
-        }
-    }
-    val today = java.time.LocalDate.now()
-    val groups = remember(historyItems, today) { historyItems.groupBy { chat ->
-        val date = java.time.Instant.ofEpochMilli(chat.updatedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-        when {
-            !date.isBefore(today) -> R.string.history_today
-            date == today.minusDays(1) -> R.string.history_yesterday
-            !date.isBefore(today.minusDays(7)) -> R.string.history_week
-            else -> R.string.history_older
-        }
-    } }
+    val historyListState = rememberLazyListState()
     val selected by model.conversationId.collectAsStateWithLifecycle()
     val agentEnabled by model.agentEnabled.collectAsStateWithLifecycle()
     val approval by model.toolApproval.collectAsStateWithLifecycle()
@@ -144,13 +134,20 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val pageSize by model.loadedPageSize.collectAsStateWithLifecycle()
     val notice by model.notice.collectAsStateWithLifecycle()
     val current = conversations.firstOrNull { it.id == selected }
-    val drawer = rememberDrawerState(DrawerValue.Closed)
-    LaunchedEffect(drawer.isOpen) { if (!drawer.isOpen) markedChats = emptySet() }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    var screen by rememberSaveable { mutableStateOf(initialScreen) }
+    var screen by rememberSaveable { mutableStateOf("home") }
     var settingsParent by rememberSaveable { mutableStateOf(false) }
-    var privateReturn by rememberSaveable { mutableStateOf(false) }
+    var providerParent by rememberSaveable { mutableStateOf("chat") }
+    var imageMode by rememberSaveable { mutableStateOf(false) }
+    var imageSize by rememberSaveable { mutableStateOf("") }
+    val tab = WorkspaceTab.entries.firstOrNull { it.route == screen }
+    val showNavigation = tab != null && WindowInsets.ime.getBottom(LocalDensity.current) == 0 && markedChats.isEmpty()
+    fun navigate(target: String) {
+        focus.clearFocus()
+        markedChats = emptySet()
+        screen = target
+    }
     var confirmPrivateExit by remember { mutableStateOf(false) }
     LaunchedEffect(screen) { if (screen == "private") privateModel.start() }
     var editingProvider by rememberSaveable { mutableStateOf<String?>(null) }
@@ -158,14 +155,22 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     var pickerForImages by rememberSaveable { mutableStateOf(false) }
     var voicePanel by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(navigationRequest) {
-        if (navigationRequest == "tasks") { screen = "tasks"; voicePanel = false; picker = false; appearanceModel.clearNavigationRequest() }
-        else navigationRequest?.takeIf { it.startsWith("chat:") }?.let { request ->
-            if (screen != "private" && !privateReturn && !privateBusy) {
-                screen = "chat"; settingsParent = false; voicePanel = false; picker = false
-                model.openNotificationChat(request.removePrefix("chat:"))
+        val request = navigationRequest ?: return@LaunchedEffect
+        val inPrivateFlow = screen == "private" || (screen in listOf("providers", "edit") && providerParent == "private")
+        if (!inPrivateFlow && !privateBusy) {
+            when {
+                request == "tasks" -> navigate("tasks")
+                request.startsWith("chat:") -> {
+                    model.openNotificationChat(request.removePrefix("chat:"))
+                    imageMode = false
+                    navigate("chat")
+                }
             }
-            appearanceModel.clearNavigationRequest()
+            settingsParent = false
+            voicePanel = false
+            picker = false
         }
+        appearanceModel.clearNavigationRequest()
     }
     LaunchedEffect(selected) { speech.stop() }
     var deleteChats by remember { mutableStateOf(emptySet<String>()) }
@@ -185,8 +190,6 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         if (uri != null && id != null) model.exportChatMarkdown(id, uri, markdownLabels)
         markdownExportId = null
     }
-    var imageMode by rememberSaveable { mutableStateOf(false) }
-    var imageSize by rememberSaveable { mutableStateOf("") }
     val contextMeter = provider?.let { currentProvider ->
         val draftTokens = remember(draft) { estimatedTokens(draft.toByteArray(Charsets.UTF_8).size.toLong()) }
         val recent = turns.firstOrNull { !it.imageRequest }?.takeIf { it.role == "assistant" }
@@ -228,134 +231,65 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         noticeText?.let { snackbar.showSnackbar(it); model.dismissNotice() }
     }
 
-    fun closeDrawer(action: () -> Unit) {
-        scope.launch { drawer.close(); action() }
+    fun configureProvider() {
+        providerParent = screen
+        navigate("providers")
+    }
+    fun pickModel() {
+        if (providers.isEmpty()) configureProvider()
+        else { pickerForImages = imageMode && screen == "chat"; picker = true }
+    }
+    fun openNewChat() {
+        model.openChat(null)
+        imageMode = false
+        navigate("chat")
     }
     fun back() {
         if (screen == "private") {
             if (privateEntries.isNotEmpty() || privateDraft.isNotBlank() || privateFiles.isNotEmpty() || privateBusy || privateImporting) confirmPrivateExit = true
-            else { privateModel.end(); model.restoreCurrentChatSelection(); screen = "chat" }
+            else { privateModel.end(); model.restoreCurrentChatSelection(); navigate("home") }
             return
         }
-        screen = when {
-            privateReturn && screen == "providers" -> "private"
+        navigate(when {
+            screen == "providers" -> providerParent
             screen == "edit" -> "providers"
-            settingsParent && screen in listOf("providers", "appearance", "agent", "backup", "usage", "chat_settings") -> "settings"
-            else -> "chat"
-        }
-        if (screen == "chat") { settingsParent = false; privateReturn = false }
-        if (screen == "private") privateReturn = false
+            settingsParent && screen in listOf("appearance", "agent", "backup", "usage", "chat_settings", "projects", "profiles", "tasks") -> "settings"
+            else -> "home"
+        })
+        if (screen == "home") settingsParent = false
     }
-    BackHandler(screen != "chat") { back() }
-    BackHandler(drawer.isOpen && markedChats.isNotEmpty()) { markedChats = emptySet() }
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        gesturesEnabled = screen == "chat" && !busy,
-        drawerContent = {
-            ModalDrawerSheet(Modifier.widthIn(max = 344.dp)) {
-                Column(Modifier.fillMaxHeight()) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AnyChatMark(34.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text("AnyChat", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button(onClick = { closeDrawer { model.openChat(null); screen = "chat" } }, modifier = Modifier.weight(1f), enabled = !busy) {
-                            Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.new_chat))
-                        }
-                        FilledTonalIconButton(onClick = { closeDrawer { privateModel.start(); screen = "private" } }, enabled = !busy,
-                            modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.ic_private_chat), stringResource(R.string.private_chat)) }
-                    }
-                    OutlinedTextField(historySearch, { markedChats = emptySet(); model.searchHistory(it) }, placeholder = { Text(stringResource(R.string.search_history)) },
-                        singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        shape = RoundedCornerShape(22.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        HistorySection.entries.forEach { section ->
-                            FilterChip(selected = historySection == section, onClick = { historySection = section; markedChats = emptySet() },
-                                label = { Text(stringResource(section.label)) })
-                        }
-                    }
-                    if (projects.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = projectFilter == null, onClick = { markedChats = emptySet(); model.filterProject(null) },
-                            label = { Text(stringResource(R.string.all_projects)) })
-                        projects.forEach { project ->
-                            FilterChip(selected = projectFilter == project.id, onClick = { markedChats = emptySet(); model.filterProject(project.id) },
-                                label = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) })
-                        }
-                    }
-                    if (markedChats.isNotEmpty()) {
-                        HistorySelectionBar(historySection, markedChats.size, !busy,
-                            onClear = { markedChats = emptySet() },
-                            onSelectAll = { markedChats = historyItems.mapTo(mutableSetOf()) { it.id } },
-                            onArchive = { model.archiveChats(markedChats, historySection == HistorySection.CHATS); markedChats = emptySet() },
-                            onTrash = { model.trashChats(markedChats); markedChats = emptySet() },
-                            onRestore = { model.restoreChats(markedChats); markedChats = emptySet() },
-                            onDelete = { deleteChats = markedChats })
-                    }
-                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        if (historyItems.isEmpty()) item {
-                            Text(stringResource(when {
-                                historySearch.isNotBlank() || projectFilter != null -> R.string.no_results
-                                historySection == HistorySection.ARCHIVE -> R.string.history_archive_empty
-                                historySection == HistorySection.TRASH -> R.string.history_trash_empty
-                                else -> R.string.history_empty
-                            }),
-                                Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        groups.forEach { (label, chats) ->
-                            item(key = "heading-$label") {
-                                Text(stringResource(label), Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp),
-                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            items(chats, key = { it.id }) { chat ->
-                                HistoryChatRow(chat, selected == chat.id, !busy, historySection,
-                                    selectionMode = markedChats.isNotEmpty(), checked = chat.id in markedChats,
-                                    onToggle = { markedChats = if (chat.id in markedChats) markedChats - chat.id else markedChats + chat.id },
-                                    onOpen = { closeDrawer { model.openChat(chat.id); screen = "chat" } },
-                                    onRename = { renameChat = chat }, onAssign = { assignChat = chat },
-                                    onArchive = { model.archiveChats(setOf(chat.id), !chat.archived) },
-                                    onTrash = { model.trashChats(setOf(chat.id)) },
-                                    onRestore = { model.restoreChats(setOf(chat.id)) },
-                                    onDelete = { deleteChats = setOf(chat.id) },
-                                    onExportMarkdown = {
-                                        markdownExportId = chat.id
-                                        val filename = chat.title.replace(Regex("[^\\p{L}\\p{N} _-]"), "_").take(60).ifBlank { "AnyChat" }
-                                        markdownLauncher.launch("$filename.md")
-                                    },
-                                    onExport = {
-                                        exportId = chat.id
-                                        val filename = chat.title.replace(Regex("[^\\p{L}\\p{N} _-]"), "_").take(60).ifBlank { "AnyChat" }
-                                        exportLauncher.launch("$filename.json")
-                                    })
-                            }
-                        }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FilledTonalButton(onClick = { closeDrawer { settingsParent = true; screen = "settings" } }, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Default.Settings, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.settings), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        IconButton(onClick = { closeDrawer { screen = "projects" } }) { Icon(Icons.Default.List, stringResource(R.string.projects)) }
-                        IconButton(onClick = { closeDrawer { screen = "files" } }) { Icon(Icons.Default.List, stringResource(R.string.file_library)) }
-                        IconButton(onClick = { closeDrawer { screen = "profiles" } }) { Icon(Icons.Default.Person, stringResource(R.string.assistant_profiles)) }
-                        IconButton(onClick = { closeDrawer { screen = "tasks" } }) { Icon(Icons.Default.DateRange, stringResource(R.string.tasks)) }
-                    }
-                }
-            }
+    fun changeHistorySection(section: HistorySection) {
+        historySection = section
+        markedChats = emptySet()
+        model.filterProject(null)
+        scope.launch { historyListState.scrollToItem(0) }
+    }
+    BackHandler(screen != "home" || markedChats.isNotEmpty() || historySection != HistorySection.CHATS || historySearch.isNotEmpty()) {
+        when {
+            screen != "home" -> back()
+            markedChats.isNotEmpty() -> markedChats = emptySet()
+            historySearch.isNotEmpty() -> { focus.clearFocus(); model.searchHistory("") }
+            else -> changeHistorySection(HistorySection.CHATS)
         }
-    ) {
-        Scaffold(
+    }
+    fun export(chat: Conversation, markdown: Boolean) {
+        val filename = chat.title.replace(Regex("[^\\p{L}\\p{N} _-]"), "_").take(60).ifBlank { "AnyChat" }
+        if (markdown) { markdownExportId = chat.id; markdownLauncher.launch("$filename.md") }
+        else { exportId = chat.id; exportLauncher.launch("$filename.json") }
+    }
+    Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
-            topBar = {
-                TopAppBar(
+             topBar = {
+                 if (screen != "profiles") TopAppBar(
                     title = {
-                        if (screen == "chat" || screen == "private") {
-                            Surface(
-                                onClick = { if (providers.isEmpty()) { privateReturn = screen == "private"; screen = "providers" } else { pickerForImages = imageMode && screen == "chat"; picker = true } },
+                         if (screen == "chat" && current != null) {
+                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                 ConversationBadge(current.id, 38.dp)
+                                 Text(current.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                             }
+                         } else if (screen == "chat" || screen == "private") {
+                             Surface(
+                                 onClick = ::pickModel,
                                 enabled = !busy && !privateBusy,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 shape = MaterialTheme.shapes.large,
@@ -375,12 +309,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                     Icon(Icons.Default.ArrowDropDown, stringResource(R.string.select_model), Modifier.size(20.dp))
                                 }
                             }
-                        } else Text(stringResource(when (screen) {
+                         } else Text(stringResource(when (screen) {
+                             "home" -> historySection.label
                             "providers" -> R.string.provider_settings
                             "edit" -> if (editingProvider == null) R.string.add_provider else R.string.edit_provider
                             "projects" -> R.string.projects
                             "files" -> R.string.file_library
-                            "profiles" -> R.string.assistant_profiles
                             "agent" -> R.string.agent_tools
                             "tasks" -> R.string.tasks
                             "settings" -> R.string.settings
@@ -388,23 +322,50 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                             "chat_settings" -> R.string.chat_settings
                             "backup" -> R.string.backup_migration
                             else -> R.string.appearance
-                        }))
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { if (screen == "chat") scope.launch { drawer.open() } else back() }) {
-                            Icon(if (screen == "chat") Icons.Default.Menu else Icons.Default.ArrowBack,
-                                stringResource(if (screen == "chat") R.string.recent_chats else R.string.back))
-                        }
-                    },
-                    actions = {
-                        if (screen == "chat") {
-                            IconButton(onClick = { imageMode = false; speech.stop(); voicePanel = true }, enabled = provider != null) {
-                                Icon(painterResource(R.drawable.ic_microphone), stringResource(R.string.voice_conversation), Modifier.size(22.dp))
-                            }
-                            IconButton(onClick = { model.openChat(null) }, enabled = !busy) {
-                                Icon(Icons.Default.Add, stringResource(R.string.new_chat))
-                            }
-                        }
+                         }), fontSize = if (tab != null) MaterialTheme.typography.headlineSmall.fontSize else MaterialTheme.typography.titleLarge.fontSize)
+                     },
+                     navigationIcon = {
+                         if (tab == null || (screen == "home" && historySection != HistorySection.CHATS)) {
+                             IconButton(onClick = { if (screen == "home") changeHistorySection(HistorySection.CHATS) else back() }) {
+                                 Icon(Icons.Default.ArrowBack, stringResource(R.string.back))
+                             }
+                         }
+                     },
+                     actions = {
+                         if (screen == "home") {
+                              HomeHistoryMenu(
+                                  profile = profiles.firstOrNull { it.id == defaultProfileId },
+                                  onSection = ::changeHistorySection,
+                                  onProfiles = { settingsParent = false; navigate("profiles") },
+                                 onProjects = { settingsParent = false; navigate("projects") },
+                                 onPrivate = { privateModel.start(); navigate("private") },
+                                 canOpenPrivate = !busy && !importing,
+                             )
+                         }
+                         if (screen == "chat") Box {
+                             var menu by remember { mutableStateOf(false) }
+                             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.chat_tools)) }
+                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                 DropdownMenuItem(text = { Text(stringResource(R.string.select_model)) }, enabled = !busy,
+                                     onClick = { menu = false; pickModel() })
+                                 DropdownMenuItem(text = { Text(stringResource(R.string.voice_conversation)) }, enabled = provider != null && !busy,
+                                     onClick = { menu = false; imageMode = false; focus.clearFocus(); speech.stop(); voicePanel = true })
+                                 if (current != null) {
+                                     HorizontalDivider()
+                                     ChatManagementItems(
+                                         onRename = { menu = false; renameChat = current },
+                                         onAssign = { menu = false; assignChat = current },
+                                         onExport = { menu = false; export(current, false) },
+                                         onExportMarkdown = { menu = false; export(current, true) },
+                                         enabled = !busy,
+                                     )
+                                     DropdownMenuItem(text = { Text(stringResource(if (current.archived) R.string.history_unarchive else R.string.history_move_to_archive)) }, enabled = !busy && !importing,
+                                         onClick = { menu = false; model.archiveChats(setOf(current.id), !current.archived); navigate("home") })
+                                     DropdownMenuItem(text = { Text(stringResource(R.string.history_move_to_trash)) }, enabled = !busy && !importing,
+                                         onClick = { menu = false; model.trashChats(setOf(current.id)); navigate("home") })
+                                 }
+                             }
+                         }
                     },
                 )
             },
@@ -412,7 +373,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                 if (screen == "chat") {
                     Composer(
                         draft, model::updateDraft, busy, imageMode, { imageMode = it }, imageSize, { imageSize = it },
-                        provider, contextMeter = contextMeter, onConfigure = { screen = "providers" },
+                         provider, contextMeter = contextMeter, onConfigure = ::configureProvider,
                         attachments = draftFiles, importingAttachments = importing,
                         onAttach = { attachmentPicker.launch(if (imageMode) arrayOf("image/*") else arrayOf("*/*")) }, onRemoveAttachment = model::removeAttachment,
                         onVoice = {
@@ -432,8 +393,24 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                 }
             },
         ) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding)) {
-                when (screen) {
+             Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                 when (screen) {
+                     "home" -> ChatHistoryScreen(
+                         model = model, section = historySection, chats = conversations, projects = projects, projectFilter = projectFilter,
+                         query = historySearch, state = historyListState, marks = markedChats, busy = busy || importing,
+                         bottomSpace = if (showNavigation) WorkspaceNavigationClearance else 12.dp,
+                         onQuery = { markedChats = emptySet(); model.searchHistory(it); scope.launch { historyListState.scrollToItem(0) } },
+                         onFilter = { markedChats = emptySet(); model.filterProject(it); scope.launch { historyListState.scrollToItem(0) } },
+                         onClear = { markedChats = emptySet() }, onSelectAll = { markedChats = it },
+                         onToggle = { id -> focus.clearFocus(); markedChats = if (id in markedChats) markedChats - id else markedChats + id },
+                         onOpen = { chat -> if (!busy || chat.id == selected) { model.openChat(chat.id); imageMode = false; navigate("chat") } },
+                         activeChat = selected,
+                         onRename = { renameChat = it }, onAssign = { assignChat = it }, onExport = ::export,
+                         onArchive = { ids -> model.archiveChats(ids, historySection == HistorySection.CHATS); markedChats = emptySet() },
+                         onTrash = { ids -> model.trashChats(ids); markedChats = emptySet() },
+                         onRestore = { ids -> model.restoreChats(ids); markedChats = emptySet() },
+                         onDelete = { deleteChats = it },
+                     )
                     "providers" -> ProvidersScreen(providers, provider?.id, onAdd = { editingProvider = null; screen = "edit" }) {
                         editingProvider = it.id
                         screen = "edit"
@@ -445,35 +422,45 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                 onDelete = { model.deleteProvider(it); screen = "providers" })
                         }
                     }
-                    "settings" -> SettingsHub { target -> settingsParent = true; screen = target }
+                     "settings" -> SettingsHub(bottomSpace = WorkspaceNavigationClearance) { target ->
+                         settingsParent = true
+                         if (target == "providers") configureProvider() else navigate(target)
+                     }
                     "backup" -> BackupMigrationScreen(model, onHistory)
                     "usage" -> UsageScreen(model)
                     "chat_settings" -> ChatSettingsScreen(model)
                     "private" -> CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
-                        PrivateChatScreen(privateModel, provider, speech, onConfigure = { privateReturn = true; screen = "providers" }, onEffort = model::setEffort,
+                         PrivateChatScreen(privateModel, provider, speech, onConfigure = ::configureProvider, onEffort = model::setEffort,
                             onSelectImageModel = { pickerForImages = true; picker = true })
                     }
                     "appearance" -> AppearanceScreen(appearance, appearanceModel)
                     "projects" -> ProjectManager(projects, model)
-                    "profiles" -> ProfileManager(profiles, profileId, model, !busy)
-                    "files" -> FileLibraryScreen(model, !busy && !importing) { id -> model.stageLibraryFile(id); screen = "chat" }
+                     "profiles" -> ProfileManager(profiles, profileId, model, !busy, onBack = ::back)
+                     "files" -> FileLibraryScreen(model, !busy && !importing,
+                         bottomSpace = if (showNavigation) WorkspaceNavigationClearance else 12.dp) { id ->
+                         model.stageLibraryFile(id); imageMode = false; navigate("chat")
+                     }
                     "agent" -> AgentSettingsScreen(model)
                     "tasks" -> TasksScreen(model)
                     else -> if (turns.isEmpty() && !busy) {
-                        ChatWelcome(current?.title ?: profiles.firstOrNull { it.id == profileId }?.name, providers.isEmpty(), onConfigure = { screen = "providers" })
+                         ChatWelcome(current?.title ?: profiles.firstOrNull { it.id == profileId }?.name, providers.isEmpty(), onConfigure = ::configureProvider)
                     } else key(selected) {
                         ConversationContent(turns, live, busy, pageSize, model, filesByTurn, tracesByTurn, speech,
                             profile = profiles.firstOrNull { it.id == profileId },
                             onStageImage = { path, edit -> imageMode = edit; model.stageGeneratedImage(path) })
-                    }
-                }
-            }
-        }
+                 }
+                 if (tab != null && showNavigation) WorkspaceNavigation(
+                     selected = tab, canCreate = !busy && !importing,
+                     onSelect = { target -> if (target != tab) { settingsParent = false; navigate(target.route) } },
+                     onNewChat = ::openNewChat,
+                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 10.dp),
+                 )
+             }
     }
     if (voicePanel) VoiceConversation(model, speech, turns) { voicePanel = false }
     if (confirmPrivateExit) AlertDialog(onDismissRequest = { confirmPrivateExit = false }, title = { Text(stringResource(R.string.private_exit_title)) },
         text = { Text(stringResource(R.string.private_exit_message)) },
-        confirmButton = { Button(onClick = { confirmPrivateExit = false; speech.stop(); privateModel.end(); model.restoreCurrentChatSelection(); screen = "chat"; privateReturn = false }) { Text(stringResource(R.string.private_exit)) } },
+         confirmButton = { Button(onClick = { confirmPrivateExit = false; speech.stop(); privateModel.end(); model.restoreCurrentChatSelection(); navigate("home") }) { Text(stringResource(R.string.private_exit)) } },
         dismissButton = { TextButton(onClick = { confirmPrivateExit = false }) { Text(stringResource(R.string.cancel)) } })
     incomingShare?.let { share ->
         fun accept(newChat: Boolean) {
@@ -486,8 +473,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             if (newChat) model.openChat(null)
             if (share.text.isNotBlank()) model.updateDraft(listOf(model.draft.value, share.text).filter(String::isNotBlank).joinToString("\n\n"))
             if (share.files.isNotEmpty()) model.addAttachments(share.files)
-            imageMode = false; voicePanel = false; screen = "chat"; settingsParent = false
-            scope.launch { drawer.close() }
+             imageMode = false; voicePanel = false; settingsParent = false; navigate("chat")
             appearanceModel.dismissShare(share.id)
         }
         AlertDialog(onDismissRequest = { appearanceModel.dismissShare(share.id) }, title = { Text(stringResource(R.string.share_to_anychat)) },
@@ -502,7 +488,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             dismissButton = { TextButton(onClick = { appearanceModel.dismissShare(share.id) }) { Text(stringResource(R.string.cancel)) } })
     }
     approval?.let { request -> key(request.id) { ToolApprovalDialog(request) { model.approveTool(request.id, it) } } }
-    if (picker) ModelPicker(model, onDismiss = { picker = false }, onAddProvider = { picker = false; privateReturn = screen == "private"; screen = "providers" }, applyToConversation = screen != "private", initialImageSelection = pickerForImages)
+     if (picker) ModelPicker(model, onDismiss = { picker = false }, onAddProvider = { picker = false; configureProvider() }, applyToConversation = screen != "private", initialImageSelection = pickerForImages)
     renameChat?.let { target ->
         var title by rememberSaveable(target.id) { mutableStateOf(target.title) }
         AlertDialog(onDismissRequest = { renameChat = null }, title = { Text(stringResource(R.string.rename_chat)) },
@@ -538,7 +524,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
 }
 
 @Composable
-private fun HistorySelectionBar(
+internal fun HistorySelectionBar(
     section: HistorySection, count: Int, enabled: Boolean, onClear: () -> Unit, onSelectAll: () -> Unit,
     onArchive: () -> Unit, onTrash: () -> Unit, onRestore: () -> Unit, onDelete: () -> Unit,
 ) {
@@ -571,48 +557,62 @@ private fun HistoryActions(section: HistorySection, close: () -> Unit, onArchive
 }
 
 @Composable
-private fun HistoryChatRow(chat: Conversation, selected: Boolean, enabled: Boolean, section: HistorySection,
+internal fun HistoryChatRow(chat: Conversation, enabled: Boolean, actionsEnabled: Boolean, section: HistorySection,
+    title: AnnotatedString, preview: AnnotatedString?, timestamp: String, shape: Shape,
     selectionMode: Boolean, checked: Boolean, onToggle: () -> Unit, onOpen: () -> Unit,
     onRename: () -> Unit, onAssign: () -> Unit, onArchive: () -> Unit, onTrash: () -> Unit,
     onRestore: () -> Unit, onDelete: () -> Unit, onExport: () -> Unit, onExportMarkdown: () -> Unit) {
     var actions by remember { mutableStateOf(false) }
     Surface(
-        color = if (selected || checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.medium,
+        color = if (checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = shape,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).heightIn(min = 48.dp).combinedClickable(enabled = enabled, onLongClick = onToggle,
+            Row(Modifier.weight(1f).heightIn(min = 72.dp).combinedClickable(enabled = if (selectionMode || section == HistorySection.TRASH) actionsEnabled else enabled,
+                onLongClick = if (actionsEnabled) onToggle else null,
                 onLongClickLabel = stringResource(R.string.history_select),
                 onClick = if (selectionMode || section == HistorySection.TRASH) onToggle else onOpen)
-                .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (selectionMode) {
                     Checkbox(checked = checked, onCheckedChange = null)
-                    Spacer(Modifier.width(10.dp))
+                } else {
+                    ConversationBadge(chat.id, 42.dp)
                 }
-                Column {
-                    Text(chat.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (chat.parentId != null) Text(stringResource(R.string.forked_chat), style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val subtitle = preview ?: (if (chat.parentId != null) stringResource(R.string.forked_chat) else chat.model)?.let { AnnotatedString(it) }
+                    subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
+                Text(timestamp, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 84.dp))
             }
             if (!selectionMode) Box {
-                IconButton(onClick = { actions = true }, enabled = enabled) {
-                    Icon(Icons.Default.MoreVert, stringResource(R.string.chat_tools), Modifier.size(20.dp))
+                IconButton(onClick = { actions = true }, enabled = actionsEnabled, modifier = Modifier.width(40.dp)) {
+                    Icon(Icons.Default.MoreVert, stringResource(R.string.chat_tools), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.history_select)) }, onClick = { actions = false; onToggle() })
                     if (section != HistorySection.TRASH) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.rename_chat)) }, onClick = { actions = false; onRename() })
-                        DropdownMenuItem(text = { Text(stringResource(R.string.assign_project)) }, onClick = { actions = false; onAssign() })
-                        DropdownMenuItem(text = { Text(stringResource(R.string.export_chat)) }, onClick = { actions = false; onExport() })
-                        DropdownMenuItem(text = { Text(stringResource(R.string.export_chat_markdown)) }, onClick = { actions = false; onExportMarkdown() })
+                        ChatManagementItems({ actions = false; onRename() }, { actions = false; onAssign() },
+                            { actions = false; onExport() }, { actions = false; onExportMarkdown() })
                     }
                     HistoryActions(section, { actions = false }, onArchive, onTrash, onRestore, onDelete)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ChatManagementItems(onRename: () -> Unit, onAssign: () -> Unit, onExport: () -> Unit,
+    onExportMarkdown: () -> Unit, enabled: Boolean = true) {
+    DropdownMenuItem(text = { Text(stringResource(R.string.rename_chat)) }, enabled = enabled, onClick = onRename)
+    DropdownMenuItem(text = { Text(stringResource(R.string.assign_project)) }, enabled = enabled, onClick = onAssign)
+    DropdownMenuItem(text = { Text(stringResource(R.string.export_chat)) }, enabled = enabled, onClick = onExport)
+    DropdownMenuItem(text = { Text(stringResource(R.string.export_chat_markdown)) }, enabled = enabled, onClick = onExportMarkdown)
 }
 
 @Composable
@@ -645,15 +645,17 @@ internal fun Composer(
     agentAvailable: Boolean = true,
     onSelectImageModel: () -> Unit = onConfigure,
 ) {
-    var effortMenu by remember { mutableStateOf(false) }
-    var sizeMenu by remember { mutableStateOf(false) }
+    var settingsMenu by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf<String?>(null) }
     val imageSupported = provider?.wireFormat?.supportsImageGeneration == true
     val efforts = remember(provider) { provider?.let { com.anychat.app.nativeui.network.reasoningLevels(it) }.orEmpty() }
     val canSend = provider != null && (imageMode || provider.model.isNotBlank()) &&
         (draft.isNotBlank() || (!imageMode && attachments.isNotEmpty())) && (!imageMode || imageSupported) && !importingAttachments
+    val colors = MaterialTheme.colorScheme
+    val hasContent = draft.isNotBlank() || attachments.isNotEmpty()
     Surface(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+        shape = RoundedCornerShape(30.dp), color = colors.surfaceContainerHighest) {
+        Column(Modifier.padding(horizontal = 6.dp, vertical = 5.dp)) {
             AttachmentStrip(attachments, onRemove = onRemoveAttachment)
             if (!imageMode && provider != null && attachments.any { !com.anychat.app.nativeui.data.AttachmentStore.supportsPayload(it, provider) }) {
                 Text(stringResource(R.string.attachment_text_fallback), style = MaterialTheme.typography.labelSmall,
@@ -663,67 +665,74 @@ internal fun Composer(
             if (agentEnabled && provider?.toolCallsSupported == false && !imageMode) Text(
                 stringResource(R.string.agent_tool_unsupported), Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (provider == null) TextButton(onClick = onConfigure) { Text(stringResource(R.string.add_provider)) }
-            TextField(
-                draft, onDraft,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(stringResource(if (imageMode && attachments.any { it.kind == "image" }) R.string.image_edit_prompt
-                    else if (imageMode) R.string.image_prompt else R.string.chat_input_hint)) },
-                minLines = 1, maxLines = 5,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                    disabledContainerColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
-                ),
+            if (imageMode || agentEnabled) Text(
+                stringResource(if (imageMode) R.string.image_mode else R.string.agent_mode),
+                modifier = Modifier.padding(start = 14.dp, top = 4.dp), style = MaterialTheme.typography.labelMedium, color = colors.primary,
             )
-            if (imageMode && provider != null) Text(
-                provider.imageModel.ifBlank { if (provider.wireFormat == ProviderFormat.GEMINI) provider.model.ifBlank { stringResource(R.string.image_model_default) } else stringResource(R.string.image_model_default) },
-                Modifier.padding(start = 12.dp, bottom = 2.dp).clickable(enabled = !busy, onClick = onSelectImageModel),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onAttach, enabled = !importingAttachments, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Default.Add, stringResource(R.string.attach_files), Modifier.size(22.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                IconButton(onClick = onAttach, enabled = !importingAttachments, modifier = Modifier.size(48.dp)) {
+                    Icon(painterResource(R.drawable.ic_attachment), stringResource(R.string.attach_files))
                 }
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    if (agentAvailable) FilterChip(selected = agentEnabled, onClick = { onAgent(!agentEnabled) }, enabled = !busy && !imageMode,
-                        label = { Text(stringResource(R.string.agent_mode)) })
-                    FilterChip(selected = imageMode, onClick = { onImageMode(!imageMode) }, enabled = (imageSupported || imageMode) && !busy,
-                        label = { Text(stringResource(R.string.image_mode)) })
-                    if (!imageMode && efforts.isNotEmpty()) {
-                        Box {
-                            FilterChip(selected = provider?.reasoningEffort?.isNotBlank() == true, onClick = { effortMenu = true },
-                                enabled = !busy, leadingIcon = { Icon(painterResource(R.drawable.ic_reasoning), null, Modifier.size(16.dp)) }, label = { Text(effortLabel(provider?.reasoningEffort.orEmpty())) })
-                            DropdownMenu(expanded = effortMenu, onDismissRequest = { effortMenu = false }) {
-                                (listOf("") + efforts).forEach { effort ->
-                                    DropdownMenuItem(text = { Text(effortLabel(effort)) },
-                                        onClick = { onEffort(effort); effortMenu = false })
-                                }
-                            }
+                val hint = stringResource(if (imageMode && attachments.any { it.kind == "image" }) R.string.image_edit_prompt
+                    else if (imageMode) R.string.image_prompt else R.string.chat_input_hint)
+                BasicTextField(draft, onDraft, modifier = Modifier.weight(1f), maxLines = 5,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
+                    decorationBox = { input ->
+                        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
+                            if (draft.isEmpty()) Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            input()
                         }
+                    })
+                Box {
+                    IconButton(onClick = { settingsMenu = true }) {
+                        Icon(Icons.Default.MoreVert, stringResource(R.string.chat_tools), Modifier.size(20.dp))
                     }
-                    if (imageMode) Box {
-                        FilterChip(selected = imageSize.isNotBlank(), onClick = { sizeMenu = true }, enabled = !busy,
-                            label = { Text(stringResource(sizeLabel(imageSize))) })
-                        DropdownMenu(expanded = sizeMenu, onDismissRequest = { sizeMenu = false }) {
-                            listOf("", "1024x1024", "1024x1536", "1536x1024").forEach { size ->
-                                DropdownMenuItem(text = { Text(stringResource(sizeLabel(size))) },
-                                    onClick = { onImageSize(size); sizeMenu = false })
-                            }
+                    DropdownMenu(expanded = settingsMenu, onDismissRequest = { settingsMenu = false }) {
+                        if (provider == null) DropdownMenuItem(text = { Text(stringResource(R.string.add_provider)) },
+                            onClick = { settingsMenu = false; onConfigure() })
+                        if (agentAvailable) DropdownMenuItem(text = { Text(stringResource(R.string.agent_mode)) }, enabled = !busy && !imageMode,
+                            leadingIcon = { if (agentEnabled) Icon(Icons.Default.Check, null) }, onClick = { settingsMenu = false; onAgent(!agentEnabled) })
+                        if (imageSupported || imageMode) DropdownMenuItem(text = { Text(stringResource(R.string.image_mode)) }, enabled = !busy,
+                            leadingIcon = { if (imageMode) Icon(Icons.Default.Check, null) }, onClick = { settingsMenu = false; onImageMode(!imageMode) })
+                        if (!imageMode && efforts.isNotEmpty()) DropdownMenuItem(text = { Text(effortLabel(provider?.reasoningEffort.orEmpty())) },
+                            enabled = !busy, leadingIcon = { Icon(painterResource(R.drawable.ic_reasoning), null) },
+                            onClick = { settingsMenu = false; choosing = "effort" })
+                        if (imageMode) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.select_model)) }, enabled = !busy,
+                                onClick = { settingsMenu = false; onSelectImageModel() })
+                            DropdownMenuItem(text = { Text(stringResource(sizeLabel(imageSize))) }, enabled = !busy,
+                                onClick = { settingsMenu = false; choosing = "size" })
                         }
+                        if (!imageMode && contextMeter != null) Box(Modifier.padding(horizontal = 12.dp)) { ContextMeter(contextMeter) }
+                        if (hasContent) DropdownMenuItem(text = { Text(stringResource(R.string.voice_input)) }, enabled = !busy,
+                            onClick = { settingsMenu = false; onVoice() })
                     }
                 }
-                if (!imageMode && contextMeter != null) ContextMeter(contextMeter)
-                IconButton(onClick = onVoice, enabled = !busy, modifier = Modifier.size(40.dp)) {
-                    Icon(painterResource(R.drawable.ic_microphone), stringResource(R.string.voice_input), Modifier.size(20.dp))
-                }
-                Spacer(Modifier.width(4.dp))
-                FilledIconButton(onClick = onSend, enabled = busy || canSend, modifier = Modifier.size(46.dp)) {
-                    Icon(if (busy) Icons.Default.Close else Icons.Default.Send, stringResource(if (busy) R.string.stop else R.string.send))
+                FilledIconButton(onClick = if (!hasContent && !busy) onVoice else onSend,
+                    enabled = busy || !hasContent || canSend, modifier = Modifier.size(48.dp)) {
+                    when {
+                        busy -> Icon(Icons.Default.Close, stringResource(R.string.stop))
+                        hasContent -> Icon(painterResource(R.drawable.ic_send_up), stringResource(R.string.send))
+                        else -> Icon(painterResource(R.drawable.ic_microphone), stringResource(R.string.voice_input))
+                    }
                 }
             }
         }
+    }
+    choosing?.let { choice ->
+        AlertDialog(onDismissRequest = { choosing = null },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                val options = if (choice == "effort") listOf("") + efforts else listOf("", "1024x1024", "1024x1536", "1536x1024")
+                options.forEach { option ->
+                    TextButton(onClick = { choosing = null; if (choice == "effort") onEffort(option) else onImageSize(option) },
+                        enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (choice == "effort") effortLabel(option) else stringResource(sizeLabel(option)))
+                    }
+                }
+            } },
+            confirmButton = { TextButton(onClick = { choosing = null }) { Text(stringResource(R.string.close)) } },
+        )
     }
 }
 
@@ -814,11 +823,11 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
         if (user) {
             Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = RoundedCornerShape(20.dp, 20.dp, 5.dp, 20.dp),
-                modifier = Modifier.widthIn(max = 310.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomEnd = 6.dp, bottomStart = 24.dp),
+                modifier = Modifier.fillMaxWidth(.90f).wrapContentWidth(Alignment.End),
             ) {
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     AttachmentStrip(attachments)
                     if (text.isNotBlank()) SelectionContainer { Text(text, style = MaterialTheme.typography.bodyLarge) }
                 }
@@ -829,7 +838,6 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 AnyChatMark(26.dp, profile = profile, working = isStreaming)
-                Text(turn.model ?: "AnyChat", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(6.dp))
             AgentTimeline(steps, isStreaming)

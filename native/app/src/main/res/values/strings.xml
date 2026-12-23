@@ -98,7 +98,7 @@
     <string name="image_result">Generated image</string>
     <string name="history_loading">Loading chat history…</string>
     <string name="provider_list_empty">No providers added yet</string>
-    <string name="chat_input_hint">Message your model</string>
+    <string name="chat_input_hint">Ask anything</string>
     <string name="model_reasoning_supported">Supports reasoning</string>
     <string name="model_reasoning_filter">Reasoning</string>
     <string name="model_image_output_filter">Image generation</string>
@@ -138,7 +138,7 @@
     <string name="choose_profile">Choose profile</string>
     <string name="delete_profile">Delete profile</string>
     <string name="delete_profile_title">Delete this profile?</string>
-    <string name="search_history">Search history</string>
+    <string name="search_history">Search chats and messages</string>
     <string name="no_results">No results</string>
     <string name="rename_chat">Rename chat</string>
     <string name="chat_title">Chat title</string>

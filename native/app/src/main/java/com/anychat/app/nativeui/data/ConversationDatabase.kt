@@ -51,6 +51,8 @@ data class Conversation(
     val trashedAt: Long? = null,
 )
 
+data class HistoryPreview(val conversationId: String, val preview: String?)
+
 @Entity(tableName = "chat_projects")
 data class ChatProject(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
@@ -247,8 +249,20 @@ interface ConversationDao {
     suspend fun assignConversationModel(id: String, providerId: String, model: String)
     @Query("UPDATE conversations SET profileId = :profile WHERE id = :id")
     suspend fun assignProfile(id: String, profile: String?)
-    @Query("SELECT * FROM conversations WHERE title LIKE :pattern ESCAPE '!' OR EXISTS (SELECT 1 FROM turns WHERE conversationId = conversations.id AND content LIKE :pattern ESCAPE '!') ORDER BY updatedAt DESC")
-    fun searchConversations(pattern: String): Flow<List<Conversation>>
+    @Query("""
+        SELECT c.id AS conversationId, COALESCE(
+            (SELECT substr(t.content, max(1, instr(lower(t.content), lower(:term)) - 32), 240)
+             FROM turns t WHERE t.conversationId = c.id AND t.role IN ('user', 'assistant')
+             AND t.content LIKE :pattern ESCAPE '!' ORDER BY t.id DESC LIMIT 1),
+            (SELECT substr(t.content, 1, 240) FROM turns t WHERE t.conversationId = c.id
+             AND t.role IN ('user', 'assistant') AND t.content != '' ORDER BY t.id DESC LIMIT 1)
+        ) AS preview FROM conversations c
+        WHERE :pattern IS NULL OR c.title LIKE :pattern ESCAPE '!' OR EXISTS (
+            SELECT 1 FROM turns t WHERE t.conversationId = c.id AND t.role IN ('user', 'assistant')
+            AND t.content LIKE :pattern ESCAPE '!'
+        )
+    """)
+    fun observeHistoryPreviews(term: String, pattern: String?): Flow<List<HistoryPreview>>
 
     @Query("SELECT * FROM chat_projects ORDER BY name COLLATE NOCASE")
     fun observeProjects(): Flow<List<ChatProject>>

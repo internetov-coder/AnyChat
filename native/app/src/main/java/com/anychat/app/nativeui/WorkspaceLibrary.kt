@@ -129,7 +129,7 @@ internal fun ProjectManager(projects: List<ChatProject>, model: ConversationView
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, model: ConversationViewModel, enabled: Boolean) {
+internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, model: ConversationViewModel, enabled: Boolean, onBack: () -> Unit) {
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var creating by rememberSaveable { mutableStateOf(false) }
     var copying by rememberSaveable { mutableStateOf(false) }
@@ -152,7 +152,11 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
         ProfileMemoryScreen(memoryTarget, model) { memoryProfile = null }
         return
     }
-    if (editing == null) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (editing == null) Column(Modifier.fillMaxSize()) {
+        TopAppBar(title = { Text(stringResource(R.string.assistant_profiles)) },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, stringResource(R.string.back)) } },
+            windowInsets = WindowInsets(0, 0, 0, 0))
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             FilledTonalButton(onClick = { creating = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Add, null)
@@ -190,6 +194,7 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
                 }
             }
         }
+    }
     }
     editing?.let { profile ->
         val isNew = creating || copying
