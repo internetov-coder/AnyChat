@@ -18,7 +18,7 @@ import com.anychat.app.nativeui.RichMarkdown
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun AgentTimeline(steps: List<AgentStep>) {
+internal fun AgentTimeline(steps: List<AgentStep>, active: Boolean) {
     if (steps.isEmpty()) return
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         steps.forEach { step -> key(step.step) {
@@ -36,24 +36,29 @@ internal fun AgentTimeline(steps: List<AgentStep>) {
             calls.forEach { call ->
                 key(call.id) {
                     val outcome = results[call.id]
+                    val pending = outcome == null && active && step.step == steps.lastOrNull()?.step
                     var details by rememberSaveable { mutableStateOf(false) }
                     Surface(onClick = { details = !details },
-                        color = if (outcome?.failed == true || call.name == "run_root_shell") MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = if (outcome?.failed == true || (outcome == null && !pending) || call.name == "run_root_shell") MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (outcome == null) {
+                                if (pending) {
                                     LoadingIndicator(Modifier.size(20.dp))
                                     Spacer(Modifier.width(7.dp))
                                 }
-                                Text(stringResource(if (outcome == null) R.string.tool_running else if (outcome.failed) R.string.tool_failed else R.string.tool_used) +
-                                    " · " + if (call.name == "web_search") stringResource(R.string.tool_web_search) else call.name,
+                                val title = if (call.name == "web_search") stringResource(R.string.tool_web_search) else call.name
+                                Text(when {
+                                    pending -> stringResource(R.string.tool_running) + " · " + title
+                                    outcome == null || outcome.failed -> stringResource(R.string.tool_failed) + " · " + title
+                                    else -> stringResource(R.string.tool_used, title)
+                                },
                                     style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                             outcome?.search?.let { result ->
                                 Text(result.query, style = MaterialTheme.typography.bodyMedium)
                                 val uriHandler = LocalUriHandler.current
-                                result.hits.forEach { hit ->
+                                result.hits.filter { it.url.startsWith("https://", true) || it.url.startsWith("http://", true) }.forEach { hit ->
                                     TextButton(onClick = { runCatching { uriHandler.openUri(hit.url) } }, contentPadding = PaddingValues(horizontal = 4.dp)) {
                                         Text(hit.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     }

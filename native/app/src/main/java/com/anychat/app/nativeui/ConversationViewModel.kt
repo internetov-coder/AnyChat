@@ -33,6 +33,11 @@ import com.anychat.app.nativeui.data.ProfileMemoryRepository
 import com.anychat.app.nativeui.data.ConversationDatabase
 import com.anychat.app.nativeui.data.LegacyMigration
 import com.anychat.app.nativeui.data.LegacyMigrationResult
+import com.anychat.app.nativeui.data.NativeBackupReader
+import com.anychat.app.nativeui.data.NativeBackupWriter
+import com.anychat.app.nativeui.data.NativeBackupRestore
+import com.anychat.app.nativeui.data.NATIVE_BACKUP_FORMAT
+import com.anychat.app.nativeui.data.BACKUP_MAX_BYTES
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
 import com.anychat.app.nativeui.data.ProviderKeyVault
@@ -52,6 +57,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.*
@@ -160,7 +166,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         prefs.edit().putBoolean(agentKey(selected.value), enabled).apply()
     }
 
-    fun approveTool(approved: Boolean) = agent.respondToApproval(approved)
+    fun approveTool(id: String, approved: Boolean) = agent.respondToApproval(id, approved)
     fun setAgentWorkspace(uri: Uri?) {
         viewModelScope.launch {
             val resolver = getApplication<Application>().contentResolver
@@ -262,16 +268,36 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     private val mutableLegacyImport = MutableStateFlow(LegacyImportUiState())
     internal val legacyImport = mutableLegacyImport.asStateFlow()
+    private val mutableBackupExport = MutableStateFlow(ImportState.IDLE)
+    internal val backupExport = mutableBackupExport.asStateFlow()
 
     fun importLegacyBackup(uri: Uri) {
-        if (mutableLegacyImport.value.state == ImportState.LOADING || mutableBusy.value) return
+        if (mutableLegacyImport.value.state == ImportState.LOADING || mutableBackupExport.value == ImportState.LOADING || mutableBusy.value) return
         mutableLegacyImport.value = LegacyImportUiState(ImportState.LOADING)
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val resolver = getApplication<Application>().contentResolver
-                    resolver.openInputStream(uri)?.use { LegacyMigration(db, attachmentStore).import(it) }
-                        ?: error("Backup cannot be opened")
+                    val application = getApplication<Application>()
+                    val temp = File.createTempFile("restore-", ".gz", application.cacheDir)
+                    try {
+                        application.contentResolver.openInputStream(uri)?.use { source -> temp.outputStream().use { target ->
+                            val buffer = ByteArray(32 * 1024)
+                            var total = 0L
+                            while (true) {
+                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                val count = source.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                require(total <= BACKUP_MAX_BYTES) { "Backup exceeds size limit" }
+                                target.write(buffer, 0, count)
+                            }
+                        } } ?: error("Backup cannot be opened")
+                        val format = temp.inputStream().use(NativeBackupReader::detect)
+                        temp.inputStream().use { input ->
+                            if (format == NATIVE_BACKUP_FORMAT) NativeBackupRestore(db, agent.dao, attachmentStore).restore(input)
+                            else LegacyMigration(db, attachmentStore).import(input)
+                        }
+                    } finally { temp.delete() }
                 }
                 mutableLegacyImport.value = LegacyImportUiState(if (result.duplicate) ImportState.DUPLICATE else ImportState.SUCCESS, result)
             } catch (cancelled: CancellationException) {
@@ -279,6 +305,30 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 throw cancelled
             } catch (_: Exception) {
                 mutableLegacyImport.value = LegacyImportUiState(ImportState.FAILED)
+            }
+        }
+    }
+
+    fun exportWorkspaceBackup(uri: Uri) {
+        if (mutableBackupExport.value == ImportState.LOADING || mutableLegacyImport.value.state == ImportState.LOADING || mutableBusy.value) return
+        mutableBackupExport.value = ImportState.LOADING
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val application = getApplication<Application>()
+                    val temporary = File.createTempFile("anychat-workspace-", ".gz", application.cacheDir)
+                    try {
+                        temporary.outputStream().use { NativeBackupWriter(db, agent.dao, attachmentStore).write(it) }
+                        application.contentResolver.openOutputStream(uri, "wt")?.use { output -> temporary.inputStream().use { it.copyTo(output) } }
+                            ?: error("Backup destination cannot be opened")
+                    } finally { temporary.delete() }
+                }
+                mutableBackupExport.value = ImportState.SUCCESS
+            } catch (cancelled: CancellationException) {
+                mutableBackupExport.value = ImportState.IDLE
+                throw cancelled
+            } catch (_: Exception) {
+                mutableBackupExport.value = ImportState.FAILED
             }
         }
     }
@@ -370,6 +420,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     init {
         viewModelScope.launch {
             dao.recoverInterruptedTurns()
+            agent.recoverInterrupted()
             selected.value?.let { id ->
                 val chat = dao.conversation(id)
                 if (selected.value == id && chat != null) {

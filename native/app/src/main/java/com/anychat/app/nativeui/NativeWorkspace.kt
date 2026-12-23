@@ -385,7 +385,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             }, confirmButton = { Button(onClick = { accept(false) }, enabled = !busy && !importing) { Text(stringResource(R.string.share_add_to_draft)) } },
             dismissButton = { TextButton(onClick = { appearanceModel.dismissShare(share.id) }) { Text(stringResource(R.string.cancel)) } })
     }
-    approval?.let { ToolApprovalDialog(it, model::approveTool) }
+    approval?.let { request -> key(request.id) { ToolApprovalDialog(request) { model.approveTool(request.id, it) } } }
     if (picker) ModelPicker(model, onDismiss = { picker = false }, onAddProvider = { picker = false; screen = "providers" })
     renameChat?.let { target ->
         var title by rememberSaveable(target.id) { mutableStateOf(target.title) }
@@ -655,7 +655,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                 Text(turn.model ?: "AnyChat", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(6.dp))
-            AgentTimeline(steps)
+            AgentTimeline(steps, isStreaming)
             if (reasoning.isNotBlank()) {
                 Surface(
                     onClick = { expanded = !expanded },

@@ -92,7 +92,18 @@ internal class AgentCoordinator(private val context: Context) {
         }
     }
 
-    fun respondToApproval(approved: Boolean) { confirmation?.complete(approved) }
+    fun respondToApproval(id: String, approved: Boolean) {
+        if (mutableApproval.value?.id == id) confirmation?.complete(approved)
+    }
+
+    suspend fun recoverInterrupted() {
+        for (step in dao.interruptedSteps()) {
+            val calls = step.calls()
+            if (calls.isNotEmpty()) dao.saveStep(step.copy(resultsJson = saveResults(calls.map {
+                ToolOutcome(it.id, it.name, "Tool invocation interrupted", failed = true)
+            })))
+        }
+    }
 
     private suspend fun confirm(title: String, call: ModelToolCall, preview: String? = null): Boolean = approvalMutex.withLock {
         val deferred = CompletableDeferred<Boolean>()

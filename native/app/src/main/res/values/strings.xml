@@ -299,10 +299,10 @@
     <string name="settings_providers_summary">Providers and model configuration</string>
     <string name="settings_appearance_summary">Theme, accent and system colors</string>
     <string name="settings_agent_summary">Linux, web search, Skills and MCP</string>
-    <string name="settings_backup_summary">Restore conversations from the Flutter app</string>
+    <string name="settings_backup_summary">Restore backups from native or Flutter AnyChat</string>
     <string name="backup_migration">Backup and migration</string>
     <string name="restore_legacy_backup">Restore AnyChat backup</string>
-    <string name="restore_legacy_description">Import chats, branches, project documents and attachments into your native history. Configure providers separately.</string>
+    <string name="restore_legacy_description">Restore a native or Flutter AnyChat backup. Imported conversations are added separately. Configure providers separately.</string>
     <string name="restore_legacy_progress">Restoring chats and files…</string>
     <string name="restore_legacy_success">Restored conversations: %1$d</string>
     <string name="restore_missing_attachments">Attachments absent from the original backup: %1$d</string>
@@ -357,4 +357,8 @@
     <string name="share_message">Share</string>
     <string name="image_use_in_chat">Use in chat</string>
     <string name="retry_in_branch">Retry in a new branch</string>
+    <string name="backup_export_title">Create workspace backup</string>
+    <string name="backup_export_description">Save chats, attachments, answer variants, projects, profiles, memory, Skills and tool history. Provider API keys and MCP configuration are not included.</string>
+    <string name="backup_export_progress">Creating backup…</string>
+    <string name="backup_export_success">Workspace backup saved.</string>
 </resources>

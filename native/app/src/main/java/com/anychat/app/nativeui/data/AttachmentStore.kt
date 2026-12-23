@@ -89,8 +89,8 @@ class AttachmentStore(private val context: Context) {
         catch (failure: Exception) { target.delete(); throw failure }
     }
 
-    internal fun legacyAttachment(file: File, name: String, mime: String, turnId: Long? = null, projectId: String? = null): StoredAttachment {
-        require((turnId != null) != (projectId != null) && ownedFile(file.path).isFile)
+    internal fun legacyAttachment(file: File, name: String, mime: String, turnId: Long? = null, projectId: String? = null, draftKey: String? = null): StoredAttachment {
+        require(listOf(turnId, projectId, draftKey).count { it != null } == 1 && ownedFile(file.path).isFile)
         val normalizedMime = mime.lowercase(Locale.ROOT).takeIf { it.matches(Regex("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+")) }
             ?: "application/octet-stream"
         val kind = when {
@@ -103,10 +103,30 @@ class AttachmentStore(private val context: Context) {
         }
         return StoredAttachment(name = name.take(240).ifBlank { "attachment" },
             mime = if (kind == "pdf") "application/pdf" else normalizedMime, size = file.length(),
-            path = file.absolutePath, kind = kind, turnId = turnId, projectId = projectId)
+            path = file.absolutePath, kind = kind, turnId = turnId, projectId = projectId, draftKey = draftKey)
     }
 
     internal fun legacyFiles(): List<File> = directory.listFiles { file -> file.isFile && file.name.startsWith("legacy-") }?.toList().orEmpty()
+
+    internal fun backupFile(path: String): File = ownedFile(path).also { require(it.isFile && it.length() <= MAX_BYTES) }
+
+    internal fun backupImage(path: String): File = File(path).canonicalFile.also {
+        require(it.parentFile == File(context.filesDir, "generated").canonicalFile && it.isFile && it.length() <= MAX_BYTES)
+    }
+
+    internal fun restoreImage(source: File, extension: String): File {
+        require(extension in setOf("jpg", "jpeg", "png", "webp") && ownedFile(source.path).isFile)
+        val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(source.path, options)
+        require(options.outWidth in 1..16384 && options.outHeight in 1..16384) { "Invalid backup image" }
+        val directory = File(context.filesDir, "generated").apply { mkdirs() }
+        val target = File(directory, "restored-${UUID.randomUUID()}.$extension")
+        try { source.copyTo(target, false); return target }
+        catch (failure: Exception) { target.delete(); throw failure }
+    }
+
+    internal fun restoredImages(): List<File> = File(context.filesDir, "generated")
+        .listFiles { file -> file.isFile && file.name.startsWith("restored-") }?.toList().orEmpty()
 
     fun copyGeneratedImage(path: String, draftKey: String): StoredAttachment {
         val source = File(path).canonicalFile

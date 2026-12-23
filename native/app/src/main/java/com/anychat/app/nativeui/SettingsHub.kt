@@ -50,14 +50,29 @@ internal fun SettingsHub(onOpen: (String) -> Unit) {
 internal fun BackupMigrationScreen(model: ConversationViewModel, onPreview: () -> Unit) {
     val state by model.legacyImport.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
+    val exporting by model.backupExport.collectAsStateWithLifecycle()
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { uri -> uri?.let(model::exportWorkspaceBackup) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(model::importLegacyBackup) }
     val importing = state.state == ImportState.LOADING
+    val writing = exporting == ImportState.LOADING
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.backup_export_title), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.backup_export_description), style = MaterialTheme.typography.bodyMedium)
+                Button(onClick = { exportLauncher.launch("AnyChat-workspace.anychat.gz") }, enabled = !busy && !importing && !writing, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.backup_export_title))
+                }
+                if (writing) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(stringResource(R.string.backup_export_progress)) }
+                if (exporting == ImportState.SUCCESS) Text(stringResource(R.string.backup_export_success), color = MaterialTheme.colorScheme.primary)
+                if (exporting == ImportState.FAILED) Text(stringResource(R.string.save_failed), color = MaterialTheme.colorScheme.error)
+            }
+        }
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.restore_legacy_backup), style = MaterialTheme.typography.titleLarge)
                 Text(stringResource(R.string.restore_legacy_description), style = MaterialTheme.typography.bodyMedium)
-                Button(onClick = { launcher.launch(arrayOf("*/*")) }, enabled = !busy && !importing, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { launcher.launch(arrayOf("*/*")) }, enabled = !busy && !importing && !writing, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.restore_legacy_backup))
                 }
                 if (importing) {
@@ -75,7 +90,7 @@ internal fun BackupMigrationScreen(model: ConversationViewModel, onPreview: () -
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
-        FilledTonalButton(onClick = onPreview, enabled = !importing && !busy, modifier = Modifier.fillMaxWidth()) {
+        FilledTonalButton(onClick = onPreview, enabled = !importing && !busy && !writing, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.imported_history))
         }
     }

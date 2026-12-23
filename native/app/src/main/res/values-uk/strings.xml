@@ -299,10 +299,10 @@
     <string name="settings_providers_summary">Провайдери та налаштування моделей</string>
     <string name="settings_appearance_summary">Тема, акцент і системні кольори</string>
     <string name="settings_agent_summary">Linux, веб-пошук, Skills і MCP</string>
-    <string name="settings_backup_summary">Відновлення чатів з Flutter-застосунку</string>
+    <string name="settings_backup_summary">Відновлення нативних і Flutter-копій AnyChat</string>
     <string name="backup_migration">Резервна копія та міграція</string>
     <string name="restore_legacy_backup">Відновити резервну копію AnyChat</string>
-    <string name="restore_legacy_description">Імпортуйте чати, гілки, документи проєктів і вкладення в нативну історію. Провайдери налаштовуються окремо.</string>
+    <string name="restore_legacy_description">Відновіть нативну або Flutter-копію AnyChat. Імпортовані діалоги додаються окремо. Провайдери налаштовуються окремо.</string>
     <string name="restore_legacy_progress">Відновлюємо чати й файли…</string>
     <string name="restore_legacy_success">Відновлено діалогів: %1$d</string>
     <string name="restore_missing_attachments">Вкладення, відсутні у вихідній резервній копії: %1$d</string>
@@ -357,4 +357,8 @@
     <string name="share_message">Поділитися</string>
     <string name="image_use_in_chat">Використати в чаті</string>
     <string name="retry_in_branch">Повторити в новій гілці</string>
+    <string name="backup_export_title">Створити резервну копію</string>
+    <string name="backup_export_description">Збережіть чати, вкладення, варіанти відповідей, проєкти, профілі, пам’ять, Skills та історію інструментів. API-ключі провайдерів і конфігурація MCP не включаються.</string>
+    <string name="backup_export_progress">Створюємо резервну копію…</string>
+    <string name="backup_export_success">Резервну копію робочого простору збережено.</string>
 </resources>

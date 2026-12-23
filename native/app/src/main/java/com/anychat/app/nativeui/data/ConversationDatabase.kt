@@ -183,6 +183,16 @@ interface ConversationDao {
     @Query("DELETE FROM providers WHERE id = :id") suspend fun deleteProvider(id: String)
 
     @Query("SELECT * FROM conversations ORDER BY updatedAt DESC")
+    suspend fun backupConversations(): List<Conversation>
+    @Query("SELECT * FROM chat_projects ORDER BY name COLLATE NOCASE")
+    suspend fun backupProjects(): List<ChatProject>
+    @Query("SELECT * FROM assistant_profiles ORDER BY name COLLATE NOCASE")
+    suspend fun backupProfiles(): List<AssistantProfile>
+    @Query("SELECT * FROM turns WHERE conversationId = :id AND id > :after ORDER BY id LIMIT 128")
+    suspend fun backupTurns(id: String, after: Long): List<Turn>
+    @Query("SELECT * FROM attachments ORDER BY id")
+    suspend fun backupAttachments(): List<StoredAttachment>
+    @Query("SELECT * FROM conversations ORDER BY updatedAt DESC")
     fun observeConversations(): Flow<List<Conversation>>
     @Query("SELECT * FROM conversations WHERE id = :id")
     suspend fun conversation(id: String): Conversation?

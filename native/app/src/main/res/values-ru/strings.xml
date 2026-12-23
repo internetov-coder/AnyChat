@@ -299,10 +299,10 @@
     <string name="settings_providers_summary">Провайдеры и параметры моделей</string>
     <string name="settings_appearance_summary">Тема, акцент и системные цвета</string>
     <string name="settings_agent_summary">Linux, веб-поиск, Skills и MCP</string>
-    <string name="settings_backup_summary">Восстановление чатов из Flutter-приложения</string>
+    <string name="settings_backup_summary">Восстановление нативных и Flutter-бэкапов AnyChat</string>
     <string name="backup_migration">Бэкап и миграция</string>
     <string name="restore_legacy_backup">Восстановить бэкап AnyChat</string>
-    <string name="restore_legacy_description">Импортируйте чаты, ветки, документы проектов и вложения в нативную историю. Провайдеры настраиваются отдельно.</string>
+    <string name="restore_legacy_description">Восстановите нативный или Flutter-бэкап AnyChat. Импортированные диалоги добавляются отдельно. Провайдеры настраиваются отдельно.</string>
     <string name="restore_legacy_progress">Восстанавливаем чаты и файлы…</string>
     <string name="restore_legacy_success">Восстановлено диалогов: %1$d</string>
     <string name="restore_missing_attachments">Вложения, отсутствующие в исходном бэкапе: %1$d</string>
@@ -357,4 +357,8 @@
     <string name="share_message">Поделиться</string>
     <string name="image_use_in_chat">Использовать в чате</string>
     <string name="retry_in_branch">Повторить в новой ветке</string>
+    <string name="backup_export_title">Создать бэкап</string>
+    <string name="backup_export_description">Сохраните чаты, вложения, варианты ответов, проекты, профили, память, Skills и историю инструментов. API-ключи провайдеров и конфигурация MCP не включаются.</string>
+    <string name="backup_export_progress">Создаём бэкап…</string>
+    <string name="backup_export_success">Бэкап рабочего пространства сохранён.</string>
 </resources>
