@@ -142,6 +142,13 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     var voicePanel by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(navigationRequest) {
         if (navigationRequest == "tasks") { screen = "tasks"; voicePanel = false; picker = false; appearanceModel.clearNavigationRequest() }
+        else navigationRequest?.takeIf { it.startsWith("chat:") }?.let { request ->
+            if (screen != "private" && !privateReturn && !privateBusy) {
+                screen = "chat"; settingsParent = false; voicePanel = false; picker = false
+                model.openNotificationChat(request.removePrefix("chat:"))
+            }
+            appearanceModel.clearNavigationRequest()
+        }
     }
     LaunchedEffect(selected) { speech.stop() }
     var removeChat by remember { mutableStateOf<Conversation?>(null) }
@@ -208,7 +215,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         screen = when {
             privateReturn && screen == "providers" -> "private"
             screen == "edit" -> "providers"
-            settingsParent && screen in listOf("providers", "appearance", "agent", "backup") -> "settings"
+            settingsParent && screen in listOf("providers", "appearance", "agent", "backup", "usage", "chat_settings") -> "settings"
             else -> "chat"
         }
         if (screen == "chat") { settingsParent = false; privateReturn = false }
@@ -318,6 +325,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                             "agent" -> R.string.agent_tools
                             "tasks" -> R.string.tasks
                             "settings" -> R.string.settings
+                            "usage" -> R.string.usage_title
+                            "chat_settings" -> R.string.chat_settings
                             "backup" -> R.string.backup_migration
                             else -> R.string.appearance
                         }))
@@ -379,6 +388,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     }
                     "settings" -> SettingsHub { target -> settingsParent = true; screen = target }
                     "backup" -> BackupMigrationScreen(model, onHistory)
+                    "usage" -> UsageScreen(model)
+                    "chat_settings" -> ChatSettingsScreen(model)
                     "private" -> CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
                         PrivateChatScreen(privateModel, provider, speech, onConfigure = { privateReturn = true; screen = "providers" }, onEffort = model::setEffort,
                             onSelectImageModel = { pickerForImages = true; picker = true })

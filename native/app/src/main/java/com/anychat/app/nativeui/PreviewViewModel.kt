@@ -39,6 +39,7 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
     internal fun offerShare(share: IncomingShare) { mutableIncomingShare.value = share }
     internal fun dismissShare(id: String) { if (mutableIncomingShare.value?.id == id) mutableIncomingShare.value = null }
     internal fun navigateToTasks() { mutableNavigationRequest.value = "tasks" }
+    internal fun navigateToChat(id: String) { mutableNavigationRequest.value = "chat:$id" }
     internal fun clearNavigationRequest() { mutableNavigationRequest.value = null }
 
     fun branches(archive: String, chat: Long) = repository.dao.observeBranches(archive, chat)

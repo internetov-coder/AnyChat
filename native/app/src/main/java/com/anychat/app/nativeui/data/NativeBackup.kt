@@ -50,6 +50,7 @@ internal data class NativeArchive(
     val turns: List<BackupTurn>,
     val attachments: List<BackupAttachment>,
     val skills: List<Skill>,
+    val usage: List<UsageRecord> = emptyList(),
 )
 
 /** A portable native workspace archive. Provider and MCP secrets are excluded by construction. */
@@ -124,6 +125,7 @@ internal class NativeBackupWriter(private val db: ConversationDatabase, private 
                 }
                 writer.endArray()
                 array("skills", agents.allSkills())
+                array("usage", dao.backupUsage())
                 writer.name("blobs").beginArray()
                 require(payloads.size <= MAX_ROWS)
                 for ((hash, file) in payloads) {
@@ -161,6 +163,7 @@ internal object NativeBackupReader {
         val turns = arrayListOf<BackupTurn>()
         val attachments = arrayListOf<BackupAttachment>()
         val skills = arrayListOf<Skill>()
+        val usage = arrayListOf<UsageRecord>()
         val hashes = hashSetOf<String>()
         val sections = hashSetOf<String>()
         var format = ""
@@ -190,6 +193,7 @@ internal object NativeBackupReader {
                     "turns" -> rows(BackupTurn::class.java, turns)
                     "attachments" -> rows(BackupAttachment::class.java, attachments)
                     "skills" -> rows(Skill::class.java, skills)
+                    "usage" -> rows(UsageRecord::class.java, usage)
                     "blobs" -> readRows(json) { row ->
                         val hash = row.get("hash")?.asString ?: throw BackupFormatException("Missing blob hash")
                         val data = row.get("data")?.asString ?: throw BackupFormatException("Missing blob data")
@@ -203,7 +207,7 @@ internal object NativeBackupReader {
             requireBackupNative(json.peek() == JsonToken.END_DOCUMENT, "Trailing archive data")
         }
         requireBackupNative(format == NATIVE_BACKUP_FORMAT && version == 1 && sections.containsAll(required), "Unsupported native backup")
-        val archive = NativeArchive(digest.digest().toByteString().hex(), projects, profiles, memories, conversations, turns, attachments, skills)
+        val archive = NativeArchive(digest.digest().toByteString().hex(), projects, profiles, memories, conversations, turns, attachments, skills, usage)
         validate(archive, hashes)
         return archive
     }
@@ -232,6 +236,13 @@ internal object NativeBackupReader {
         unique(archive.memories.map { it.id }, "memory")
         unique(archive.memories.map { it.profileId to it.normalizedTitle }, "memory title")
         unique(archive.skills.map { it.id }, "skill")
+        unique(archive.usage.map { it.id }, "usage record")
+        requireBackupNative(archive.usage.all { record ->
+            record.id.length in 1..100 && record.recordedAt in 0..253402300799999L && record.providerId.length in 1..200 &&
+                record.providerName.length <= 200 && record.model.length <= 300 &&
+                listOf(record.inputTokens, record.outputTokens, record.reasoningTokens, record.cachedTokens).any { it != null } &&
+                listOf(record.inputTokens, record.outputTokens, record.reasoningTokens, record.cachedTokens).all { it == null || it in 0..UsageRecord.MAX_COUNTER }
+        }, "Invalid usage record")
         val turnIds = unique(archive.turns.map { it.value.id }, "turn")
         unique(archive.attachments.map { it.value.id }, "attachment")
         requireBackupNative(archive.memories.all { it.profileId in profiles && it.title.length in 1..100 && it.content.length in 1..4000 && it.normalizedTitle == MemoryRecall.titleKey(it.title) }, "Invalid memory")

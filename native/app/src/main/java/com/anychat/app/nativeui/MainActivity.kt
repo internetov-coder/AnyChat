@@ -63,12 +63,23 @@ class MainActivity : ComponentActivity() {
         val model = ViewModelProvider(this)[PreviewViewModel::class.java]
         runCatching { IncomingShare.from(intent) }.getOrNull()?.let(model::offerShare)
         if (intent.getBooleanExtra("open_tasks", false)) model.navigateToTasks()
+        intent.getStringExtra("open_chat")?.takeIf { it.length in 1..100 }?.let(model::navigateToChat)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleEntry(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        ViewModelProvider(this)[ConversationViewModel::class.java].setAppForeground(true)
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) ViewModelProvider(this)[ConversationViewModel::class.java].setAppForeground(false)
+        super.onStop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

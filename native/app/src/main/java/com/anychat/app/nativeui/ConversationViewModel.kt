@@ -42,6 +42,7 @@ import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
 import com.anychat.app.nativeui.data.ProviderKeyVault
 import com.anychat.app.nativeui.data.Turn
+import com.anychat.app.nativeui.data.UsageRecord
 import com.anychat.app.nativeui.network.CatalogModel
 import com.anychat.app.nativeui.network.GenerationOptions
 import com.anychat.app.nativeui.network.reasoningLevels
@@ -89,6 +90,17 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     private val agent = AgentCoordinator(application)
     private val taskScheduler = TaskScheduler(application)
     private val prefs = application.getSharedPreferences("native_workspace", Application.MODE_PRIVATE)
+    private var foreground = true
+    private val mutableResponseNotifications = MutableStateFlow(prefs.getBoolean("response_notifications", false))
+    val responseNotifications = mutableResponseNotifications.asStateFlow()
+    fun setAppForeground(value: Boolean) { foreground = value }
+    fun setResponseNotifications(value: Boolean) {
+        mutableResponseNotifications.value = value
+        prefs.edit().putBoolean("response_notifications", value).apply()
+    }
+    fun openNotificationChat(id: String) {
+        viewModelScope.launch { if (!mutableBusy.value && dao.conversation(id) != null) openChat(id) }
+    }
     val providers = dao.observeProviders().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val conversations = dao.observeConversations().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val selected = MutableStateFlow(prefs.getString("conversation", null))
@@ -534,6 +546,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun profileMemories(id: String) = dao.observeMemories(id)
+
+    fun modelUsage(since: Long) = dao.observeModelUsage(since)
+    fun dayUsage(since: Long) = dao.observeDayUsage(since)
+    fun clearUsage() { viewModelScope.launch { dao.clearUsage() } }
 
     fun saveProfileMemory(profileId: String, title: String, content: String, previous: ProfileMemoryEntry?) {
         viewModelScope.launch {
@@ -1105,6 +1121,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 db.withTransaction {
                     dao.updateTurn(result)
                     if (result.variantCount > 1) dao.saveVariant(AnswerVariant.from(result))
+                    UsageRecord.from(config, if (pending.imageRequest) result.model ?: config.imageModel else config.model, snapshot.usage)?.let { dao.insertUsage(it) }
+                }
+                if (!foreground && mutableResponseNotifications.value && status != "stopped") {
+                    runCatching { ResponseNotifications.post(getApplication<Application>(), pending.conversationId, status == "complete") }
                 }
             }
         }

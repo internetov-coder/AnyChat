@@ -196,6 +196,19 @@ interface ConversationDao {
     @Upsert suspend fun saveProvider(provider: ProviderConfig)
     @Query("DELETE FROM providers WHERE id = :id") suspend fun deleteProvider(id: String)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertUsage(record: UsageRecord)
+    @Query("SELECT * FROM usage_records ORDER BY recordedAt, id") suspend fun backupUsage(): List<UsageRecord>
+    @Query("DELETE FROM usage_records") suspend fun clearUsage()
+    @Query("""SELECT providerId, providerName, model, COUNT(*) AS responses, COALESCE(SUM(inputTokens), 0) AS input,
+        COALESCE(SUM(outputTokens), 0) AS output, COALESCE(SUM(reasoningTokens), 0) AS reasoning, COALESCE(SUM(cachedTokens), 0) AS cached,
+        COUNT(inputTokens) AS inputKnown, COUNT(outputTokens) AS outputKnown, COUNT(reasoningTokens) AS reasoningKnown, COUNT(cachedTokens) AS cachedKnown
+        FROM usage_records WHERE recordedAt >= :since GROUP BY providerId, providerName, model ORDER BY input + output DESC""")
+    fun observeModelUsage(since: Long): Flow<List<ModelUsage>>
+    @Query("""SELECT COALESCE(strftime('%Y-%m-%d', recordedAt / 1000, 'unixepoch', 'localtime'), '') AS day,
+        COALESCE(SUM(inputTokens), 0) AS input, COALESCE(SUM(outputTokens), 0) AS output
+        FROM usage_records WHERE recordedAt >= :since GROUP BY day ORDER BY day DESC LIMIT 31""")
+    fun observeDayUsage(since: Long): Flow<List<DayUsage>>
+
     @Query("SELECT * FROM conversations ORDER BY updatedAt DESC")
     suspend fun backupConversations(): List<Conversation>
     @Query("SELECT * FROM chat_projects ORDER BY name COLLATE NOCASE")
@@ -325,7 +338,7 @@ interface ConversationDao {
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class], version = 10, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class], version = 11, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -423,8 +436,14 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE answer_variants ADD COLUMN contextTrimmed INTEGER")
             }
         }
+        private val migration10To11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS usage_records (id TEXT NOT NULL PRIMARY KEY, recordedAt INTEGER NOT NULL, providerId TEXT NOT NULL, providerName TEXT NOT NULL, model TEXT NOT NULL, inputTokens INTEGER, outputTokens INTEGER, reasoningTokens INTEGER, cachedTokens INTEGER)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_usage_records_recordedAt ON usage_records(recordedAt)")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11).build()
     }
 }

@@ -43,6 +43,17 @@ class NativeBackupReaderTest {
         assertEquals(archive.digest, NativeBackupReader.read(bytes.inputStream(), LegacyPayloadSink { _, _ -> }).digest)
     }
 
+    @Test fun usageRecordsAreOptionalAndDeduplicatedByStableIdentity() {
+        val old = NativeBackupReader.read(pack(fixture()).inputStream(), LegacyPayloadSink { _, _ -> })
+        assertTrue(old.usage.isEmpty())
+        val record = UsageRecord(id = "event-id", providerId = "provider", providerName = "Example", model = "model",
+            inputTokens = 100, outputTokens = 20, reasoningTokens = null, cachedTokens = 10)
+        val fresh = fixture().apply { add("usage", gson.toJsonTree(listOf(record))) }
+        assertEquals(record, NativeBackupReader.read(pack(fresh).inputStream(), LegacyPayloadSink { _, _ -> }).usage.single())
+        val duplicate = fresh.apply { getAsJsonArray("usage").add(getAsJsonArray("usage")[0]) }
+        assertThrows(BackupFormatException::class.java) { NativeBackupReader.read(pack(duplicate).inputStream(), LegacyPayloadSink { _, _ -> }) }
+    }
+
     @Test fun rejectsDanglingOrCorruptPayloads() {
         val missing = fixture().apply { add("blobs", JsonArray()) }
         assertThrows(BackupFormatException::class.java) { NativeBackupReader.read(pack(missing).inputStream(), LegacyPayloadSink { _, _ -> }) }

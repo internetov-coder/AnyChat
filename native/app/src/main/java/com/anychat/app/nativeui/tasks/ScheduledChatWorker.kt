@@ -16,11 +16,15 @@ import com.anychat.app.nativeui.MainActivity
 import com.anychat.app.nativeui.R
 import com.anychat.app.nativeui.data.ConversationDatabase
 import com.anychat.app.nativeui.data.ProviderKeyVault
+import com.anychat.app.nativeui.data.ProviderConfig
+import com.anychat.app.nativeui.data.UsageRecord
 import com.anychat.app.nativeui.network.PromptMessage
 import com.anychat.app.nativeui.network.ProviderApi
 import com.anychat.app.nativeui.network.ProviderFailure
+import com.anychat.app.nativeui.network.TokenUsage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 class ScheduledChatWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
@@ -33,11 +37,16 @@ class ScheduledChatWorker(context: Context, parameters: WorkerParameters) : Coro
         if (dao.claim(taskId, token, now, now - 30 * 60_000) == 0) return Result.success()
         val output = StringBuilder()
         val conversations = ConversationDatabase.open(applicationContext)
+        var usage = TokenUsage()
+        var usedProvider: ProviderConfig? = null
         try {
             val provider = conversations.dao().provider(task.providerId) ?: error("Provider was removed")
-            val config = provider.copy(model = task.model)
+            val config = if (provider.model == task.model) provider else provider.copy(model = task.model, reasoningEffort = "",
+                reasoningSupported = null, toolCallsSupported = null, reasoningLevels = "", inputModalities = null, contextLimit = null, chatSupported = null)
+            usedProvider = config
             val key = withContext(Dispatchers.IO) { ProviderKeyVault().decrypt(config.encryptedKey) }
             val calls = ProviderApi().chat(config, key, listOf(PromptMessage("user", task.prompt))) { update ->
+                usage = usage.merge(update.usage)
                 require(output.length + update.text.length <= 256 * 1024)
                 output.append(update.text)
             }
@@ -58,7 +67,12 @@ class ScheduledChatWorker(context: Context, parameters: WorkerParameters) : Coro
                 if (status != null) "HTTP $status" else "Request failed", System.currentTimeMillis())
             if (task.notify) notifyTask(taskId)
             return Result.success()
-        } finally { conversations.close() }
+        } finally {
+            withContext(NonCancellable) {
+                try { runCatching { usedProvider?.let { provider -> UsageRecord.from(provider, provider.model, usage)?.let { conversations.dao().insertUsage(it) } } } }
+                finally { conversations.close() }
+            }
+        }
     }
 
     private fun notifyTask(taskId: String) {

@@ -60,6 +60,7 @@ internal class NativeBackupRestore(private val db: ConversationDatabase, private
                         temperature = profile.temperature?.takeIf { it.isFinite() && it in 0.0..1.0 },
                         maxOutputTokens = profile.maxOutputTokens?.takeIf { it in 1..262144 }))
                 }
+                for (record in archive.usage) dao.insertUsage(record)
                 for (memory in archive.memories) dao.saveMemory(memory.copy(id = id("memory", memory.id), profileId = profiles.getValue(memory.profileId)))
                 for (chat in archive.conversations) {
                     val destination = conversations.getValue(chat.id)

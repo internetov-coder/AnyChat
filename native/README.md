@@ -14,7 +14,7 @@ AnyChat's native preview uses Kotlin, Jetpack Compose, Room and a Rust math kern
 - Android push-to-talk voice conversation with transcript review and response playback.
 - Multi-step agent tool calls, Brave/Exa web search, Markdown skills, remote HTTP/SSE and local stdio MCP, and access to a user-selected workspace. File changes and external tool execution use explicit approvals.
 - ARM64 PRoot and optional Chroot support. Environment availability depends on the physical device.
-- Scheduled text prompts with Android notifications, private sessions with temporary attachments, and native workspace backup/restore. Workspace archives exclude provider credentials and connection configuration.
+- Scheduled text prompts, opt-in notifications for responses completed in the background, and provider-reported usage statistics by model and date. Private sessions with temporary attachments and native workspace backup/restore. Workspace archives exclude provider credentials and connection configuration.
 - Transactional import of Flutter gzip backups (versions 1 and 2), including editable chats, branches, alternative answers, projects and attachments. Imports are deduplicated by archive checksum.
 
 ## Build and validation

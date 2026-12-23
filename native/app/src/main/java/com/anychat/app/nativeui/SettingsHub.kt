@@ -23,8 +23,10 @@ private data class SettingDestination(val route: String, val title: Int, val des
 internal fun SettingsHub(onOpen: (String) -> Unit) {
     val items = listOf(
         SettingDestination("providers", R.string.provider_settings, R.string.settings_providers_summary, Icons.Default.Settings),
+        SettingDestination("chat_settings", R.string.chat_settings, R.string.chat_settings_summary, Icons.Default.Notifications),
         SettingDestination("appearance", R.string.appearance, R.string.settings_appearance_summary, Icons.Default.FavoriteBorder),
         SettingDestination("agent", R.string.agent_tools, R.string.settings_agent_summary, Icons.Default.Settings),
+        SettingDestination("usage", R.string.usage_title, R.string.usage_settings_summary, Icons.Default.Info),
         SettingDestination("backup", R.string.backup_migration, R.string.settings_backup_summary, Icons.Default.List),
     )
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
