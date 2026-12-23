@@ -341,4 +341,20 @@
     <string name="memory_title">Title</string>
     <string name="memory_content">Saved note</string>
     <string name="attachment_text_fallback">Some files will be shared as extracted text or file information.</string>
+    <string name="voice_conversation">Voice conversation</string>
+    <string name="voice_permission_denied">Microphone permission denied</string>
+    <string name="voice_recognition_failed">Speech recognition unavailable or failed</string>
+    <string name="voice_listening">Listening…</string>
+    <string name="voice_transcribing">Transcribing…</string>
+    <string name="voice_speaking">Speaking…</string>
+    <string name="voice_ready">Ready to talk</string>
+    <string name="voice_transcript">Transcript</string>
+    <string name="voice_send">Send spoken message</string>
+    <string name="share_to_anychat">Share to AnyChat</string>
+    <string name="shared_files_count">Shared files: %1$d</string>
+    <string name="share_draft_hint">Review the shared content in your draft before sending.</string>
+    <string name="share_add_to_draft">Add to draft</string>
+    <string name="share_message">Share</string>
+    <string name="image_use_in_chat">Use in chat</string>
+    <string name="retry_in_branch">Retry in a new branch</string>
 </resources>

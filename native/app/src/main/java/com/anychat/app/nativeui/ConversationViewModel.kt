@@ -675,8 +675,13 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             try {
                 val id = selected.value ?: return@launch
                 val history = dao.turns(id)
-                val old = history.lastOrNull()?.takeIf { it.id == turnId && it.role == "assistant" } ?: return@launch
-                val prompt = history.getOrNull(history.lastIndex - 1)?.takeIf { it.role == "user" }?.content ?: return@launch
+                val old = history.firstOrNull { it.id == turnId && it.role == "assistant" } ?: return@launch
+                val source = history.lastOrNull { it.id < old.id && it.role == "user" } ?: return@launch
+                val prompt = source.content
+                if (history.lastOrNull()?.id != old.id) {
+                    generateFork(source, config, prompt)
+                    return@launch
+                }
                 if (old.imageRequest && config.wireFormat !in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) return@launch
                 if (!old.imageRequest && config.model.isBlank()) return@launch
                 val pending = db.withTransaction {
@@ -711,42 +716,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         generation = viewModelScope.launch {
             try {
                 val source = dao.turn(turnId)?.takeIf { it.role == "user" && it.conversationId == selected.value } ?: return@launch
-                if (source.imageRequest && config.wireFormat !in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) return@launch
-                if (!source.imageRequest && config.model.isBlank()) return@launch
-                val original = dao.conversation(source.conversationId) ?: return@launch
-                val history = dao.turns(original.id).filter { it.id < source.id }
-                val attachments = dao.chatAttachments(original.id).groupBy { it.turnId }
-                val branch = original.copy(id = UUID.randomUUID().toString(), title = prompt.take(60),
-                    parentId = original.id, forkedFromTurnId = source.id, updatedAt = System.currentTimeMillis(),
-                    providerId = config.id, model = config.model, draft = "")
-                val ids = mutableMapOf<Long, Long>()
-                val pending = db.withTransaction {
-                    dao.saveConversation(branch)
-                    for (turn in history) {
-                        val newId = dao.insertTurn(turn.copy(id = 0, conversationId = branch.id, variantCount = 1, variantIndex = 0))
-                        ids[turn.id] = newId
-                        for (file in attachments[turn.id].orEmpty()) dao.insertAttachment(file.copy(id = UUID.randomUUID().toString(), turnId = newId))
-                    }
-                    val userId = dao.insertTurn(Turn(conversationId = branch.id, role = "user", content = prompt,
-                        imageRequest = source.imageRequest, imageSize = source.imageSize))
-                    for (file in attachments[source.id].orEmpty()) dao.insertAttachment(file.copy(id = UUID.randomUUID().toString(), turnId = userId))
-                    val answer = Turn(conversationId = branch.id, role = "assistant", status = "streaming",
-                        model = if (source.imageRequest) config.imageModel.ifBlank { null } else config.model,
-                        imageRequest = source.imageRequest, imageSize = source.imageSize)
-                    answer.copy(id = dao.insertTurn(answer))
-                }
-                val previous = agent.dao.steps(original.id)
-                val selectedVariants = history.associate { it.id to it.variantIndex }
-                for (trace in previous) {
-                    val newTurnId = ids[trace.turnId] ?: continue
-                    if (selectedVariants[trace.turnId] == trace.variantIndex) {
-                        agent.dao.saveStep(trace.copy(conversationId = branch.id, turnId = newTurnId, variantIndex = 0))
-                    }
-                }
-                selected.value = branch.id
-                mutableDraft.value = ""
-                prefs.edit().putString("conversation", branch.id).putBoolean(agentKey(branch.id), mutableAgentEnabled.value).apply()
-                generate(pending, config, prompt)
+                generateFork(source, config, prompt)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -760,6 +730,52 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 mutableBusy.value = false
             }
         }
+    }
+
+    private suspend fun generateFork(source: Turn, config: ProviderConfig, prompt: String) {
+        if (source.imageRequest && config.wireFormat !in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) return
+        if (!source.imageRequest && config.model.isBlank()) return
+        val original = dao.conversation(source.conversationId) ?: return
+        val history = dao.turns(original.id).filter { it.id < source.id }
+        val attachments = dao.chatAttachments(original.id).groupBy { it.turnId }
+        if (prompt.isBlank() && attachments[source.id].isNullOrEmpty()) return
+        val branch = original.copy(id = UUID.randomUUID().toString(), title = prompt.take(60).ifBlank { original.title },
+            parentId = original.id, forkedFromTurnId = source.id, updatedAt = System.currentTimeMillis(),
+            providerId = config.id, model = config.model, draft = "", profileId = mutableProfileId.value, legacyMetadata = null)
+        val ids = mutableMapOf<Long, Long>()
+        val pending = db.withTransaction {
+            dao.saveConversation(branch)
+            for (turn in history) {
+                val newId = dao.insertTurn(turn.copy(id = 0, conversationId = branch.id))
+                ids[turn.id] = newId
+                if (turn.variantCount > 1) dao.variants(turn.id).forEach { dao.saveVariant(it.copy(turnId = newId)) }
+                for (file in attachments[turn.id].orEmpty()) dao.insertAttachment(file.copy(id = UUID.randomUUID().toString(), turnId = newId))
+            }
+            val userId = dao.insertTurn(Turn(conversationId = branch.id, role = "user", content = prompt,
+                imageRequest = source.imageRequest, imageSize = source.imageSize))
+            for (file in attachments[source.id].orEmpty()) dao.insertAttachment(file.copy(id = UUID.randomUUID().toString(), turnId = userId))
+            val answer = Turn(conversationId = branch.id, role = "assistant", status = "streaming",
+                model = if (source.imageRequest) config.imageModel.ifBlank { null } else config.model,
+                imageRequest = source.imageRequest, imageSize = source.imageSize)
+            answer.copy(id = dao.insertTurn(answer))
+        }
+        try {
+            for (trace in agent.dao.steps(original.id)) {
+                val newTurnId = ids[trace.turnId] ?: continue
+                agent.dao.saveStep(trace.copy(conversationId = branch.id, turnId = newTurnId))
+            }
+        } catch (failure: Exception) {
+            withContext(NonCancellable) {
+                agent.dao.deleteConversationSteps(branch.id)
+                dao.deleteConversation(branch.id)
+            }
+            throw failure
+        }
+        pageSize.value = 80
+        selected.value = branch.id
+        mutableDraft.value = ""
+        prefs.edit().putString("conversation", branch.id).putBoolean(agentKey(branch.id), mutableAgentEnabled.value).apply()
+        generate(pending, config, prompt)
     }
 
     private suspend fun generate(pending: Turn, config: ProviderConfig, prompt: String) {

@@ -32,6 +32,14 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Appearance())
     private val mutableImportState = MutableStateFlow(ImportState.IDLE)
     val importState = mutableImportState.asStateFlow()
+    private val mutableIncomingShare = MutableStateFlow<IncomingShare?>(null)
+    internal val incomingShare = mutableIncomingShare.asStateFlow()
+    private val mutableNavigationRequest = MutableStateFlow<String?>(null)
+    internal val navigationRequest = mutableNavigationRequest.asStateFlow()
+    internal fun offerShare(share: IncomingShare) { mutableIncomingShare.value = share }
+    internal fun dismissShare(id: String) { if (mutableIncomingShare.value?.id == id) mutableIncomingShare.value = null }
+    internal fun navigateToTasks() { mutableNavigationRequest.value = "tasks" }
+    internal fun clearNavigationRequest() { mutableNavigationRequest.value = null }
 
     fun branches(archive: String, chat: Long) = repository.dao.observeBranches(archive, chat)
     fun messages(archive: String, branch: Long, limit: Int) = repository.dao.observeMessages(archive, branch, limit)

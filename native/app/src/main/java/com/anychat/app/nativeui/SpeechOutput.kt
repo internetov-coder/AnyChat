@@ -13,7 +13,9 @@ import java.util.Locale
 internal class SpeechOutput(context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private var engine: TextToSpeech? = null
-    private var ready = false
+    var available by mutableStateOf<Boolean?>(null)
+        private set
+    private val defaultLocale = context.resources.configuration.locales[0]
     private var closed = false
     var playing by mutableStateOf<Long?>(null)
         private set
@@ -21,7 +23,7 @@ internal class SpeechOutput(context: Context) {
 
     init {
         engine = TextToSpeech(context.applicationContext) { status ->
-            main.post { if (!closed) ready = status == TextToSpeech.SUCCESS }
+            main.post { if (!closed) available = status == TextToSpeech.SUCCESS }
         }.also { tts ->
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) = Unit
@@ -30,22 +32,22 @@ internal class SpeechOutput(context: Context) {
                 }
                 @Deprecated("Required for Android's TTS listener")
                 override fun onError(utteranceId: String?) {
-                    main.post { playing = null }
+                    main.post { if (lastUtterance.substringBefore(':') == utteranceId?.substringBefore(':')) playing = null }
                 }
                 override fun onError(utteranceId: String?, errorCode: Int) {
-                    main.post { playing = null }
+                    main.post { if (lastUtterance.substringBefore(':') == utteranceId?.substringBefore(':')) playing = null }
                 }
             })
         }
     }
 
-    fun speak(id: Long, text: String): Boolean {
+    fun speak(id: Long, text: String, language: Locale = defaultLocale): Boolean {
         val tts = engine ?: return false
-        if (!ready || text.isBlank()) return false
+        if (available != true || text.isBlank()) return false
         stop()
-        tts.setLanguage(Locale.getDefault())
+        if (tts.setLanguage(language) < TextToSpeech.LANG_AVAILABLE && tts.setLanguage(Locale.getDefault()) < TextToSpeech.LANG_AVAILABLE) return false
         val limit = TextToSpeech.getMaxSpeechInputLength().coerceAtMost(3500).coerceAtLeast(1)
-        val pieces = text.chunked(limit)
+        val pieces = splitText(text, limit)
         val session = System.nanoTime().toString()
         lastUtterance = "$session:${pieces.lastIndex}"
         playing = id
@@ -56,6 +58,23 @@ internal class SpeechOutput(context: Context) {
             }
         }
         return true
+    }
+
+    private fun splitText(text: String, limit: Int): List<String> {
+        val pieces = ArrayList<String>()
+        var start = 0
+        while (start < text.length) {
+            var end = (start + limit).coerceAtMost(text.length)
+            if (end < text.length) {
+                val boundary = text.lastIndexOfAny(charArrayOf(' ', '\n', '\t'), end - 1)
+                if (boundary > start + limit / 2) end = boundary + 1
+                if (end > start && Character.isHighSurrogate(text[end - 1])) end--
+            }
+            if (end <= start) end = (start + 2).coerceAtMost(text.length)
+            pieces.add(text.substring(start, end))
+            start = end
+        }
+        return pieces
     }
 
     fun stop() {

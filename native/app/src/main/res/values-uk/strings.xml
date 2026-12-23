@@ -341,4 +341,20 @@
     <string name="memory_title">Назва</string>
     <string name="memory_content">Збережений запис</string>
     <string name="attachment_text_fallback">Деякі файли буде передано як витягнутий текст або відомості про файл.</string>
+    <string name="voice_conversation">Голосовий чат</string>
+    <string name="voice_permission_denied">Доступ до мікрофона не надано</string>
+    <string name="voice_recognition_failed">Розпізнавання мовлення недоступне або завершилося помилкою</string>
+    <string name="voice_listening">Слухаю…</string>
+    <string name="voice_transcribing">Розпізнаю мовлення…</string>
+    <string name="voice_speaking">Озвучую…</string>
+    <string name="voice_ready">Можна говорити</string>
+    <string name="voice_transcript">Розпізнаний текст</string>
+    <string name="voice_send">Надіслати повідомлення</string>
+    <string name="share_to_anychat">Поділитися в AnyChat</string>
+    <string name="shared_files_count">Передані файли: %1$d</string>
+    <string name="share_draft_hint">Перевірте переданий вміст у чернетці перед надсиланням.</string>
+    <string name="share_add_to_draft">Додати до чернетки</string>
+    <string name="share_message">Поділитися</string>
+    <string name="image_use_in_chat">Використати в чаті</string>
+    <string name="retry_in_branch">Повторити в новій гілці</string>
 </resources>

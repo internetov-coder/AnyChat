@@ -1,6 +1,7 @@
 package com.anychat.app.nativeui
 
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.ViewModelProvider
 import com.anychat.app.nativeui.visualization.LatexRenderer
 import com.anychat.app.nativeui.visualization.LocalLatexRenderer
 import com.anychat.app.nativeui.visualization.LocalMermaidRenderer
@@ -57,21 +59,36 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT < 33) recreate()
     }
 
+    private fun handleEntry(intent: Intent) {
+        val model = ViewModelProvider(this)[PreviewViewModel::class.java]
+        runCatching { IncomingShare.from(intent) }.getOrNull()?.let(model::offerShare)
+        if (intent.getBooleanExtra("open_tasks", false)) model.navigateToTasks()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleEntry(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handleEntry(intent)
         enableEdgeToEdge()
         setContent {
             val model: PreviewViewModel = viewModel()
             val appearance by model.appearance.collectAsStateWithLifecycle()
+            val incoming by model.incomingShare.collectAsStateWithLifecycle()
+            val navigation by model.navigationRequest.collectAsStateWithLifecycle()
             val mermaid = remember { NativeMermaidRenderer(applicationContext) }
             val latex = remember { LatexRenderer(applicationContext) }
             DisposableEffect(mermaid, latex) { onDispose { mermaid.close(); latex.close() } }
             AnyChatTheme(appearance) {
                 CompositionLocalProvider(LocalMermaidRenderer provides mermaid, LocalLatexRenderer provides latex) {
                     var history by rememberSaveable { mutableStateOf(false) }
+                    LaunchedEffect(incoming?.id, navigation) { if (incoming != null || navigation != null) history = false }
                     if (history) PreviewApp(model, appearance) { history = false }
-                    else NativeWorkspace(model, appearance, onHistory = { history = true },
-                        initialScreen = if (intent.getBooleanExtra("open_tasks", false)) "tasks" else "chat")
+                    else NativeWorkspace(model, appearance, onHistory = { history = true })
                 }
             }
         }

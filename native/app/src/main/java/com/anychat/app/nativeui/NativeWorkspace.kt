@@ -3,6 +3,10 @@ package com.anychat.app.nativeui
 import android.graphics.BitmapFactory
 import android.app.Activity
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.core.content.FileProvider
 import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -70,6 +74,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val searchResults by model.searchResults.collectAsStateWithLifecycle()
     val draft by model.draft.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val appLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val speech = remember(context) { SpeechOutput(context) }
+    DisposableEffect(speech) { onDispose { speech.close() } }
+    val incomingShare by appearanceModel.incomingShare.collectAsStateWithLifecycle()
+    val navigationRequest by appearanceModel.navigationRequest.collectAsStateWithLifecycle()
     val unavailableVoice = stringResource(R.string.voice_unavailable)
     val voiceInput = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
@@ -119,6 +128,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     var settingsParent by rememberSaveable { mutableStateOf(false) }
     var editingProvider by rememberSaveable { mutableStateOf<String?>(null) }
     var picker by rememberSaveable { mutableStateOf(false) }
+    var voicePanel by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(navigationRequest) {
+        if (navigationRequest == "tasks") { screen = "tasks"; voicePanel = false; picker = false; appearanceModel.clearNavigationRequest() }
+    }
+    LaunchedEffect(selected) { speech.stop() }
     var removeChat by remember { mutableStateOf<Conversation?>(null) }
     var renameChat by remember { mutableStateOf<Conversation?>(null) }
     var assignChat by remember { mutableStateOf<Conversation?>(null) }
@@ -287,8 +301,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     },
                     actions = {
                         if (screen == "chat") {
-                            IconButton(onClick = { screen = "profiles" }, enabled = !busy) {
-                                Icon(Icons.Default.Person, stringResource(R.string.choose_profile))
+                            IconButton(onClick = { imageMode = false; speech.stop(); voicePanel = true }, enabled = provider != null) {
+                                Icon(painterResource(R.drawable.ic_microphone), stringResource(R.string.voice_conversation), Modifier.size(22.dp))
                             }
                             IconButton(onClick = { model.openChat(null) }, enabled = !busy) {
                                 Icon(Icons.Default.Add, stringResource(R.string.new_chat))
@@ -307,7 +321,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                         onVoice = {
                             runCatching { voiceInput.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, appLocale.toLanguageTag())
                             }) }.onFailure { Toast.makeText(context, unavailableVoice, Toast.LENGTH_SHORT).show() }
                         },
                         agentEnabled = agentEnabled, onAgent = model::toggleAgent,
@@ -343,12 +357,33 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     else -> if (turns.isEmpty() && !busy) {
                         ChatWelcome(current?.title ?: profiles.firstOrNull { it.id == profileId }?.name, providers.isEmpty(), onConfigure = { screen = "providers" })
                     } else key(selected) {
-                        ConversationContent(turns, live, busy, pageSize, model, filesByTurn, tracesByTurn,
-                            onEditImage = { path -> imageMode = true; model.stageGeneratedImage(path) })
+                        ConversationContent(turns, live, busy, pageSize, model, filesByTurn, tracesByTurn, speech,
+                            onStageImage = { path, edit -> imageMode = edit; model.stageGeneratedImage(path) })
                     }
                 }
             }
         }
+    }
+    if (voicePanel) VoiceConversation(model, speech, turns) { voicePanel = false }
+    incomingShare?.let { share ->
+        fun accept(newChat: Boolean) {
+            if (newChat) model.openChat(null)
+            if (share.text.isNotBlank()) model.updateDraft(listOf(model.draft.value, share.text).filter(String::isNotBlank).joinToString("\n\n"))
+            if (share.files.isNotEmpty()) model.addAttachments(share.files)
+            imageMode = false; voicePanel = false; screen = "chat"; settingsParent = false
+            scope.launch { drawer.close() }
+            appearanceModel.dismissShare(share.id)
+        }
+        AlertDialog(onDismissRequest = { appearanceModel.dismissShare(share.id) }, title = { Text(stringResource(R.string.share_to_anychat)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (share.text.isNotBlank()) Text(share.text.take(1200), maxLines = 6, overflow = TextOverflow.Ellipsis)
+                    if (share.files.isNotEmpty()) Text(stringResource(R.string.shared_files_count, share.files.size))
+                    Text(stringResource(R.string.share_draft_hint), style = MaterialTheme.typography.bodySmall)
+                    if (!busy && !importing) OutlinedButton(onClick = { accept(true) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.new_chat)) }
+                }
+            }, confirmButton = { Button(onClick = { accept(false) }, enabled = !busy && !importing) { Text(stringResource(R.string.share_add_to_draft)) } },
+            dismissButton = { TextButton(onClick = { appearanceModel.dismissShare(share.id) }) { Text(stringResource(R.string.cancel)) } })
     }
     approval?.let { ToolApprovalDialog(it, model::approveTool) }
     if (picker) ModelPicker(model, onDismiss = { picker = false }, onAddProvider = { picker = false; screen = "providers" })
@@ -542,11 +577,9 @@ private fun ConversationContent(
     turns: List<Turn>, live: LiveTurn?, busy: Boolean, pageSize: Int, model: ConversationViewModel,
     filesByTurn: Map<Long?, List<StoredAttachment>>,
     tracesByTurn: Map<Pair<Long, Int>, List<AgentStep>>,
-    onEditImage: (String) -> Unit,
+    speech: SpeechOutput,
+    onStageImage: (String, Boolean) -> Unit,
 ) {
-    val context = LocalContext.current
-    val speech = remember { SpeechOutput(context) }
-    DisposableEffect(speech) { onDispose { speech.close() } }
     val state = rememberLazyListState()
     val newestId = turns.firstOrNull()?.id
     LaunchedEffect(newestId) {
@@ -564,7 +597,7 @@ private fun ConversationContent(
         ) {
             items(turns, key = { it.id }) { turn ->
                 ChatTurn(turn, live?.takeIf { it.id == turn.id }, busy, turn.id == newestId, model, filesByTurn[turn.id].orEmpty(), speech,
-                    tracesByTurn[turn.id to turn.variantIndex].orEmpty(), onEditImage)
+                    tracesByTurn[turn.id to turn.variantIndex].orEmpty(), onStageImage)
             }
             if (turns.size == pageSize) item {
                 OutlinedButton(onClick = model::loadOlder, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.load_older)) }
@@ -580,7 +613,7 @@ private fun ConversationContent(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>, onEditImage: (String) -> Unit) {
+private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>, onStageImage: (String, Boolean) -> Unit) {
     if (turn.role == "tool" || turn.role == "system") {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large,
             modifier = Modifier.fillMaxWidth()) {
@@ -647,7 +680,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
             }
             AttachmentStrip(attachments)
             if (text.isNotBlank()) RichMarkdown(text, isStreaming, Modifier.padding(horizontal = 2.dp))
-            turn.imagePath?.let { ImageResult(it, model, onEdit = { if (!busy) onEditImage(it) }, enabled = !busy) }
+            turn.imagePath?.let { ImageResult(it, model, onEdit = { if (!busy) onStageImage(it, true) }, onUse = { if (!busy) onStageImage(it, false) }, enabled = !busy) }
             if (isStreaming && text.isBlank() && reasoning.isBlank() && steps.lastOrNull()?.resultsJson != "[]") {
                 Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     LoadingIndicator(Modifier.size(32.dp))
@@ -687,8 +720,8 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(top = 5.dp),
             )
-            if (!busy && turn.status != "streaming" && (latest || text.isNotBlank())) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!busy && turn.status != "streaming" && (latest || text.isNotBlank() || turn.status == "failed" || turn.imagePath != null)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     if (text.isNotBlank()) IconButton(onClick = {
                         if (speech.playing == turn.id) speech.stop()
                         else if (!speech.speak(turn.id, text)) Toast.makeText(context, speechUnavailable, Toast.LENGTH_SHORT).show()
@@ -696,8 +729,16 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                         Icon(if (speech.playing == turn.id) Icons.Default.Close else Icons.Default.PlayArrow,
                             stringResource(if (speech.playing == turn.id) R.string.stop_speaking else R.string.speak_message), Modifier.size(19.dp))
                     }
-                    if (latest) {
-                    if (turn.variantCount > 1) {
+                    if (text.isNotBlank()) {
+                        IconButton(onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("AnyChat", text))
+                        }, modifier = Modifier.size(40.dp)) { Icon(painterResource(R.drawable.ic_content_copy), stringResource(R.string.copy_message), Modifier.size(19.dp)) }
+                        IconButton(onClick = {
+                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }, null))
+                        }, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.Share, stringResource(R.string.share_message), Modifier.size(19.dp)) }
+                    }
+                    if (latest && turn.variantCount > 1) {
                         IconButton(onClick = { model.switchVariant(turn.id, -1) }, enabled = turn.variantIndex > 0, modifier = Modifier.size(40.dp)) {
                             Icon(Icons.Default.ArrowBack, stringResource(R.string.previous_variant), Modifier.size(18.dp))
                         }
@@ -706,11 +747,8 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                             Icon(Icons.Default.ArrowForward, stringResource(R.string.next_variant), Modifier.size(18.dp))
                         }
                     }
-                    if (latest) TextButton(onClick = { model.retry(turn.id) }) {
-                        Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.retry))
-                    }
+                    IconButton(onClick = { model.retry(turn.id) }, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Default.Refresh, stringResource(if (latest) R.string.retry else R.string.retry_in_branch), Modifier.size(20.dp))
                     }
                 }
             }
@@ -729,7 +767,9 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
 }
 
 @Composable
-private fun ImageResult(path: String, model: ConversationViewModel, onEdit: () -> Unit, enabled: Boolean) {
+private fun ImageResult(path: String, model: ConversationViewModel, onEdit: () -> Unit, onUse: () -> Unit, enabled: Boolean) {
+    val context = LocalContext.current
+    val shareFailed = stringResource(R.string.open_file_failed)
     val bitmap by produceState<android.graphics.Bitmap?>(null, path) {
         value = withContext(Dispatchers.IO) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -747,13 +787,23 @@ private fun ImageResult(path: String, model: ConversationViewModel, onEdit: () -
             Image(image.asImageBitmap(), stringResource(R.string.image_result),
                 Modifier.fillMaxWidth().aspectRatio(image.width.toFloat() / image.height.coerceAtLeast(1)), contentScale = ContentScale.Fit)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { saver.launch("AnyChat-${File(path).name}") }, modifier = Modifier.padding(4.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = { saver.launch("AnyChat-${File(path).name}") }) {
                 Text(stringResource(R.string.save_image))
             }
-            TextButton(onClick = onEdit, enabled = enabled, modifier = Modifier.padding(4.dp)) {
-                Text(stringResource(R.string.image_edit))
-            }
+            TextButton(onClick = onEdit, enabled = enabled) { Text(stringResource(R.string.image_edit)) }
+            TextButton(onClick = onUse, enabled = enabled) { Text(stringResource(R.string.image_use_in_chat)) }
+            IconButton(onClick = {
+                runCatching {
+                    val file = File(path)
+                    val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
+                    val mime = when (file.extension.lowercase(java.util.Locale.ROOT)) { "jpg", "jpeg" -> "image/jpeg"; "webp" -> "image/webp"; else -> "image/png" }
+                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                        type = mime; putExtra(Intent.EXTRA_STREAM, uri); clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }, null))
+                }.onFailure { Toast.makeText(context, shareFailed, Toast.LENGTH_SHORT).show() }
+            }) { Icon(Icons.Default.Share, stringResource(R.string.share_message), Modifier.size(20.dp)) }
         }
     }
 }
