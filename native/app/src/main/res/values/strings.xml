@@ -100,6 +100,9 @@
     <string name="provider_list_empty">No providers added yet</string>
     <string name="chat_input_hint">Message your model</string>
     <string name="model_reasoning_supported">Supports reasoning</string>
+    <string name="model_reasoning_filter">Reasoning</string>
+    <string name="model_image_output_filter">Image generation</string>
+    <string name="model_selected">Selected model</string>
     <string name="close">Close</string>
     <string name="no_models_found">No models found</string>
     <string name="image_size">Image size</string>

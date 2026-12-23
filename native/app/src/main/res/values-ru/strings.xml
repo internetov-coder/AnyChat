@@ -100,6 +100,9 @@
     <string name="provider_list_empty">Провайдеры ещё не добавлены</string>
     <string name="chat_input_hint">Сообщение модели</string>
     <string name="model_reasoning_supported">Поддерживает рассуждения</string>
+    <string name="model_reasoning_filter">Рассуждения</string>
+    <string name="model_image_output_filter">Генерация изображений</string>
+    <string name="model_selected">Выбранная модель</string>
     <string name="close">Закрыть</string>
     <string name="no_models_found">Модели не найдены</string>
     <string name="image_size">Размер изображения</string>

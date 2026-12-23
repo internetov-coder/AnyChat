@@ -100,6 +100,9 @@
     <string name="provider_list_empty">Провайдерів ще не додано</string>
     <string name="chat_input_hint">Повідомлення моделі</string>
     <string name="model_reasoning_supported">Підтримує міркування</string>
+    <string name="model_reasoning_filter">Міркування</string>
+    <string name="model_image_output_filter">Генерація зображень</string>
+    <string name="model_selected">Вибрана модель</string>
     <string name="close">Закрити</string>
     <string name="no_models_found">Моделей не знайдено</string>
     <string name="image_size">Розмір зображення</string>

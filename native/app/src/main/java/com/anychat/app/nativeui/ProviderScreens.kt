@@ -4,6 +4,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -11,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
+import com.anychat.app.nativeui.network.CatalogModel
 
 @Composable
 internal fun ProvidersScreen(providers: List<ProviderConfig>, selected: String?, onAdd: () -> Unit, onEdit: (ProviderConfig) -> Unit) {
@@ -156,6 +159,9 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
     var search by rememberSaveable { mutableStateOf("") }
     var imageSelection by rememberSaveable { mutableStateOf(initialImageSelection) }
     var showAll by rememberSaveable(current?.id, imageSelection) { mutableStateOf(false) }
+    var visionOnly by rememberSaveable(current?.id, imageSelection) { mutableStateOf(false) }
+    var reasoningOnly by rememberSaveable(current?.id, imageSelection) { mutableStateOf(false) }
+    var imageOutputOnly by rememberSaveable(current?.id, imageSelection) { mutableStateOf(false) }
     var manual by rememberSaveable(current?.id, imageSelection) { mutableStateOf(if (imageSelection) current?.imageModel.orEmpty() else current?.model.orEmpty()) }
     val chosen = if (imageSelection) current?.imageModel else current?.model
     LaunchedEffect(current?.id) {
@@ -164,12 +170,18 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
             model.loadModels()
         }
     }
-    val matches = remember(catalog.models, search, imageSelection, showAll) {
+    val matches = remember(catalog.models, search, imageSelection, showAll, visionOnly, reasoningOnly, imageOutputOnly) {
         val candidates = if (showAll) catalog.models else if (imageSelection) {
             val known = catalog.models.filter { it.imageGeneration == true }
             if (known.isNotEmpty()) known else catalog.models.filter { it.imageGeneration != false }
         } else catalog.models.filter { it.chatSupported != false }
-        candidates.filter { it.id.contains(search, true) || it.label.contains(search, true) }
+        val words = search.split(' ').filter(String::isNotBlank)
+        candidates.filter { entry ->
+            (!visionOnly || entry.acceptsImages()) &&
+                (!reasoningOnly || entry.reasoning) &&
+                (!imageOutputOnly || entry.imageGeneration == true) &&
+                words.all { entry.id.contains(it, true) || entry.label.contains(it, true) }
+        }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).padding(horizontal = 16.dp).navigationBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -190,9 +202,16 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 SegmentedButton(selected = imageSelection, onClick = { imageSelection = true; search = "" }, shape = SegmentedButtonDefaults.itemShape(1, 2),
                     label = { Text(stringResource(R.string.image_models), maxLines = 1, overflow = TextOverflow.Ellipsis) })
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.search_models)) }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.search_models)) },
+                singleLine = true, modifier = Modifier.fillMaxWidth(), shape = CircleShape)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = showAll, onClick = { showAll = !showAll }, label = { Text(stringResource(R.string.all_models)) })
+                FilterChip(selected = visionOnly, onClick = { visionOnly = !visionOnly }, label = { Text(stringResource(R.string.model_vision_supported)) })
+                FilterChip(selected = reasoningOnly, onClick = { reasoningOnly = !reasoningOnly }, label = { Text(stringResource(R.string.model_reasoning_filter)) })
+                if (current?.wireFormat?.supportsImageGeneration == true) {
+                    FilterChip(selected = imageOutputOnly, onClick = { imageOutputOnly = !imageOutputOnly },
+                        label = { Text(stringResource(R.string.model_image_output_filter)) })
+                }
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (catalog.loading) item {
@@ -207,23 +226,28 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                     Text(stringResource(R.string.no_models_found), Modifier.padding(10.dp))
                 }
                 items(matches, key = { it.id }) { entry ->
+                    val selected = entry.id == chosen
                     Surface(
                         onClick = { if (imageSelection) model.setImageModel(entry.id) else model.setModel(entry.id, applyToConversation); onDismiss() },
-                        color = if (entry.id == chosen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = MaterialTheme.shapes.medium,
+                        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = if (selected) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                            Text(entry.label, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                            if (entry.id != entry.label) Text(entry.id, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val metadata = listOfNotNull(
-                                if (entry.reasoning) stringResource(R.string.model_reasoning_supported) else null,
-                                if ("image" in entry.modalityHints) stringResource(R.string.model_vision_supported) else null,
-                                if (entry.toolCalls == true) stringResource(R.string.model_tools_supported) else null,
-                                entry.contextLimit?.let { stringResource(R.string.context_limit_value, it.toString()) },
-                            )
-                            if (metadata.isNotEmpty()) Text(metadata.joinToString(" · "), style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary)
+                        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(entry.label, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                if (entry.id != entry.label) Text(entry.id, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val metadata = listOfNotNull(
+                                    if (entry.reasoning) stringResource(R.string.model_reasoning_filter) else null,
+                                    if (entry.acceptsImages()) stringResource(R.string.model_vision_supported) else null,
+                                    if (entry.imageGeneration == true) stringResource(R.string.model_image_output_filter) else null,
+                                    if (entry.toolCalls == true) stringResource(R.string.model_tools_supported) else null,
+                                    entry.contextLimit?.let { stringResource(R.string.context_limit_value, it.toString()) },
+                                )
+                                if (metadata.isNotEmpty()) Text(metadata.joinToString(" · "), style = MaterialTheme.typography.labelSmall)
+                            }
+                            if (selected) Icon(Icons.Default.Check, stringResource(R.string.model_selected), Modifier.size(20.dp))
                         }
                     }
                 }
@@ -239,6 +263,8 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
         }
     }
 }
+
+private fun CatalogModel.acceptsImages(): Boolean = "image" in (inputModalities ?: modalityHints)
 
 private fun formatName(format: ProviderFormat): String = when (format) {
     ProviderFormat.OPENAI -> "OpenAI Chat Completions"
