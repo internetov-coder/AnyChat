@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -120,9 +121,10 @@ internal fun ChatHistoryScreen(
     val (resolvedQuery, previews) = model.historyPreviews.collectAsStateWithLifecycle().value
     val term = query.trim()
     val pendingSearch = term.isNotEmpty() && term != resolvedQuery
-    val included = remember(chats, section, projectFilter, term, resolvedQuery, previews) {
+    val visibleQuery = if (term.isEmpty()) "" else resolvedQuery
+    val included = remember(chats, section, projectFilter, visibleQuery, if (visibleQuery.isBlank()) null else previews.keys) {
         chats.filter { section.contains(it) && (projectFilter == null || it.projectId == projectFilter) &&
-            (term.isEmpty() || (term == resolvedQuery && previews.containsKey(it.id))) }
+            (visibleQuery.isEmpty() || previews.containsKey(it.id)) }
     }
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
@@ -138,8 +140,10 @@ internal fun ChatHistoryScreen(
         }
     }
     val context = LocalContext.current
-    val timeFormat = DateFormat.getTimeFormat(context)
-    val dateFormat = DateFormat.getMediumDateFormat(context)
+    val configuration = LocalConfiguration.current
+    val locale = configuration.locales[0]
+    val timeFormat = remember(context, configuration) { DateFormat.getTimeFormat(context) }
+    val dateFormat = remember(locale) { java.text.SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "MMMd"), locale) }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().imePadding()) {
         TextField(query, onQuery, singleLine = true, placeholder = { Text(stringResource(R.string.search_history)) },
@@ -148,7 +152,7 @@ internal fun ChatHistoryScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), shape = CircleShape,
             colors = TextFieldDefaults.colors(focusedContainerColor = colors.surfaceContainerHighest, unfocusedContainerColor = colors.surfaceContainerHighest,
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
-        if (section == HistorySection.CHATS && projects.isNotEmpty()) {
+        if (section == HistorySection.CHATS) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = projectFilter == null, onClick = { onFilter(null) }, shape = CircleShape,
                     label = { Text(stringResource(R.string.all_models)) })
@@ -159,9 +163,14 @@ internal fun ChatHistoryScreen(
                 }
             }
         }
+        val single = marks.singleOrNull()?.let { id -> included.firstOrNull { it.id == id } }
         if (marks.isNotEmpty()) HistorySelectionBar(section, marks.size, !busy,
             onClear = onClear, onSelectAll = { onSelectAll(included.mapTo(mutableSetOf()) { it.id }) },
-            onArchive = { onArchive(marks) }, onTrash = { onTrash(marks) }, onRestore = { onRestore(marks) }, onDelete = { onDelete(marks) })
+            onArchive = { onArchive(marks) }, onTrash = { onTrash(marks) }, onRestore = { onRestore(marks) }, onDelete = { onDelete(marks) },
+            singleActions = if (single != null && section != HistorySection.TRASH) ({ close ->
+                ChatManagementItems(onRename = { close(); onRename(single) }, onAssign = { close(); onAssign(single) },
+                    onExport = { close(); onExport(single, false) }, onExportMarkdown = { close(); onExport(single, true) })
+            }) else null)
         LazyColumn(state = state, modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomSpace), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (included.isEmpty() && !pendingSearch) item {
@@ -172,31 +181,33 @@ internal fun ChatHistoryScreen(
                     else -> R.string.history_empty
                 }), Modifier.padding(12.dp), color = colors.onSurfaceVariant)
             }
-            groups.forEach { (label, group) ->
+            groups.entries.forEachIndexed { groupIndex, (label, group) ->
                 item(key = "heading-$label") {
-                    Text(stringResource(label), Modifier.padding(start = 12.dp, top = 14.dp, bottom = 10.dp),
+                    Text(stringResource(label), Modifier.padding(start = 12.dp, top = if (groupIndex == 0) 12.dp else 24.dp, bottom = 10.dp),
                         style = MaterialTheme.typography.labelLarge, color = colors.primary)
                 }
                 itemsIndexed(group, key = { _, chat -> chat.id }) { index, chat ->
                     val top = if (index == 0) 28.dp else 10.dp
                     val bottom = if (index == group.lastIndex) 28.dp else 10.dp
                     val date = Date(chat.updatedAt)
-                    val preview = previews[chat.id].takeIf { resolvedQuery == term }?.let { text ->
-                        if (term.isNotEmpty()) text.replace('\n', ' ').trim()
-                        else text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
-                    }?.takeIf { it.isNotEmpty() }
+                    val rawPreview = previews[chat.id].takeIf { visibleQuery == resolvedQuery }
+                    val preview = remember(rawPreview, resolvedQuery) {
+                        rawPreview?.let { text ->
+                            if (resolvedQuery.isNotEmpty()) text.replace('\n', ' ').trim()
+                            else text.lineSequence().map { it.trim().trimStart('#', '>', '*', '`').trim() }.firstOrNull { it.isNotEmpty() }
+                        }?.takeIf { it.isNotEmpty() }
+                    }
                     val shape = RoundedCornerShape(top, top, bottom, bottom)
                     val archive = { onArchive(setOf(chat.id)) }
                     val trash = { onTrash(setOf(chat.id)) }
                     val restore = { onRestore(setOf(chat.id)) }
                     SwipeHistoryRow(section, shape, enabled = !busy && marks.isEmpty(), onArchive = archive, onTrash = trash, onRestore = restore) {
                         HistoryChatRow(chat, enabled = !busy || chat.id == activeChat, actionsEnabled = !busy, section = section,
-                            title = highlighted(chat.title, term, colors.primary), preview = preview?.let { highlighted(it, term, colors.primary) },
+                            title = remember(chat.title, visibleQuery, colors.primary) { highlighted(chat.title, visibleQuery, colors.primary) },
+                            preview = remember(preview, visibleQuery, colors.primary) { preview?.let { highlighted(it, visibleQuery, colors.primary) } },
                             timestamp = if (label == R.string.history_today) timeFormat.format(date) else dateFormat.format(date), shape = shape,
                             selectionMode = marks.isNotEmpty(), checked = chat.id in marks, onToggle = { onToggle(chat.id) },
-                            onOpen = { onOpen(chat) }, onRename = { onRename(chat) }, onAssign = { onAssign(chat) },
-                            onArchive = archive, onTrash = trash, onRestore = restore, onDelete = { onDelete(setOf(chat.id)) },
-                            onExport = { onExport(chat, false) }, onExportMarkdown = { onExport(chat, true) })
+                            onOpen = { onOpen(chat) })
                     }
                 }
             }
@@ -252,11 +263,13 @@ private fun highlighted(text: String, term: String, color: Color): AnnotatedStri
 internal fun ConversationBadge(id: String, size: Dp) {
     val number = id.hashCode().toUInt()
     val colors = MaterialTheme.colorScheme
-    val (background, foreground) = when (number % 4u) {
-        0u -> colors.primaryContainer to colors.onPrimaryContainer
-        1u -> colors.secondaryContainer to colors.onSecondaryContainer
-        2u -> colors.tertiaryContainer to colors.onTertiaryContainer
-        else -> colors.inverseSurface to colors.inverseOnSurface
+    val (background, foreground) = when (number % 6u) {
+        0u -> Color(0xFF184F72) to Color(0xFFB7E5FF)
+        1u -> Color(0xFF45417B) to Color(0xFFE0D9FF)
+        2u -> Color(0xFF763C58) to Color(0xFFFFD8EA)
+        3u -> Color(0xFF235744) to Color(0xFFB1F1D2)
+        4u -> Color(0xFF70451F) to Color(0xFFFFDEB6)
+        else -> colors.primaryContainer to colors.onPrimaryContainer
     }
     val shape = when ((number / 4u) % 3u) {
         0u -> CircleShape

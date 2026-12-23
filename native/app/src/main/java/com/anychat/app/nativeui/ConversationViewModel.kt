@@ -255,8 +255,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     val activeProfileId = mutableProfileId.asStateFlow()
     private val mutableSearch = MutableStateFlow("")
     val search = mutableSearch.asStateFlow()
-    val historyPreviews = mutableSearch.debounce(180).flatMapLatest { query ->
-        val term = query.trim()
+    val historyPreviews = mutableSearch.map(String::trim).distinctUntilChanged().debounce { if (it.isEmpty()) 0L else 180L }.flatMapLatest { term ->
         val pattern = term.takeIf { it.isNotEmpty() }?.let {
             "%" + it.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
         }

@@ -142,7 +142,10 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     var imageMode by rememberSaveable { mutableStateOf(false) }
     var imageSize by rememberSaveable { mutableStateOf("") }
     val tab = WorkspaceTab.entries.firstOrNull { it.route == screen }
-    val showNavigation = tab != null && WindowInsets.ime.getBottom(LocalDensity.current) == 0 && markedChats.isEmpty()
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val keyboardVisible by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    val showNavigation = tab != null && !keyboardVisible && markedChats.isEmpty()
     fun navigate(target: String) {
         focus.clearFocus()
         markedChats = emptySet()
@@ -399,11 +402,21 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          model = model, section = historySection, chats = conversations, projects = projects, projectFilter = projectFilter,
                          query = historySearch, state = historyListState, marks = markedChats, busy = busy || importing,
                          bottomSpace = if (showNavigation) WorkspaceNavigationClearance else 12.dp,
-                         onQuery = { markedChats = emptySet(); model.searchHistory(it); scope.launch { historyListState.scrollToItem(0) } },
+                         onQuery = { next ->
+                             markedChats = emptySet()
+                             model.searchHistory(next)
+                             if (next.isBlank() != historySearch.isBlank()) scope.launch { historyListState.scrollToItem(0) }
+                         },
                          onFilter = { markedChats = emptySet(); model.filterProject(it); scope.launch { historyListState.scrollToItem(0) } },
                          onClear = { markedChats = emptySet() }, onSelectAll = { markedChats = it },
                          onToggle = { id -> focus.clearFocus(); markedChats = if (id in markedChats) markedChats - id else markedChats + id },
-                         onOpen = { chat -> if (!busy || chat.id == selected) { model.openChat(chat.id); imageMode = false; navigate("chat") } },
+                         onOpen = { chat ->
+                             if (chat.id == selected || (!busy && !importing)) {
+                                 if (chat.id != selected) imageMode = false
+                                 model.openChat(chat.id)
+                                 navigate("chat")
+                             }
+                         },
                          activeChat = selected,
                          onRename = { renameChat = it }, onAssign = { assignChat = it }, onExport = ::export,
                          onArchive = { ids -> model.archiveChats(ids, historySection == HistorySection.CHATS); markedChats = emptySet() },
@@ -528,6 +541,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
 internal fun HistorySelectionBar(
     section: HistorySection, count: Int, enabled: Boolean, onClear: () -> Unit, onSelectAll: () -> Unit,
     onArchive: () -> Unit, onTrash: () -> Unit, onRestore: () -> Unit, onDelete: () -> Unit,
+    singleActions: (@Composable (close: () -> Unit) -> Unit)? = null,
 ) {
     var actions by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -537,6 +551,7 @@ internal fun HistorySelectionBar(
             IconButton(onClick = { actions = true }, enabled = enabled) { Icon(Icons.Default.MoreVert, stringResource(R.string.chat_tools)) }
             DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.history_select_all)) }, onClick = { actions = false; onSelectAll() })
+                singleActions?.invoke { actions = false }
                 HistoryActions(section, { actions = false }, onArchive, onTrash, onRestore, onDelete)
             }
         }
@@ -560,10 +575,7 @@ private fun HistoryActions(section: HistorySection, close: () -> Unit, onArchive
 @Composable
 internal fun HistoryChatRow(chat: Conversation, enabled: Boolean, actionsEnabled: Boolean, section: HistorySection,
     title: AnnotatedString, preview: AnnotatedString?, timestamp: String, shape: Shape,
-    selectionMode: Boolean, checked: Boolean, onToggle: () -> Unit, onOpen: () -> Unit,
-    onRename: () -> Unit, onAssign: () -> Unit, onArchive: () -> Unit, onTrash: () -> Unit,
-    onRestore: () -> Unit, onDelete: () -> Unit, onExport: () -> Unit, onExportMarkdown: () -> Unit) {
-    var actions by remember { mutableStateOf(false) }
+    selectionMode: Boolean, checked: Boolean, onToggle: () -> Unit, onOpen: () -> Unit) {
     Surface(
         color = if (checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
         shape = shape,
@@ -574,7 +586,7 @@ internal fun HistoryChatRow(chat: Conversation, enabled: Boolean, actionsEnabled
                 onLongClick = if (actionsEnabled) onToggle else null,
                 onLongClickLabel = stringResource(R.string.history_select),
                 onClick = if (selectionMode || section == HistorySection.TRASH) onToggle else onOpen)
-                .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (selectionMode) {
                     Checkbox(checked = checked, onCheckedChange = null)
@@ -590,25 +602,12 @@ internal fun HistoryChatRow(chat: Conversation, enabled: Boolean, actionsEnabled
                 Text(timestamp, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 84.dp))
             }
-            if (!selectionMode) Box {
-                IconButton(onClick = { actions = true }, enabled = actionsEnabled, modifier = Modifier.width(40.dp)) {
-                    Icon(Icons.Default.MoreVert, stringResource(R.string.chat_tools), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.history_select)) }, onClick = { actions = false; onToggle() })
-                    if (section != HistorySection.TRASH) {
-                        ChatManagementItems({ actions = false; onRename() }, { actions = false; onAssign() },
-                            { actions = false; onExport() }, { actions = false; onExportMarkdown() })
-                    }
-                    HistoryActions(section, { actions = false }, onArchive, onTrash, onRestore, onDelete)
-                }
-            }
         }
     }
 }
 
 @Composable
-private fun ChatManagementItems(onRename: () -> Unit, onAssign: () -> Unit, onExport: () -> Unit,
+internal fun ChatManagementItems(onRename: () -> Unit, onAssign: () -> Unit, onExport: () -> Unit,
     onExportMarkdown: () -> Unit, enabled: Boolean = true) {
     DropdownMenuItem(text = { Text(stringResource(R.string.rename_chat)) }, enabled = enabled, onClick = onRename)
     DropdownMenuItem(text = { Text(stringResource(R.string.assign_project)) }, enabled = enabled, onClick = onAssign)
@@ -671,25 +670,16 @@ internal fun Composer(
                 modifier = Modifier.padding(start = 14.dp, top = 4.dp), style = MaterialTheme.typography.labelMedium, color = colors.primary,
             )
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                IconButton(onClick = onAttach, enabled = !importingAttachments, modifier = Modifier.size(48.dp)) {
-                    Icon(painterResource(R.drawable.ic_attachment), stringResource(R.string.attach_files))
-                }
                 val hint = stringResource(if (imageMode && attachments.any { it.kind == "image" }) R.string.image_edit_prompt
                     else if (imageMode) R.string.image_prompt else R.string.chat_input_hint)
-                BasicTextField(draft, onDraft, modifier = Modifier.weight(1f), maxLines = 5,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
-                    decorationBox = { input ->
-                        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
-                            if (draft.isEmpty()) Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            input()
-                        }
-                    })
                 Box {
-                    IconButton(onClick = { settingsMenu = true }) {
-                        Icon(Icons.Default.MoreVert, stringResource(R.string.chat_tools), Modifier.size(20.dp))
+                    IconButton(onClick = { settingsMenu = true }, modifier = Modifier.size(48.dp)) {
+                        Icon(painterResource(R.drawable.ic_attachment), stringResource(R.string.composer_tools))
                     }
                     DropdownMenu(expanded = settingsMenu, onDismissRequest = { settingsMenu = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.attach_files)) }, enabled = !importingAttachments,
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_attachment), null) },
+                            onClick = { settingsMenu = false; onAttach() })
                         if (provider == null) DropdownMenuItem(text = { Text(stringResource(R.string.add_provider)) },
                             onClick = { settingsMenu = false; onConfigure() })
                         if (agentAvailable) DropdownMenuItem(text = { Text(stringResource(R.string.agent_mode)) }, enabled = !busy && !imageMode,
@@ -710,6 +700,15 @@ internal fun Composer(
                             onClick = { settingsMenu = false; onVoice() })
                     }
                 }
+                BasicTextField(draft, onDraft, modifier = Modifier.weight(1f), maxLines = 5,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
+                    decorationBox = { input ->
+                        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
+                            if (draft.isEmpty()) Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            input()
+                        }
+                    })
                 FilledIconButton(onClick = if (!hasContent && !busy) onVoice else onSend,
                     enabled = busy || !hasContent || canSend, modifier = Modifier.size(48.dp)) {
                     when {

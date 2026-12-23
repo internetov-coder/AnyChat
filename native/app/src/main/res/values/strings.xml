@@ -155,6 +155,7 @@
     <string name="export_chat">Export JSON</string>
     <string name="chat_exported">Chat exported</string>
     <string name="attach_files">Attach files</string>
+    <string name="composer_tools">Attachments and message options</string>
     <string name="attachments_loading">Loading attachments…</string>
     <string name="attachment_failed">Could not attach file</string>
     <string name="attachment_too_large">File is too large</string>

@@ -448,4 +448,5 @@
     <string name="response_notification_body">Відкрий AnyChat, щоб переглянути діалог.</string>
     <string name="response_notification_permission">Дозволь сповіщення в налаштуваннях Android.</string>
     <string name="response_notification_system_settings">Налаштування сповіщень Android</string>
+    <string name="composer_tools">Вкладення й параметри повідомлення</string>
 </resources>
