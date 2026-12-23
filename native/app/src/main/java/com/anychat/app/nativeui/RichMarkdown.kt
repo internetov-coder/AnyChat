@@ -47,7 +47,7 @@ import com.anychat.app.nativeui.visualization.InteractiveUiCard
 import com.anychat.app.nativeui.visualization.MermaidCard
 import com.anychat.app.nativeui.visualization.SvgCard
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlinx.coroutines.withContext
@@ -96,13 +96,16 @@ internal fun RichMarkdown(text: String, streaming: Boolean, modifier: Modifier =
     val boundary = remember { MarkdownBoundary() }
     val stable = if (streaming) boundary.update(text) else text.length
     val prefix = if (streaming) remember(stable, boundary.revision) { text.substring(0, stable) } else text
-    val parsed by produceState<ParsedMarkdown?>(null, prefix) {
-        if (streaming) delay(48)
-        value = if (prefix.isEmpty()) null else withContext(Dispatchers.Default) {
-            runCatching {
-                val prepared = MarkdownMath.prepare(prefix)
-                ParsedMarkdown(prefix, MarkdownParser.parse(prepared.source), prepared.math)
-            }.getOrNull()
+    val latestPrefix = rememberUpdatedState(prefix)
+    val parsed by produceState<ParsedMarkdown?>(null) {
+        // Let each parse finish. While it runs, snapshotFlow coalesces updates to the latest prefix.
+        snapshotFlow { latestPrefix.value }.collect { source ->
+            value = if (source.isEmpty()) null else withContext(Dispatchers.Default) {
+                runCatching {
+                    val prepared = MarkdownMath.prepare(source)
+                    ParsedMarkdown(source, MarkdownParser.parse(prepared.source), prepared.math)
+                }.getOrNull()
+            }
         }
     }
     val document = parsed?.takeIf { text.startsWith(it.source) }

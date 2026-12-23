@@ -2,7 +2,8 @@ package com.anychat.app.nativeui
 
 /** Tracks completed Markdown blocks in append-only model streams. */
 internal class MarkdownBoundary {
-    private var scanned = 0
+    private var lineStart = 0
+    private var searchFrom = 0
     private var stable = 0
     private var previousLength = 0
     private var first = ""
@@ -17,11 +18,15 @@ internal class MarkdownBoundary {
         // Model snapshots are append-only except when a response or tool step is replaced.
         if (source.length < previousLength || !source.startsWith(first) ||
             (last.isNotEmpty() && !source.regionMatches(previousLength - last.length, last, 0, last.length))) reset()
-        while (scanned < source.length) {
-            val newline = source.indexOf('\n', scanned)
-            if (newline == -1) break
+        while (searchFrom < source.length) {
+            val newline = source.indexOf('\n', searchFrom)
+            if (newline == -1) {
+                // Only search the appended text next time, but keep the whole unfinished line.
+                searchFrom = source.length
+                break
+            }
             val next = newline + 1
-            val line = markdownLineContent(source.substring(scanned, newline).trimEnd('\r'))
+            val line = markdownLineContent(source.substring(lineStart, newline).trimEnd('\r'))
             val char = line.firstOrNull()
             val run = if (char == '`' || char == '~') line.takeWhile { it == char }.length else 0
             if (fence != null) {
@@ -36,7 +41,8 @@ internal class MarkdownBoundary {
             } else if (line.startsWith("\\[")) {
                 if (line.indexOf("\\]", 2) < 0) displayMath = "\\]" else stable = next
             } else if (line.isBlank()) stable = next
-            scanned = next
+            lineStart = next
+            searchFrom = next
         }
         previousLength = source.length
         first = source.take(64)
@@ -45,7 +51,7 @@ internal class MarkdownBoundary {
     }
 
     private fun reset() {
-        scanned = 0; stable = 0; fence = null; fenceLength = 0; displayMath = null
+        lineStart = 0; searchFrom = 0; stable = 0; fence = null; fenceLength = 0; displayMath = null
         revision++
     }
 }
