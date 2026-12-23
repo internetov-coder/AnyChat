@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.anychat.app.nativeui.data.Appearance
+import com.anychat.app.nativeui.data.AccentPreference
 import com.anychat.app.nativeui.data.AppearancePreferences
 import com.anychat.app.nativeui.data.LegacyBackupReader
 import com.anychat.app.nativeui.data.PreviewDatabase
@@ -63,6 +64,10 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
 
     fun setTheme(theme: ThemePreference) {
         viewModelScope.launch { preferences.setTheme(theme) }
+    }
+
+    fun setAccent(accent: AccentPreference) {
+        viewModelScope.launch { preferences.setAccent(accent) }
     }
 
     fun setDynamicColors(enabled: Boolean) {

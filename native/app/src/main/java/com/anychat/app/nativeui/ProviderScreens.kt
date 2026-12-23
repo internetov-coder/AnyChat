@@ -1,6 +1,8 @@
 package com.anychat.app.nativeui
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -61,6 +63,7 @@ internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, S
     var url by rememberSaveable { mutableStateOf(initial?.baseUrl.orEmpty()) }
     var model by rememberSaveable { mutableStateOf(initial?.model.orEmpty()) }
     var imageModel by rememberSaveable { mutableStateOf(initial?.imageModel.orEmpty()) }
+    var contextLimit by rememberSaveable { mutableStateOf(initial?.contextLimit?.toString().orEmpty()) }
     var key by remember { mutableStateOf("") }
     var agent by rememberSaveable { mutableStateOf(initial?.userAgent.orEmpty()) }
     var format by rememberSaveable { mutableStateOf(initial?.wireFormat ?: ProviderFormat.OPENAI) }
@@ -103,7 +106,10 @@ internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, S
         }
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(model, { model = it }, label = { Text(stringResource(R.string.model_id)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(model, { if (model != it) contextLimit = ""; model = it }, label = { Text(stringResource(R.string.model_id)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(contextLimit, { contextLimit = it.filter(Char::isDigit).take(12) }, singleLine = true,
+                    label = { Text(stringResource(R.string.context_window)) }, supportingText = { Text(stringResource(R.string.context_limit_hint)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                 if (format in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) {
                     OutlinedTextField(imageModel, { imageModel = it }, label = { Text(stringResource(R.string.image_model)) },
                         supportingText = { Text(stringResource(R.string.image_model_hint)) }, singleLine = true,
@@ -117,8 +123,9 @@ internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, S
                 val base = initial ?: ProviderConfig(name = "", baseUrl = "", model = "")
                 onSave(base.copy(name = name, baseUrl = url, model = model, imageModel = imageModel, userAgent = agent, format = format.name,
                     apiKeyHeader = header, encryptedKey = if (clearKey) null else base.encryptedKey,
-                    reasoningSupported = if (base.model == model && base.wireFormat == format) base.reasoningSupported else null,
-                    toolCallsSupported = if (base.model == model && base.wireFormat == format) base.toolCallsSupported else null,
+                    reasoningSupported = if (base.model == model && base.wireFormat == format && base.baseUrl == url) base.reasoningSupported else null,
+                    toolCallsSupported = if (base.model == model && base.wireFormat == format && base.baseUrl == url) base.toolCallsSupported else null,
+                    contextLimit = contextLimit.toLongOrNull()?.takeIf { it > 0 },
                     reasoningEffort = if (base.model == model && base.wireFormat == format) base.reasoningEffort else ""), key)
             },
             enabled = name.isNotBlank() && url.isNotBlank(),
@@ -152,7 +159,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
         catalog.models.filter { it.id.contains(search, true) || it.label.contains(search, true) }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).padding(horizontal = 16.dp).navigationBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.select_model), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 IconButton(onClick = model::loadModels, enabled = !catalog.loading) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh_models)) }
@@ -165,7 +172,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 AssistChip(onClick = onAddProvider, label = { Text(stringResource(R.string.add_provider)) }, leadingIcon = { Icon(Icons.Default.Add, null) })
             }
             OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.search_models)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            LazyColumn(Modifier.fillMaxWidth().heightIn(min = 80.dp, max = 420.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (catalog.loading) item {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         LoadingIndicator(Modifier.size(28.dp))
@@ -187,8 +194,12 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                             Text(entry.label, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                             if (entry.id != entry.label) Text(entry.id, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (entry.reasoning) Text(stringResource(R.string.model_reasoning_supported),
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            val metadata = listOfNotNull(
+                                if (entry.reasoning) stringResource(R.string.model_reasoning_supported) else null,
+                                entry.contextLimit?.let { stringResource(R.string.context_limit_value, it.toString()) },
+                            )
+                            if (metadata.isNotEmpty()) Text(metadata.joinToString(" · "), style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }

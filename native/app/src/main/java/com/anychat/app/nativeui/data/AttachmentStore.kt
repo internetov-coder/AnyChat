@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import com.anychat.app.nativeui.network.PromptAttachment
 import okio.ByteString.Companion.toByteString
+import okio.ByteString.Companion.decodeBase64
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -68,6 +69,44 @@ class AttachmentStore(private val context: Context) {
             throw failure
         }
     }
+
+    internal fun stageLegacyPayload(payload: String, runId: String, hash: String): File {
+        require(runId.matches(Regex("[a-f0-9-]{36}")) && hash.matches(Regex("[a-f0-9]{64}")))
+        if (payload.length.toLong() > (MAX_BYTES * 4 / 3 + 4)) throw AttachmentException(AttachmentProblem.TOO_LARGE)
+        val data = payload.decodeBase64() ?: throw AttachmentException(AttachmentProblem.READ_FAILED)
+        if (data.size > MAX_BYTES) throw AttachmentException(AttachmentProblem.TOO_LARGE)
+        val target = File(directory, "legacy-$runId-$hash.blob")
+        try { target.outputStream().use { data.write(it) }; return target }
+        catch (failure: Exception) { target.delete(); throw failure }
+    }
+
+    internal fun stageLegacyText(text: String, runId: String): File {
+        require(runId.matches(Regex("[a-f0-9-]{36}")))
+        val data = text.toByteArray(Charsets.UTF_8)
+        if (data.size > MAX_BYTES) throw AttachmentException(AttachmentProblem.TOO_LARGE)
+        val target = File(directory, "legacy-$runId-${UUID.randomUUID()}.txt")
+        try { target.writeBytes(data); return target }
+        catch (failure: Exception) { target.delete(); throw failure }
+    }
+
+    internal fun legacyAttachment(file: File, name: String, mime: String, turnId: Long? = null, projectId: String? = null): StoredAttachment {
+        require((turnId != null) != (projectId != null) && ownedFile(file.path).isFile)
+        val normalizedMime = mime.lowercase(Locale.ROOT).takeIf { it.matches(Regex("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+")) }
+            ?: "application/octet-stream"
+        val kind = when {
+            normalizedMime.startsWith("image/") -> "image"
+            normalizedMime.startsWith("audio/") -> "audio"
+            normalizedMime.startsWith("video/") -> "video"
+            normalizedMime == "application/pdf" || name.endsWith(".pdf", true) -> "pdf"
+            isText(file) -> "text"
+            else -> "binary"
+        }
+        return StoredAttachment(name = name.take(240).ifBlank { "attachment" },
+            mime = if (kind == "pdf") "application/pdf" else normalizedMime, size = file.length(),
+            path = file.absolutePath, kind = kind, turnId = turnId, projectId = projectId)
+    }
+
+    internal fun legacyFiles(): List<File> = directory.listFiles { file -> file.isFile && file.name.startsWith("legacy-") }?.toList().orEmpty()
 
     fun copyGeneratedImage(path: String, draftKey: String): StoredAttachment {
         val source = File(path).canonicalFile

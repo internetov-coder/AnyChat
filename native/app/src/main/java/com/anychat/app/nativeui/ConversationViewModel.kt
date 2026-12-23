@@ -29,6 +29,8 @@ import com.anychat.app.nativeui.data.StoredAttachment
 import com.anychat.app.nativeui.data.ChatProject
 import com.anychat.app.nativeui.data.AssistantProfile
 import com.anychat.app.nativeui.data.ConversationDatabase
+import com.anychat.app.nativeui.data.LegacyMigration
+import com.anychat.app.nativeui.data.LegacyMigrationResult
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
 import com.anychat.app.nativeui.data.ProviderKeyVault
@@ -55,10 +57,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
-data class CatalogState(val loading: Boolean = false, val models: List<CatalogModel> = emptyList(), val failed: Boolean = false)
+data class CatalogState(val loading: Boolean = false, val models: List<CatalogModel> = emptyList(), val failed: Boolean = false, val providerId: String? = null)
 enum class WorkspaceNotice { PROVIDER_SAVED, INVALID_PROVIDER, PROVIDER_DELETED, IMAGE_SAVED, SAVE_FAILED, PROJECT_SAVED, PROFILE_SAVED, CHAT_EXPORTED, ATTACHMENT_FAILED, ATTACHMENT_TOO_LARGE, ATTACHMENT_UNSUPPORTED, IMAGE_MODE_ATTACHMENT_ERROR, ROOT_UNAVAILABLE }
+internal data class LegacyImportUiState(val state: ImportState = ImportState.IDLE, val result: LegacyMigrationResult? = null)
 data class LinuxUiState(val installed: Boolean = false, val size: Long? = null, val working: Boolean = false, val output: String = "")
-data class LiveTurn(val id: Long, val text: String = "", val reasoning: String = "", val usage: TokenUsage = TokenUsage())
+data class LiveTurn(val id: Long, val text: String = "", val reasoning: String = "", val usage: TokenUsage = TokenUsage(),
+                    val requestUsage: TokenUsage = TokenUsage())
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class ConversationViewModel(application: Application) : AndroidViewModel(application) {
@@ -240,6 +244,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         if (id == null) flowOf(emptyList()) else dao.observeTurns(id, limit)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val loadedPageSize = pageSize.asStateFlow()
+    internal val contextBytes = selected.flatMapLatest { id ->
+        if (id == null) flowOf(ContextBytes(null, 0))
+        else dao.observeContextBytes(id).map { ContextBytes(id, it) }.onStart { emit(ContextBytes(id, 0)) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContextBytes(null, 0))
     val stagedAttachments = selected.flatMapLatest { id -> dao.observeDraftAttachments(draftKey(id)) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val conversationAttachments = selected.flatMapLatest { id ->
@@ -247,6 +255,29 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val mutableImporting = MutableStateFlow(false)
     val importingAttachments = mutableImporting.asStateFlow()
+
+    private val mutableLegacyImport = MutableStateFlow(LegacyImportUiState())
+    internal val legacyImport = mutableLegacyImport.asStateFlow()
+
+    fun importLegacyBackup(uri: Uri) {
+        if (mutableLegacyImport.value.state == ImportState.LOADING || mutableBusy.value) return
+        mutableLegacyImport.value = LegacyImportUiState(ImportState.LOADING)
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    resolver.openInputStream(uri)?.use { LegacyMigration(db, attachmentStore).import(it) }
+                        ?: error("Backup cannot be opened")
+                }
+                mutableLegacyImport.value = LegacyImportUiState(if (result.duplicate) ImportState.DUPLICATE else ImportState.SUCCESS, result)
+            } catch (cancelled: CancellationException) {
+                mutableLegacyImport.value = LegacyImportUiState()
+                throw cancelled
+            } catch (_: Exception) {
+                mutableLegacyImport.value = LegacyImportUiState(ImportState.FAILED)
+            }
+        }
+    }
 
     fun projectDocuments(id: String) = dao.observeProjectDocuments(id)
     private fun draftKey(id: String?) = id ?: "new"
@@ -494,11 +525,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         val config = provider.value ?: return
         if (id.isBlank()) return
         viewModelScope.launch {
-            val catalogModel = mutableCatalog.value.models.firstOrNull { it.id == id }
-            val capability = catalogModel?.reasoningSupport
+            val catalogModel = mutableCatalog.value.takeIf { it.providerId == config.id }?.models?.firstOrNull { it.id == id }
             val current = dao.provider(config.id) ?: return@launch
+            val capability = catalogModel?.reasoningSupport ?: current.reasoningSupported.takeIf { current.model == id }
             dao.saveProvider(current.copy(
-                model = id.trim(), reasoningSupported = capability, toolCallsSupported = catalogModel?.toolCalls,
+                model = id.trim(), reasoningSupported = capability, toolCallsSupported = catalogModel?.toolCalls ?: current.toolCallsSupported.takeIf { current.model == id },
+                contextLimit = catalogModel?.contextLimit ?: current.contextLimit.takeIf { current.model == id },
                 reasoningEffort = if (current.model == id && capability != false) current.reasoningEffort else "",
             ))
         }
@@ -516,24 +548,25 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         val config = provider.value ?: return
         catalogJob?.cancel()
         catalogJob = viewModelScope.launch {
-            mutableCatalog.value = CatalogState(loading = true)
+            mutableCatalog.value = CatalogState(loading = true, providerId = config.id)
             try {
                 val key = withContext(Dispatchers.IO) { vault.decrypt(config.encryptedKey) }
                 val found = api.models(config, key)
                 if (provider.value?.id == config.id) {
-                    mutableCatalog.value = CatalogState(models = found)
+                    mutableCatalog.value = CatalogState(models = found, providerId = config.id)
                     val current = dao.provider(config.id)
                     val catalogModel = found.firstOrNull { it.id == current?.model }
                     if (current != null && catalogModel != null) dao.saveProvider(current.copy(
                         reasoningSupported = catalogModel.reasoningSupport,
                         toolCallsSupported = catalogModel.toolCalls,
+                        contextLimit = catalogModel.contextLimit ?: current.contextLimit,
                         reasoningEffort = if (catalogModel.reasoningSupport == false) "" else current.reasoningEffort,
                     ))
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (provider.value?.id == config.id) mutableCatalog.value = CatalogState(failed = true)
+                if (provider.value?.id == config.id) mutableCatalog.value = CatalogState(failed = true, providerId = config.id)
             }
         }
     }
@@ -609,7 +642,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     dao.saveVariant(AnswerVariant.from(old))
                     val next = old.copy(content = "", reasoning = "", imagePath = null, status = "streaming", model = if (old.imageRequest) config.imageModel.ifBlank { null } else config.model,
                         inputTokens = 0, outputTokens = 0, reasoningTokens = 0, cachedTokens = 0, error = null,
-                        variantIndex = old.variantCount, variantCount = old.variantCount + 1)
+                        variantIndex = old.variantCount, variantCount = old.variantCount + 1, contextTokens = null, contextSource = null)
                     dao.updateTurn(next)
                     next
                 }
@@ -722,7 +755,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val history = withContext(Dispatchers.IO) {
                     rows.map { turn ->
                         val files = byTurn[turn.id].orEmpty() + if (turn.id == lastUser) documents else emptyList()
-                        PromptMessage(turn.role, turn.content, files.map { attachmentStore.prompt(it, config.wireFormat) })
+                        PromptMessage(if (turn.role == "tool") "assistant" else turn.role,
+                            if (turn.role == "tool") "Historical tool result:\n${turn.content}" else turn.content,
+                            files.map { attachmentStore.prompt(it, config.wireFormat) })
                     }
                 }
                 val enabled = mutableAgentEnabled.value
@@ -763,18 +798,20 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     if (message.role == "user" || message.content.isNotBlank() || message.attachments.isNotEmpty()) context.add(message)
                 }
                 var accumulated = TokenUsage()
+                var lastRequestUsage = TokenUsage()
                 for (step in 0 until 15) {
-                    collector = ResponseCollector(pending.id, mutableLive, accumulated)
+                    collector = ResponseCollector(pending.id, mutableLive, accumulated, lastRequestUsage)
                     val calls = api.chat(config, key, context, prepared?.definitions.orEmpty(), collector::accept)
                     val snapshot = collector.snapshot()
                     accumulated = snapshot.usage
+                    lastRequestUsage = snapshot.requestUsage
                     if (calls.isEmpty()) break
                     if (prepared == null || prepared.definitions.isEmpty()) throw ProviderFailure(detail = "Model requested unavailable tools")
                     if (calls.size > 12) throw ProviderFailure(detail = "Too many tool calls")
                     val record = AgentStep(pending.conversationId, pending.id, pending.variantIndex, step,
                         snapshot.reasoning, snapshot.text, agent.saveJson(calls), "[]")
                     agent.dao.saveStep(record)
-                    collector = ResponseCollector(pending.id, mutableLive, accumulated)
+                    collector = ResponseCollector(pending.id, mutableLive, accumulated, lastRequestUsage)
                     mutableLive.value = collector.snapshot()
                     val results = try {
                         coroutineScope { calls.map { call -> async { prepared.execute(call) } }.awaitAll() }
@@ -816,6 +853,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 content = snapshot.text, reasoning = snapshot.reasoning, status = status,
                 inputTokens = snapshot.usage.input ?: 0, outputTokens = snapshot.usage.output ?: 0,
                 reasoningTokens = snapshot.usage.reasoning ?: 0, cachedTokens = snapshot.usage.cached ?: 0,
+                contextTokens = if (!pending.imageRequest) snapshot.requestUsage.input?.let { input -> safeTokenSum(input, snapshot.requestUsage.output ?: 0) } else null,
+                contextSource = if (!pending.imageRequest && snapshot.requestUsage.input != null) contextSource(config) else null,
             )
             withContext(NonCancellable) {
                 db.withTransaction {
@@ -867,6 +906,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val steps = agent.dao.steps(chatId).groupBy { it.turnId }
                 val snapshot = db.withTransaction {
                     val chat = dao.conversation(chatId) ?: error("Missing chat")
+                    val filesByTurn = dao.chatAttachments(chatId).groupBy { it.turnId }
                     val messages = dao.turns(chatId).map { turn ->
                         val versions = dao.variants(turn.id).map { variant ->
                             mapOf("index" to variant.variantIndex, "content" to variant.content,
@@ -877,6 +917,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         }
                         mapOf("role" to turn.role, "content" to turn.content, "reasoning" to turn.reasoning,
                             "model" to turn.model, "status" to turn.status, "selectedVariant" to turn.variantIndex,
+                            "createdAt" to turn.createdAt,
+                            "attachments" to filesByTurn[turn.id].orEmpty().map { file -> mapOf("name" to file.name, "mime" to file.mime, "size" to file.size) },
                             "variants" to versions, "image" to turn.imagePath?.let { File(it).name },
                             "agentSteps" to steps[turn.id].orEmpty().map { trace ->
                                 mapOf("variant" to trace.variantIndex, "step" to trace.step, "text" to trace.text,
@@ -886,7 +928,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                                 "reasoning" to turn.reasoningTokens, "cached" to turn.cachedTokens))
                     }
                     mapOf("format" to "anychat-native-chat", "version" to 1, "title" to chat.title,
-                        "updatedAt" to chat.updatedAt, "messages" to messages)
+                        "updatedAt" to chat.updatedAt, "legacy" to chat.legacyMetadata?.let { com.google.gson.JsonParser.parseString(it) }, "messages" to messages)
                 }
                 withContext(Dispatchers.IO) {
                     val output = getApplication<Application>().contentResolver.openOutputStream(uri) ?: error("Missing output")
@@ -945,7 +987,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private class ResponseCollector(private val id: Long, private val flow: MutableStateFlow<LiveTurn?>,
-        private val previousUsage: TokenUsage = TokenUsage()) {
+        private val previousUsage: TokenUsage = TokenUsage(), private val previousRequestUsage: TokenUsage = TokenUsage()) {
         private val text = StringBuilder()
         private val reasoning = StringBuilder()
         private var usage = TokenUsage()
@@ -969,6 +1011,6 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             }
         }
 
-        @Synchronized fun snapshot() = LiveTurn(id, text.toString(), reasoning.toString(), previousUsage + usage)
+        @Synchronized fun snapshot() = LiveTurn(id, text.toString(), reasoning.toString(), previousUsage + usage, if (usage.input != null) usage else previousRequestUsage)
     }
 }

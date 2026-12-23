@@ -157,6 +157,35 @@ class LegacyBackupReaderTest {
         assertTrue(archive.messages.last().truncated)
     }
 
+    @Test fun fullImportPreservesCompleteTextAndStreamsBlob() {
+        val root = JsonParser.parseString(fixture).asJsonObject
+        root.getAsJsonArray("chats")[0].asJsonObject.addProperty("systemPrompt", "Personal instructions")
+        root.getAsJsonArray("documents")[0].asJsonObject.addProperty("content", "Project reference")
+        val longText = "z".repeat(LegacyBackupReader.PREVIEW_TEXT_LIMIT + 7)
+        root.getAsJsonArray("messages")[1].asJsonObject.addProperty("content", longText)
+        val blobs = linkedMapOf<String, String>()
+        val archive = LegacyBackupReader().read(zip(root.toString()).inputStream(), LegacyPayloadSink { key, value -> blobs[key] = value })
+        assertEquals(longText, archive.messages.last().content)
+        assertTrue(!archive.messages.last().truncated)
+        assertEquals("Personal instructions", archive.chats.single().systemPrompt)
+        assertEquals("Project reference", archive.documents.single().content)
+        assertEquals(hash, archive.messages.first().attachments.single().payloadHash)
+        assertEquals(mapOf(hash to "QUJD"), blobs)
+    }
+
+    @Test fun fullImportAcceptsInlineAttachmentAndRejectsMalformedMetadata() {
+        val root = JsonParser.parseString(fixture).asJsonObject
+        root.getAsJsonArray("messages")[0].asJsonObject.addProperty("attachments", """[{"name":"inline.txt","mime":"text/plain","data":"QUJD"}]""")
+        root.add("blobs", JsonArray())
+        val payloads = linkedMapOf<String, String>()
+        val sink = LegacyPayloadSink { key, value -> payloads[key] = value }
+        val archive = LegacyBackupReader().read(zip(root.toString()).inputStream(), sink)
+        assertEquals("inline.txt", archive.messages.first().attachments.single().name)
+        assertEquals(mapOf(hash to "QUJD"), payloads)
+        root.getAsJsonArray("messages")[0].asJsonObject.addProperty("attachments", "broken")
+        assertThrows(BackupFormatException::class.java) { LegacyBackupReader().read(zip(root.toString()).inputStream(), sink) }
+    }
+
     private fun read(source: String = fixture) = LegacyBackupReader().read(zip(source).inputStream())
 
     private fun zip(source: String): ByteArray {

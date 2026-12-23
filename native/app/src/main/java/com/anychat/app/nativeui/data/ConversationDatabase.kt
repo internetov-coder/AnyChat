@@ -23,6 +23,7 @@ data class ProviderConfig(
     val reasoningSupported: Boolean? = null,
     val toolCallsSupported: Boolean? = null,
     @ColumnInfo(defaultValue = "''") val imageModel: String = "",
+    val contextLimit: Long? = null,
 ) {
     @get:Ignore val wireFormat: ProviderFormat get() = ProviderFormat.valueOf(format)
 }
@@ -39,6 +40,7 @@ data class Conversation(
     val parentId: String? = null,
     val forkedFromTurnId: Long? = null,
     @ColumnInfo(defaultValue = "''") val draft: String = "",
+    val legacyMetadata: String? = null,
 )
 
 @Entity(tableName = "chat_projects")
@@ -85,6 +87,9 @@ data class Turn(
     val error: String? = null,
     @ColumnInfo(defaultValue = "1") val variantCount: Int = 1,
     @ColumnInfo(defaultValue = "0") val variantIndex: Int = 0,
+    val createdAt: Long? = System.currentTimeMillis(),
+    val contextTokens: Long? = null,
+    val contextSource: String? = null,
 )
 
 @Entity(
@@ -106,16 +111,20 @@ data class AnswerVariant(
     val reasoningTokens: Long,
     val cachedTokens: Long,
     val error: String?,
+    val contextTokens: Long? = null,
+    val contextSource: String? = null,
 ) {
     fun applyTo(turn: Turn) = turn.copy(
         variantIndex = variantIndex, content = content, reasoning = reasoning, status = status,
         model = model, imagePath = imagePath, inputTokens = inputTokens, outputTokens = outputTokens,
         reasoningTokens = reasoningTokens, cachedTokens = cachedTokens, error = error,
+        contextTokens = contextTokens, contextSource = contextSource,
     )
 
     companion object {
         fun from(turn: Turn) = AnswerVariant(turn.id, turn.variantIndex, turn.content, turn.reasoning, turn.status,
-            turn.model, turn.imagePath, turn.inputTokens, turn.outputTokens, turn.reasoningTokens, turn.cachedTokens, turn.error)
+            turn.model, turn.imagePath, turn.inputTokens, turn.outputTokens, turn.reasoningTokens, turn.cachedTokens, turn.error,
+            turn.contextTokens, turn.contextSource)
     }
 }
 
@@ -136,8 +145,15 @@ data class StoredAttachment(
     val projectId: String? = null,
 )
 
+@Entity(tableName = "legacy_imports")
+data class LegacyImportRecord(@PrimaryKey val digest: String, val importedAt: Long, val conversations: Int)
+
 @Dao
 interface ConversationDao {
+    @Query("SELECT * FROM legacy_imports WHERE digest = :digest")
+    suspend fun importedArchive(digest: String): LegacyImportRecord?
+    @Insert suspend fun recordImport(record: LegacyImportRecord)
+
     @Query("SELECT * FROM providers ORDER BY name COLLATE NOCASE")
     fun observeProviders(): Flow<List<ProviderConfig>>
     @Query("SELECT * FROM providers WHERE id = :id")
@@ -182,6 +198,8 @@ interface ConversationDao {
     @Query("DELETE FROM assistant_profiles WHERE id = :id")
     suspend fun deleteProfile(id: String)
 
+    @Query("SELECT COALESCE(SUM(length(CAST(content AS BLOB))), 0) FROM turns WHERE conversationId = :conversationId AND imageRequest = 0")
+    fun observeContextBytes(conversationId: String): Flow<Long>
     @Query("SELECT * FROM turns WHERE conversationId = :conversationId ORDER BY id DESC LIMIT :limit")
     fun observeTurns(conversationId: String, limit: Int): Flow<List<Turn>>
     @Query("SELECT * FROM turns WHERE conversationId = :conversationId ORDER BY id")
@@ -224,6 +242,8 @@ interface ConversationDao {
     suspend fun deleteDraftAttachments(key: String)
     @Query("DELETE FROM attachments WHERE projectId = :id")
     suspend fun deleteProjectDocuments(id: String)
+    @Query("SELECT DISTINCT path FROM attachments WHERE path LIKE '%/legacy-%'")
+    suspend fun legacyAttachmentPaths(): List<String>
     @Query("SELECT COUNT(*) FROM attachments WHERE path = :path")
     suspend fun attachmentReferences(path: String): Int
 
@@ -231,7 +251,7 @@ interface ConversationDao {
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class], version = 5, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class], version = 6, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -284,8 +304,20 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE providers ADD COLUMN toolCallsSupported INTEGER")
             }
         }
+        private val migration5To6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE conversations ADD COLUMN legacyMetadata TEXT")
+                db.execSQL("ALTER TABLE turns ADD COLUMN createdAt INTEGER")
+                db.execSQL("ALTER TABLE providers ADD COLUMN contextLimit INTEGER")
+                db.execSQL("ALTER TABLE turns ADD COLUMN contextTokens INTEGER")
+                db.execSQL("ALTER TABLE turns ADD COLUMN contextSource TEXT")
+                db.execSQL("ALTER TABLE answer_variants ADD COLUMN contextTokens INTEGER")
+                db.execSQL("ALTER TABLE answer_variants ADD COLUMN contextSource TEXT")
+                db.execSQL("CREATE TABLE IF NOT EXISTS legacy_imports (digest TEXT NOT NULL PRIMARY KEY, importedAt INTEGER NOT NULL, conversations INTEGER NOT NULL)")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6).build()
     }
 }

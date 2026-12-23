@@ -1,0 +1,82 @@
+package com.anychat.app.nativeui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+private data class SettingDestination(val route: String, val title: Int, val description: Int, val icon: ImageVector)
+
+@Composable
+internal fun SettingsHub(onOpen: (String) -> Unit) {
+    val items = listOf(
+        SettingDestination("providers", R.string.provider_settings, R.string.settings_providers_summary, Icons.Default.Settings),
+        SettingDestination("appearance", R.string.appearance, R.string.settings_appearance_summary, Icons.Default.FavoriteBorder),
+        SettingDestination("agent", R.string.agent_tools, R.string.settings_agent_summary, Icons.Default.Settings),
+        SettingDestination("backup", R.string.backup_migration, R.string.settings_backup_summary, Icons.Default.List),
+    )
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEach { item ->
+            Surface(onClick = { onOpen(item.route) }, color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(44.dp)) {
+                        Box(contentAlignment = Alignment.Center) { Icon(item.icon, null) }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(item.title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(item.description), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Default.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BackupMigrationScreen(model: ConversationViewModel, onPreview: () -> Unit) {
+    val state by model.legacyImport.collectAsStateWithLifecycle()
+    val busy by model.busy.collectAsStateWithLifecycle()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(model::importLegacyBackup) }
+    val importing = state.state == ImportState.LOADING
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.restore_legacy_backup), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.restore_legacy_description), style = MaterialTheme.typography.bodyMedium)
+                Button(onClick = { launcher.launch(arrayOf("*/*")) }, enabled = !busy && !importing, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.restore_legacy_backup))
+                }
+                if (importing) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(stringResource(R.string.restore_legacy_progress), style = MaterialTheme.typography.bodySmall)
+                }
+                val message = when (state.state) {
+                    ImportState.SUCCESS -> stringResource(R.string.restore_legacy_success, state.result?.conversations ?: 0)
+                    ImportState.DUPLICATE -> stringResource(R.string.import_duplicate)
+                    ImportState.FAILED -> stringResource(R.string.import_failed)
+                    else -> null
+                }
+                if (message != null) Text(message, color = if (state.state == ImportState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                if ((state.result?.missingAttachments ?: 0) > 0) Text(stringResource(R.string.restore_missing_attachments, state.result!!.missingAttachments),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        FilledTonalButton(onClick = onPreview, enabled = !importing && !busy, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.imported_history))
+        }
+    }
+}

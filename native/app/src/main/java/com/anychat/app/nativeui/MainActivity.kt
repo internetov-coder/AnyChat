@@ -1,5 +1,6 @@
 package com.anychat.app.nativeui
 
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,6 +10,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,6 +33,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.anychat.app.nativeui.visualization.LatexRenderer
@@ -36,11 +41,22 @@ import com.anychat.app.nativeui.visualization.LocalLatexRenderer
 import com.anychat.app.nativeui.visualization.LocalMermaidRenderer
 import com.anychat.app.nativeui.visualization.NativeMermaidRenderer
 import com.anychat.app.nativeui.data.Appearance
+import com.anychat.app.nativeui.data.AccentPreference
+import com.anychat.app.nativeui.data.AppLanguage
+import com.anychat.app.nativeui.data.AppLanguages
 import com.anychat.app.nativeui.data.PreviewChat
 import com.anychat.app.nativeui.data.PreviewMessage
 import com.anychat.app.nativeui.data.ThemePreference
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguages.wrap(newBase))
+
+    internal fun selectLanguage(language: AppLanguage) {
+        if (AppLanguages.selected(this) == language) return
+        AppLanguages.set(this, language)
+        if (Build.VERSION.SDK_INT < 33) recreate()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -71,11 +87,20 @@ private fun AnyChatTheme(appearance: Appearance, content: @Composable () -> Unit
         ThemePreference.DARK -> true
     }
     val context = LocalContext.current
-    val colors = when {
-        appearance.dynamicColors && Build.VERSION.SDK_INT >= 31 ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> darkColorScheme(primary = Color(0xFFC8BFFF), secondary = Color(0xFFC9C3DC))
-        else -> lightColorScheme(primary = Color(0xFF554B99), secondary = Color(0xFF615B76))
+    val colors = remember(appearance, dark, context, androidx.compose.ui.platform.LocalConfiguration.current) {
+        when {
+            appearance.dynamicColors && Build.VERSION.SDK_INT >= 31 ->
+                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            else -> nativePalette(appearance.accent, dark)
+        }
+    }
+    SideEffect {
+        (context as? ComponentActivity)?.window?.let { window ->
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
     }
     MaterialExpressiveTheme(
         colorScheme = colors,
@@ -317,24 +342,25 @@ private fun MessageCard(message: PreviewMessage) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AppearanceScreen(appearance: Appearance, model: PreviewViewModel) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Card {
-            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleMedium)
-                ThemePreference.entries.forEach { theme ->
-                    val label = stringResource(when (theme) {
-                        ThemePreference.SYSTEM -> R.string.theme_system
-                        ThemePreference.LIGHT -> R.string.theme_light
-                        ThemePreference.DARK -> R.string.theme_dark
-                    })
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = appearance.theme == theme, onClick = { model.setTheme(theme) })
-                        TextButton(onClick = { model.setTheme(theme) }) { Text(label) }
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    ThemePreference.entries.forEachIndexed { index, theme ->
+                        SegmentedButton(selected = appearance.theme == theme, onClick = { model.setTheme(theme) },
+                            shape = SegmentedButtonDefaults.itemShape(index, ThemePreference.entries.size),
+                            label = { Text(stringResource(when (theme) {
+                                ThemePreference.SYSTEM -> R.string.theme_system
+                                ThemePreference.LIGHT -> R.string.theme_light
+                                ThemePreference.DARK -> R.string.theme_dark
+                            }), maxLines = 1, overflow = TextOverflow.Ellipsis) })
                     }
                 }
             }
@@ -348,6 +374,63 @@ internal fun AppearanceScreen(appearance: Appearance, model: PreviewViewModel) {
                 Switch(checked = appearance.dynamicColors, onCheckedChange = model::setDynamicColors, enabled = Build.VERSION.SDK_INT >= 31)
             }
         }
-        Text(stringResource(R.string.preview_description), style = MaterialTheme.typography.bodyMedium)
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.accent_color), style = MaterialTheme.typography.titleMedium)
+                val darkPreview = when (appearance.theme) {
+                    ThemePreference.SYSTEM -> isSystemInDarkTheme()
+                    ThemePreference.LIGHT -> false
+                    ThemePreference.DARK -> true
+                }
+                AccentPreference.entries.chunked(3).forEach { group ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        group.forEach { accent ->
+                            val palette = remember(accent, darkPreview) { nativePalette(accent, darkPreview) }
+                            val chosen = appearance.accent == accent && (!appearance.dynamicColors || Build.VERSION.SDK_INT < 31)
+                            Surface(onClick = { model.setAccent(accent) }, shape = MaterialTheme.shapes.large,
+                                color = if (chosen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.weight(1f)) {
+                                Column(Modifier.padding(vertical = 12.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Surface(shape = CircleShape, color = palette.primary, contentColor = palette.onPrimary, modifier = Modifier.size(42.dp)) {
+                                        Box(contentAlignment = Alignment.Center) { if (chosen) Icon(Icons.Default.Check, null) }
+                                    }
+                                    Text(stringResource(when (accent) {
+                                        AccentPreference.VIOLET -> R.string.accent_violet
+                                        AccentPreference.BLUE -> R.string.accent_blue
+                                        AccentPreference.GREEN -> R.string.accent_green
+                                        AccentPreference.AMBER -> R.string.accent_amber
+                                        AccentPreference.ROSE -> R.string.accent_rose
+                                        AccentPreference.MONOCHROME -> R.string.accent_monochrome
+                                    }), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            val context = LocalContext.current
+            val selected = AppLanguages.selected(context)
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.app_language), style = MaterialTheme.typography.titleMedium)
+                AppLanguage.entries.forEach { language ->
+                    val label = when (language) {
+                        AppLanguage.SYSTEM -> stringResource(R.string.theme_system)
+                        AppLanguage.ENGLISH -> "English"
+                        AppLanguage.RUSSIAN -> "Русский"
+                        AppLanguage.UKRAINIAN -> "Українська"
+                    }
+                    Surface(onClick = { (context as? MainActivity)?.selectLanguage(language) },
+                        shape = MaterialTheme.shapes.medium, color = if (selected == language) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                            if (selected == language) Icon(Icons.Default.Check, null, Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
+        }
     }
 }

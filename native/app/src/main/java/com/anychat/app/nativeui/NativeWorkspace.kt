@@ -78,8 +78,19 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         }
     }
 
-    val historyItems = (if (historySearch.isBlank()) conversations else searchResults)
-        .filter { projectFilter == null || it.projectId == projectFilter }
+    val historyItems = remember(conversations, searchResults, historySearch, projectFilter) {
+        (if (historySearch.isBlank()) conversations else searchResults).filter { projectFilter == null || it.projectId == projectFilter }
+    }
+    val today = java.time.LocalDate.now()
+    val groups = remember(historyItems, today) { historyItems.groupBy { chat ->
+        val date = java.time.Instant.ofEpochMilli(chat.updatedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        when {
+            !date.isBefore(today) -> R.string.history_today
+            date == today.minusDays(1) -> R.string.history_yesterday
+            !date.isBefore(today.minusDays(7)) -> R.string.history_week
+            else -> R.string.history_older
+        }
+    } }
     val selected by model.conversationId.collectAsStateWithLifecycle()
     val agentEnabled by model.agentEnabled.collectAsStateWithLifecycle()
     val approval by model.toolApproval.collectAsStateWithLifecycle()
@@ -97,6 +108,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val turns = remember(loadedTurns, selected) { loadedTurns.filter { it.conversationId == selected } }
     val live by model.live.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
+    val measuredContext by model.contextBytes.collectAsStateWithLifecycle()
     val pageSize by model.loadedPageSize.collectAsStateWithLifecycle()
     val notice by model.notice.collectAsStateWithLifecycle()
     val current = conversations.firstOrNull { it.id == selected }
@@ -104,6 +116,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var screen by rememberSaveable { mutableStateOf(initialScreen) }
+    var settingsParent by rememberSaveable { mutableStateOf(false) }
     var editingProvider by rememberSaveable { mutableStateOf<String?>(null) }
     var picker by rememberSaveable { mutableStateOf(false) }
     var removeChat by remember { mutableStateOf<Conversation?>(null) }
@@ -117,6 +130,17 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     }
     var imageMode by rememberSaveable { mutableStateOf(false) }
     var imageSize by rememberSaveable { mutableStateOf("") }
+    val contextMeter = provider?.let { currentProvider ->
+        val draftTokens = remember(draft) { estimatedTokens(draft.toByteArray(Charsets.UTF_8).size.toLong()) }
+        val recent = turns.firstOrNull { !it.imageRequest }?.takeIf { it.role == "assistant" }
+        val liveUsage = live?.requestUsage?.takeIf { busy && it.input != null }
+        val shouldUsePrevious = !busy && recent?.status == "complete" && recent?.contextSource == contextSource(currentProvider)
+        val reported = liveUsage?.let { usage -> usage.input?.let { safeTokenSum(it, usage.output ?: 0L) } }
+            ?: recent?.contextTokens?.takeIf { shouldUsePrevious }
+        val estimated = estimatedTokens(measuredContext.bytes.takeIf { measuredContext.conversationId == selected } ?: 0L)
+        ContextMeterValue(safeTokenSum(reported ?: estimated, draftTokens), currentProvider.contextLimit,
+            reported == null || draftTokens > 0 || (busy && liveUsage?.output == null))
+    }
     LaunchedEffect(provider?.wireFormat) {
         if (provider?.wireFormat !in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) imageMode = false
     }
@@ -146,7 +170,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         scope.launch { drawer.close(); action() }
     }
     fun back() {
-        screen = if (screen == "edit") "providers" else "chat"
+        screen = when {
+            screen == "edit" -> "providers"
+            settingsParent && screen in listOf("providers", "appearance", "agent", "backup") -> "settings"
+            else -> "chat"
+        }
+        if (screen == "chat") settingsParent = false
     }
     BackHandler(screen != "chat") { back() }
     ModalNavigationDrawer(
@@ -154,69 +183,63 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         gesturesEnabled = screen == "chat" && !busy,
         drawerContent = {
             ModalDrawerSheet(Modifier.widthIn(max = 344.dp)) {
-                LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    item {
-                        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AnyChatMark(38.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Text("AnyChat", style = MaterialTheme.typography.headlineSmall)
+                Column(Modifier.fillMaxHeight()) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AnyChatMark(34.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text("AnyChat", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    }
+                    Button(onClick = { closeDrawer { model.openChat(null); screen = "chat" } },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), enabled = !busy) {
+                        Icon(Icons.Default.Add, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.new_chat))
+                    }
+                    OutlinedTextField(historySearch, model::searchHistory, placeholder = { Text(stringResource(R.string.search_history)) },
+                        singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(22.dp))
+                    if (projects.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = projectFilter == null, onClick = { model.filterProject(null) },
+                            label = { Text(stringResource(R.string.all_projects)) })
+                        projects.forEach { project ->
+                            FilterChip(selected = projectFilter == project.id, onClick = { model.filterProject(project.id) },
+                                label = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) })
                         }
                     }
-                    item {
-                        Button(
-                            onClick = { closeDrawer { model.openChat(null); screen = "chat" } },
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                            enabled = !busy,
-                        ) {
-                            Icon(Icons.Default.Add, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.new_chat))
+                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (historyItems.isEmpty()) item {
+                            Text(stringResource(if (historySearch.isNotBlank()) R.string.no_results else R.string.history_empty),
+                                Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                    }
-                    item {
-                        OutlinedTextField(historySearch, model::searchHistory, placeholder = { Text(stringResource(R.string.search_history)) },
-                            singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
-                            shape = RoundedCornerShape(22.dp))
-                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = projectFilter == null, onClick = { model.filterProject(null) },
-                                label = { Text(stringResource(R.string.all_projects)) })
-                            projects.forEach { project ->
-                                FilterChip(selected = projectFilter == project.id, onClick = { model.filterProject(project.id) },
-                                    label = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                        groups.forEach { (label, chats) ->
+                            item(key = "heading-$label") {
+                                Text(stringResource(label), Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp),
+                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            items(chats, key = { it.id }) { chat ->
+                                HistoryChatRow(chat, selected == chat.id, !busy,
+                                    onOpen = { closeDrawer { model.openChat(chat.id); screen = "chat" } },
+                                    onRename = { renameChat = chat }, onAssign = { assignChat = chat }, onDelete = { removeChat = chat },
+                                    onExport = {
+                                        exportId = chat.id
+                                        val filename = chat.title.replace(Regex("[^\\p{L}\\p{N} _-]"), "_").take(60).ifBlank { "AnyChat" }
+                                        exportLauncher.launch("$filename.json")
+                                    })
                             }
                         }
-                        Text(stringResource(R.string.recent_chats), Modifier.padding(top = 12.dp, start = 12.dp, bottom = 4.dp),
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (historyItems.isEmpty() && historySearch.isNotBlank()) item {
-                        Text(stringResource(R.string.no_results), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
-                    }
-                    items(historyItems, key = { it.id }) { chat ->
-                        HistoryChatRow(chat, selected == chat.id, !busy,
-                            onOpen = { closeDrawer { model.openChat(chat.id); screen = "chat" } },
-                            onRename = { renameChat = chat }, onAssign = { assignChat = chat }, onDelete = { removeChat = chat },
-                            onExport = {
-                                exportId = chat.id
-                                val filename = chat.title.replace(Regex("[^\\p{L}\\p{N} _-]"), "_").take(60).ifBlank { "AnyChat" }
-                                exportLauncher.launch("$filename.json")
-                            })
-                    }
-                    item {
-                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                        NavigationDrawerItem(label = { Text(stringResource(R.string.projects)) }, selected = false,
-                            icon = { Icon(Icons.Default.List, null) }, onClick = { closeDrawer { screen = "projects" } })
-                        NavigationDrawerItem(label = { Text(stringResource(R.string.assistant_profiles)) }, selected = false,
-                            icon = { Icon(Icons.Default.Person, null) }, onClick = { closeDrawer { screen = "profiles" } })
-                        NavigationDrawerItem(label = { Text(stringResource(R.string.tasks)) }, selected = false,
-                            icon = { Icon(Icons.Default.DateRange, null) }, onClick = { closeDrawer { screen = "tasks" } })
-                        NavigationDrawerItem(label = { Text(stringResource(R.string.agent_tools)) }, selected = false,
-                            icon = { Icon(Icons.Default.Settings, null) }, onClick = { closeDrawer { screen = "agent" } })
-                        NavigationDrawerItem(label = { Text(stringResource(R.string.provider_settings)) }, selected = false,
-                            icon = { Icon(Icons.Default.Settings, null) }, onClick = { closeDrawer { screen = "providers" } })
-                        NavigationDrawerItem(label = { Text(stringResource(R.string.appearance)) }, selected = false,
-                            icon = { Icon(Icons.Default.FavoriteBorder, null) }, onClick = { closeDrawer { screen = "appearance" } })
-                        NavigationDrawerItem(label = { Text(stringResource(R.string.imported_history)) }, selected = false,
-                            icon = { Icon(Icons.Default.List, null) }, onClick = { closeDrawer(onHistory) })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilledTonalButton(onClick = { closeDrawer { settingsParent = true; screen = "settings" } }, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.Settings, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.settings), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton(onClick = { closeDrawer { screen = "projects" } }) { Icon(Icons.Default.List, stringResource(R.string.projects)) }
+                        IconButton(onClick = { closeDrawer { screen = "profiles" } }) { Icon(Icons.Default.Person, stringResource(R.string.assistant_profiles)) }
+                        IconButton(onClick = { closeDrawer { screen = "tasks" } }) { Icon(Icons.Default.DateRange, stringResource(R.string.tasks)) }
                     }
                 }
             }
@@ -251,6 +274,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                             "profiles" -> R.string.assistant_profiles
                             "agent" -> R.string.agent_tools
                             "tasks" -> R.string.tasks
+                            "settings" -> R.string.settings
+                            "backup" -> R.string.backup_migration
                             else -> R.string.appearance
                         }))
                     },
@@ -276,7 +301,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                 if (screen == "chat") {
                     Composer(
                         draft, model::updateDraft, busy, imageMode, { imageMode = it }, imageSize, { imageSize = it },
-                        provider, onConfigure = { screen = "providers" },
+                        provider, contextMeter = contextMeter, onConfigure = { screen = "providers" },
                         attachments = draftFiles, importingAttachments = importing,
                         onAttach = { attachmentPicker.launch(if (imageMode) arrayOf("image/*") else arrayOf("*/*")) }, onRemoveAttachment = model::removeAttachment,
                         onVoice = {
@@ -308,6 +333,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                 onDelete = { model.deleteProvider(it); screen = "providers" })
                         }
                     }
+                    "settings" -> SettingsHub { target -> settingsParent = true; screen = target }
+                    "backup" -> BackupMigrationScreen(model, onHistory)
                     "appearance" -> AppearanceScreen(appearance, appearanceModel)
                     "projects" -> ProjectManager(projects, model)
                     "profiles" -> ProfileManager(profiles, profileId, model, !busy)
@@ -410,7 +437,7 @@ private fun ChatWelcome(title: String?, noProvider: Boolean, onConfigure: () -> 
 private fun Composer(
     draft: String, onDraft: (String) -> Unit, busy: Boolean,
     imageMode: Boolean, onImageMode: (Boolean) -> Unit, imageSize: String, onImageSize: (String) -> Unit,
-    provider: ProviderConfig?, onConfigure: () -> Unit, attachments: List<StoredAttachment>,
+    provider: ProviderConfig?, contextMeter: ContextMeterValue?, onConfigure: () -> Unit, attachments: List<StoredAttachment>,
     importingAttachments: Boolean, onAttach: () -> Unit, onRemoveAttachment: (String) -> Unit,
     onVoice: () -> Unit, agentEnabled: Boolean, onAgent: (Boolean) -> Unit, onEffort: (String) -> Unit, onSend: () -> Unit,
 ) {
@@ -478,6 +505,7 @@ private fun Composer(
                         }
                     }
                 }
+                if (!imageMode && contextMeter != null) ContextMeter(contextMeter)
                 IconButton(onClick = onVoice, enabled = !busy, modifier = Modifier.size(40.dp)) {
                     Icon(painterResource(R.drawable.ic_microphone), stringResource(R.string.voice_input), Modifier.size(20.dp))
                 }
@@ -520,19 +548,28 @@ private fun ConversationContent(
     LaunchedEffect(newestId) {
         if (newestId != null && state.firstVisibleItemIndex <= 1) state.scrollToItem(0)
     }
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        state = state,
-        reverseLayout = true,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(13.dp),
-    ) {
-        items(turns, key = { it.id }) { turn ->
-            ChatTurn(turn, live?.takeIf { it.id == turn.id }, busy, turn.id == newestId, model, filesByTurn[turn.id].orEmpty(), speech,
-                tracesByTurn[turn.id to turn.variantIndex].orEmpty(), onEditImage)
+    val scope = rememberCoroutineScope()
+    val awayFromBottom by remember { derivedStateOf { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 80 } }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            state = state,
+            reverseLayout = true,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp),
+        ) {
+            items(turns, key = { it.id }) { turn ->
+                ChatTurn(turn, live?.takeIf { it.id == turn.id }, busy, turn.id == newestId, model, filesByTurn[turn.id].orEmpty(), speech,
+                    tracesByTurn[turn.id to turn.variantIndex].orEmpty(), onEditImage)
+            }
+            if (turns.size == pageSize) item {
+                OutlinedButton(onClick = model::loadOlder, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.load_older)) }
+            }
         }
-        if (turns.size == pageSize) item {
-            OutlinedButton(onClick = model::loadOlder, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.load_older)) }
+        if (awayFromBottom) SmallFloatingActionButton(onClick = { scope.launch { state.animateScrollToItem(0) } },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp),
+            containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
+            Icon(Icons.Default.ArrowDropDown, stringResource(R.string.jump_to_latest))
         }
     }
 }
@@ -540,6 +577,18 @@ private fun ConversationContent(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>, onEditImage: (String) -> Unit) {
+    if (turn.role == "tool" || turn.role == "system") {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(if (turn.role == "tool") R.string.tool_output else R.string.historical_system_message),
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                AttachmentStrip(attachments)
+                if (turn.content.isNotBlank()) RichMarkdown(turn.content, false)
+            }
+        }
+        return
+    }
     val user = turn.role == "user"
     val context = LocalContext.current
     val speechUnavailable = stringResource(R.string.speech_unavailable)
@@ -592,6 +641,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                 }
                 Spacer(Modifier.height(8.dp))
             }
+            AttachmentStrip(attachments)
             if (text.isNotBlank()) RichMarkdown(text, isStreaming, Modifier.padding(horizontal = 2.dp))
             turn.imagePath?.let { ImageResult(it, model, onEdit = { if (!busy) onEditImage(it) }, enabled = !busy) }
             if (isStreaming && text.isBlank() && reasoning.isBlank() && steps.lastOrNull()?.resultsJson != "[]") {

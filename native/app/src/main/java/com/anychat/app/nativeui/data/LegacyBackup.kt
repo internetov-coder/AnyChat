@@ -29,6 +29,8 @@ data class LegacyChat(
     val usageOutput: Long,
     val usageThinking: Long,
     val usageCacheRead: Long?,
+    val systemPrompt: String? = null,
+    val createdAt: Long? = null,
 )
 
 data class LegacyBranch(
@@ -36,6 +38,7 @@ data class LegacyBranch(
     val chatId: Long,
     val name: String,
     val forkedFromMessageId: Long?,
+    val createdAt: Long? = null,
 )
 
 data class LegacyMessage(
@@ -50,9 +53,19 @@ data class LegacyMessage(
     val reasoningTokens: Long?,
     val attachmentNames: List<String>,
     val truncated: Boolean,
+    val attachments: List<LegacyAttachment> = emptyList(),
+    val errorType: String? = null,
+    val errorDetails: String? = null,
+    val createdAt: Long? = null,
 )
 
-data class LegacyProject(val id: Long, val name: String)
+data class LegacyProject(val id: Long, val name: String, val instructions: String = "", val modelId: String? = null)
+data class LegacyAttachment(val name: String, val mime: String, val payloadHash: String?, val documentText: String?)
+data class LegacyDocument(val id: Long, val projectId: Long, val name: String, val content: String, val attachments: List<LegacyAttachment>)
+
+fun interface LegacyPayloadSink {
+    fun store(hash: String, base64: String)
+}
 
 data class LegacySnapshot(
     val digest: String,
@@ -63,24 +76,34 @@ data class LegacySnapshot(
     val projects: List<LegacyProject>,
     val documentCount: Int,
     val attachmentCount: Int,
+    val documents: List<LegacyDocument> = emptyList(),
 )
 
 class BackupFormatException(message: String) : IOException(message)
 
 /**
- * Reads an AnyChat archive for the native migration preview.
- * Original attachments and full legacy content remain in the source archive.
+ * Reads an AnyChat archive. With a payload sink, preserves full messages and streams
+ * attachment blobs to storage for an atomic native import.
  */
 class LegacyBackupReader(
     private val maxBytes: Long = 96L * 1024 * 1024,
 ) {
-    fun read(input: InputStream): LegacySnapshot {
+    fun read(input: InputStream, payloads: LegacyPayloadSink? = null): LegacySnapshot {
         val digest = MessageDigest.getInstance("SHA-256")
         val chats = linkedMapOf<Long, LegacyChat>()
         val branches = linkedMapOf<Long, LegacyBranch>()
         val messages = linkedMapOf<Long, LegacyMessage>()
         val projects = linkedMapOf<Long, LegacyProject>()
         val documents = linkedMapOf<Long, Long>()
+        val fullDocuments = arrayListOf<LegacyDocument>()
+        var fullTextChars = 0L
+        fun fullText(value: String?): String? {
+            if (payloads != null) {
+                fullTextChars += value?.length ?: 0
+                requireBackup(fullTextChars <= 24L * 1024 * 1024, "Backup text exceeds import memory limit")
+            }
+            return value
+        }
         val hashes = hashSetOf<String>()
         val messageReferences = hashSetOf<String>()
         val documentReferences = hashSetOf<String>()
@@ -108,12 +131,17 @@ class LegacyBackupReader(
                         "version" -> version = reader.nextInt()
                         "projects" -> reader.rows { row ->
                             val id = row.id("id")
-                            projects.addUnique(id, LegacyProject(id, row.text("name")))
+                            projects.addUnique(id, LegacyProject(id, row.text("name"),
+                                if (payloads != null) fullText(row.optionalText("instructions")).orEmpty() else "",
+                                if (payloads != null) row.optionalText("modelId") else null))
                         }
                         "documents" -> reader.rows { row ->
                             val id = row.id("id")
                             documents.addUnique(id, row.id("projectId"))
-                            row.attachments(documentReferences)
+                            val attachments = row.attachments(documentReferences, payloads)
+                            attachments.forEach { fullText(it.documentText) }
+                            if (payloads != null) fullDocuments.add(LegacyDocument(id, row.id("projectId"),
+                                row.text("name"), fullText(row.optionalText("content")).orEmpty(), attachments))
                         }
                         "chats" -> reader.rows { row ->
                             val id = row.id("id")
@@ -130,6 +158,8 @@ class LegacyBackupReader(
                                     usageOutput = row.number("usageOutput") ?: 0,
                                     usageThinking = row.number("usageThinking") ?: 0,
                                     usageCacheRead = row.number("usageCacheRead"),
+                                    systemPrompt = if (payloads != null) fullText(row.optionalText("systemPrompt")) else null,
+                                    createdAt = row.date("createdAt"),
                                 ),
                             )
                         }
@@ -137,13 +167,15 @@ class LegacyBackupReader(
                             val id = row.id("id")
                             branches.addUnique(
                                 id,
-                                LegacyBranch(id, row.id("chatId"), row.text("name"), row.number("forkedFromMessageId")),
+                                LegacyBranch(id, row.id("chatId"), row.text("name"), row.number("forkedFromMessageId"), row.date("createdAt")),
                             )
                         }
                         "messages" -> reader.rows { row ->
                             val id = row.id("id")
                             val content = row.text("content")
                             val reasoning = row.optionalText("reasoningText")
+                            val attachments = row.attachments(messageReferences, payloads)
+                            attachments.forEach { fullText(it.documentText) }
                             messages.addUnique(
                                 id,
                                 LegacyMessage(
@@ -152,13 +184,17 @@ class LegacyBackupReader(
                                     branchId = row.id("branchId"),
                                     parentId = row.number("parentId"),
                                     role = row.text("role"),
-                                    content = content.take(PREVIEW_TEXT_LIMIT),
-                                    reasoning = reasoning?.take(PREVIEW_TEXT_LIMIT),
+                                    content = if (payloads == null) content.take(PREVIEW_TEXT_LIMIT) else fullText(content).orEmpty(),
+                                    reasoning = if (payloads == null) reasoning?.take(PREVIEW_TEXT_LIMIT) else fullText(reasoning),
                                     model = row.optionalText("model"),
                                     reasoningTokens = row.number("reasoningTokens"),
-                                    attachmentNames = row.attachments(messageReferences),
-                                    truncated = content.length > PREVIEW_TEXT_LIMIT ||
-                                        (reasoning?.length ?: 0) > PREVIEW_TEXT_LIMIT,
+                                    attachmentNames = attachments.map { it.name },
+                                    truncated = payloads == null && (content.length > PREVIEW_TEXT_LIMIT ||
+                                        (reasoning?.length ?: 0) > PREVIEW_TEXT_LIMIT),
+                                    attachments = if (payloads != null) attachments else emptyList(),
+                                    errorType = if (payloads != null) row.optionalText("errorType") else null,
+                                    errorDetails = if (payloads != null) fullText(row.optionalText("errorDetails")) else null,
+                                    createdAt = row.date("createdAt"),
                                 ),
                             )
                         }
@@ -170,6 +206,7 @@ class LegacyBackupReader(
                             val calculated = MessageDigest.getInstance("SHA-256")
                                 .digest(payload.toByteArray(Charsets.UTF_8)).hex()
                             requireBackup(calculated == hash, "Attachment checksum mismatch")
+                            payloads?.store(hash, payload)
                         }
                         else -> reader.skipValue()
                     }
@@ -230,6 +267,7 @@ class LegacyBackupReader(
             projects.values.toList(),
             documents.size,
             hashes.size,
+            fullDocuments,
         )
     }
 
@@ -281,23 +319,41 @@ class LegacyBackupReader(
         }
     }
 
-    private fun JsonObject.attachments(refs: MutableSet<String>): List<String> {
+    private fun JsonObject.attachments(refs: MutableSet<String>, payloads: LegacyPayloadSink?): List<LegacyAttachment> {
         val source = optionalText("attachments") ?: return emptyList()
         val list = try {
             JsonParser.parseString(source)
         } catch (_: com.google.gson.JsonParseException) {
+            if (payloads != null) throw BackupFormatException("Invalid attachment metadata")
             return emptyList()
         }
-        if (!list.isJsonArray) return emptyList()
+        if (!list.isJsonArray) {
+            if (payloads != null) throw BackupFormatException("Invalid attachment list")
+            return emptyList()
+        }
         return list.asJsonArray.mapNotNull { item ->
-            if (!item.isJsonObject) return@mapNotNull null
+            if (!item.isJsonObject) {
+                if (payloads != null) throw BackupFormatException("Invalid attachment row")
+                return@mapNotNull null
+            }
             val row = item.asJsonObject
-            row.get("ref")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.let {
+            fun metadata(field: String): String? = if (payloads != null) row.optionalText(field)
+                else row.get(field)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+            val reference = metadata("ref")?.also {
                 requireBackup(it.matches(HASH_PATTERN), "Invalid attachment reference")
                 refs.add(it)
             }
-            row.get("name")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
-                ?.asString?.take(1024)
+            val name = metadata("name")?.take(1024) ?: if (payloads != null) "attachment" else return@mapNotNull null
+            val mime = metadata("mime") ?: "application/octet-stream"
+            val inline = if (payloads != null) row.optionalText("data") else null
+            val inlineHash = inline?.takeIf { it.isNotEmpty() || reference == null }?.let { base64 ->
+                val hash = MessageDigest.getInstance("SHA-256").digest(base64.toByteArray(Charsets.UTF_8)).hex()
+                requireBackup(reference == null || reference == hash, "Attachment reference mismatch")
+                payloads?.store(hash, base64)
+                hash
+            }
+            LegacyAttachment(name, mime, inlineHash ?: reference,
+                if (payloads != null) row.optionalText("documentText") else null)
         }
     }
 

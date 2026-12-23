@@ -22,6 +22,15 @@ class ProviderProtocolTest {
         assertTrue(ProviderProtocol.parseModels("""{"models":[{"name":"models/embed","supportedGenerationMethods":["embedContent"]}]}""", ProviderFormat.GEMINI).isEmpty())
     }
 
+    @Test fun contextLimitsAreModelSpecificAndIgnoreInvalidValues() {
+        val models = ProviderProtocol.parseModels("""{"data":[{"id":"big","context_length":262144},{"id":"small","capabilities":{"context_length":8192}},{"id":"unknown","context_window":-1}]}""", ProviderFormat.OPENAI)
+        assertEquals(262144L, models[0].contextLimit)
+        assertEquals(8192L, models[1].contextLimit)
+        assertNull(models[2].contextLimit)
+        val gemini = ProviderProtocol.parseModels("""{"models":[{"name":"models/gemini","inputTokenLimit":1048576}]}""", ProviderFormat.GEMINI)
+        assertEquals(1048576L, gemini.single().contextLimit)
+    }
+
     @Test fun openAiReasoningTextAndSeparateUsage() {
         val parser = ProtocolStream(ProviderFormat.OPENAI)
         val first = parser.accept("""{"choices":[{"delta":{"reasoning_content":"thought","content":"text"}}]}""")

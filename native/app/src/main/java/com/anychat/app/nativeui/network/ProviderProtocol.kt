@@ -12,6 +12,7 @@ data class CatalogModel(
     val reasoning: Boolean,
     val toolCalls: Boolean?,
     val reasoningSupport: Boolean? = if (reasoning) true else null,
+    val contextLimit: Long? = null,
 )
 
 data class PromptAttachment(
@@ -119,7 +120,12 @@ object ProviderProtocol {
                     row.field("capabilities").arr().any { it.isJsonPrimitive && it.asString == "reasoning" } -> true
                 else -> true.takeIf { Regex("(?i)(reasoner|thinking|qwen[34]|qwen-[34]|gpt-5|(^|[/ -])o[134](-|$))").containsMatchIn(id) }
             }
-            CatalogModel(id, row.str("display_name") ?: row.str("displayName") ?: id, reasoningSupport == true, tools, reasoningSupport)
+            val limits = row.field("limits").obj()
+            val contextLimit = listOf(row.long("context_length"), row.long("context_window"), row.long("max_context_length"),
+                row.long("contextLength"), row.long("inputTokenLimit"), row.long("max_input_tokens"),
+                capabilities.long("context_length"), limits.long("context_window"), limits.long("input_tokens"))
+                .firstOrNull { it != null && it > 0 }
+            CatalogModel(id, row.str("display_name") ?: row.str("displayName") ?: id, reasoningSupport == true, tools, reasoningSupport, contextLimit)
         }.distinctBy { it.id }
     }
 
