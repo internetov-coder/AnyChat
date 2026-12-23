@@ -38,7 +38,7 @@ internal fun AgentTimeline(steps: List<AgentStep>) {
                     val outcome = results[call.id]
                     var details by rememberSaveable { mutableStateOf(false) }
                     Surface(onClick = { details = !details },
-                        color = if (outcome?.failed == true) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = if (outcome?.failed == true || call.name == "run_root_shell") MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -80,7 +80,8 @@ internal fun ToolApprovalDialog(approval: ToolApproval, onDecision: (Boolean) ->
     AlertDialog(onDismissRequest = { onDecision(false) }, title = { Text(stringResource(R.string.tool_approval)) },
         text = {
             Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(approval.title, style = MaterialTheme.typography.titleMedium)
+                Text(approval.title, style = MaterialTheme.typography.titleMedium,
+                    color = if (approval.title.startsWith("ROOT")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                 approval.preview?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall) } }
                 SelectionContainer { Text(approval.arguments, style = MaterialTheme.typography.bodyMedium) }
             }

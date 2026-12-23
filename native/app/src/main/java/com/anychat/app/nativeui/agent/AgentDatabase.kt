@@ -2,6 +2,8 @@ package com.anychat.app.nativeui.agent
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -13,6 +15,10 @@ data class AgentPreferences(
     val braveKey: String? = null,
     val exaKey: String? = null,
     val workspaceUri: String? = null,
+    @ColumnInfo(defaultValue = "'alpine'") val linuxDistro: String = "alpine",
+    @ColumnInfo(defaultValue = "'proot'") val linuxBackend: String = "proot",
+    @ColumnInfo(defaultValue = "0") val shellEnabled: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val rootShellEnabled: Boolean = false,
 )
 
 @Entity(tableName = "skills")
@@ -32,6 +38,8 @@ data class McpServer(
     val encryptedKey: String? = null,
     val enabled: Boolean = true,
     val transport: String = "streamable-http",
+    @ColumnInfo(defaultValue = "''") val command: String = "",
+    @ColumnInfo(defaultValue = "'[]'") val argumentsJson: String = "[]",
 )
 
 @Entity(tableName = "agent_steps", primaryKeys = ["turnId", "variantIndex", "step"], indices = [Index("conversationId")])
@@ -65,10 +73,21 @@ interface AgentDao {
     @Query("DELETE FROM agent_steps WHERE conversationId = :id") suspend fun deleteConversationSteps(id: String)
 }
 
-@Database(entities = [AgentPreferences::class, Skill::class, McpServer::class, AgentStep::class], version = 1, exportSchema = true)
+@Database(entities = [AgentPreferences::class, Skill::class, McpServer::class, AgentStep::class], version = 2, exportSchema = true)
 abstract class AgentDatabase : RoomDatabase() {
     abstract fun dao(): AgentDao
     companion object {
-        fun open(context: Context): AgentDatabase = Room.databaseBuilder(context, AgentDatabase::class.java, "anychat-agents.db").build()
+        private val migration1To2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agent_preferences ADD COLUMN linuxDistro TEXT NOT NULL DEFAULT 'alpine'")
+                db.execSQL("ALTER TABLE agent_preferences ADD COLUMN linuxBackend TEXT NOT NULL DEFAULT 'proot'")
+                db.execSQL("ALTER TABLE agent_preferences ADD COLUMN shellEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE agent_preferences ADD COLUMN rootShellEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE mcp_servers ADD COLUMN command TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE mcp_servers ADD COLUMN argumentsJson TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+        fun open(context: Context): AgentDatabase = Room.databaseBuilder(context, AgentDatabase::class.java, "anychat-agents.db")
+            .addMigrations(migration1To2).build()
     }
 }

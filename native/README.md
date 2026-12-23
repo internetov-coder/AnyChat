@@ -18,7 +18,7 @@ This standalone Android module is a Kotlin/Jetpack Compose migration preview wit
 - Atomic imports into a separate Room database, deduplicated by the decoded archive checksum.
 - Bounded compressed/decoded input and attachment checksums. Individual message previews are limited to 128 Ki UTF-16 code units. The original backup is kept by the user and is needed for the future full migration.
 
-Imported Flutter history stays read-only in the preview. Newly created native chats support text and image generation. Full legacy attachment restoration, local Linux and stdio MCP execution, and background agent workflows remain migration work. The preview debug application ID is `com.anychat.app.nativepreview`, allowing it to coexist with the Flutter app.
+Imported Flutter history stays read-only in the preview. Newly created native chats support text and image generation. The preview includes embedded ARM64 PRoot, optional Chroot, local stdio MCP and explicitly confirmed Linux or root commands. Full legacy attachment restoration and background agent workflows remain migration work. The preview debug application ID is `com.anychat.app.nativepreview`, allowing it to coexist with the Flutter app.
 
 ## Build and validation
 

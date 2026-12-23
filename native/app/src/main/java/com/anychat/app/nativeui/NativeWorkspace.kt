@@ -134,6 +134,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             WorkspaceNotice.ATTACHMENT_TOO_LARGE -> R.string.attachment_too_large
             WorkspaceNotice.ATTACHMENT_UNSUPPORTED -> R.string.attachment_unsupported
             WorkspaceNotice.IMAGE_MODE_ATTACHMENT_ERROR -> R.string.image_mode_attachment_error
+            WorkspaceNotice.ROOT_UNAVAILABLE -> R.string.root_unavailable
         })
     }
     LaunchedEffect(noticeText) {

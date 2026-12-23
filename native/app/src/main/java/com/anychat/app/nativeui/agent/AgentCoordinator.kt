@@ -2,6 +2,7 @@ package com.anychat.app.nativeui.agent
 
 import android.content.Context
 import com.anychat.app.nativeui.data.ProviderKeyVault
+import com.anychat.app.nativeui.linux.NativeLinuxEnvironment
 import com.anychat.app.nativeui.network.*
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -29,8 +30,10 @@ internal class AgentCoordinator(private val context: Context) {
     val dao = database.dao()
     private val vault = ProviderKeyVault()
     private val http = AgentHttp()
+    val linux = NativeLinuxEnvironment(context)
     private val gson = Gson()
     private val approvalMutex = Mutex()
+    private val linuxMutex = Mutex()
     private var confirmation: CompletableDeferred<Boolean>? = null
     private val mutableApproval = MutableStateFlow<ToolApproval?>(null)
     val approval = mutableApproval.asStateFlow()
@@ -46,13 +49,26 @@ internal class AgentCoordinator(private val context: Context) {
         }
     }
 
+    suspend fun configureLinux(distro: String, backend: String, shell: Boolean, rootShell: Boolean) {
+        require(distro in setOf("alpine", "debian") && backend in setOf("proot", "chroot"))
+        val current = dao.preferences() ?: AgentPreferences()
+        dao.savePreferences(current.copy(linuxDistro = distro, linuxBackend = backend, shellEnabled = shell, rootShellEnabled = rootShell))
+    }
+
     suspend fun setWorkspace(uri: String?) {
         dao.savePreferences((dao.preferences() ?: AgentPreferences()).copy(workspaceUri = uri))
     }
 
     suspend fun saveServer(server: McpServer, newKey: String) {
         require(server.name.isNotBlank())
-        require(server.url.startsWith("https://") || server.url.startsWith("http://127.0.0.1") || server.url.startsWith("http://localhost"))
+        if (server.transport == "stdio") {
+            require(server.command.isNotBlank() && server.command.length <= 512)
+            val args = JsonParser.parseString(server.argumentsJson)
+            require(args.isJsonArray && args.asJsonArray.size() <= 32 && args.asJsonArray.all { it.isJsonPrimitive && it.asJsonPrimitive.isString })
+        } else {
+            require(server.transport in setOf("streamable-http", "sse"))
+            require(server.url.startsWith("https://") || server.url.startsWith("http://127.0.0.1") || server.url.startsWith("http://localhost"))
+        }
         withContext(Dispatchers.IO) {
             dao.saveServer(server.copy(name = server.name.trim(), url = server.url.trim(),
                 encryptedKey = if (newKey.isNotBlank()) vault.encrypt(newKey.trim()) else server.encryptedKey))
@@ -63,7 +79,7 @@ internal class AgentCoordinator(private val context: Context) {
         mutableStatuses.value = mutableStatuses.value + (server.id to McpStatus(loading = true))
         try {
             val key = withContext(Dispatchers.IO) { vault.decrypt(server.encryptedKey) }
-            val client = McpClient(server, key, http)
+            val client = connection(server, key, dao.preferences()?.linuxDistro ?: "alpine")
             val tools = try { client.connect() } finally { client.close() }
             mutableStatuses.value = mutableStatuses.value + (server.id to McpStatus(tools = tools))
         } catch (cancelled: CancellationException) {
@@ -104,7 +120,7 @@ internal class AgentCoordinator(private val context: Context) {
         }
         val definitions = mutableListOf<ToolDefinition>()
         val handlers = linkedMapOf<String, suspend (ModelToolCall, JsonObject) -> ToolOutcome>()
-        val clients = mutableListOf<McpClient>()
+        val clients = java.util.Collections.synchronizedList(mutableListOf<McpConnection>())
         fun register(definition: ToolDefinition, handler: suspend (ModelToolCall, JsonObject) -> ToolOutcome) {
             if (definitions.size < 20 && !handlers.containsKey(definition.name)) {
                 definitions.add(definition)
@@ -126,6 +142,31 @@ internal class AgentCoordinator(private val context: Context) {
             if (key.isNotBlank()) register(ToolDefinition("web_search", "Find relevant web sources and return actual query, titles, URLs and excerpts.", stringSchema("query"))) { call, arguments ->
                 val result = WebSearch(http).search(settings.searchProvider, key, arguments.str("query").orEmpty())
                 ToolOutcome(call.id, call.name, gson.toJson(result).take(32_000), search = result)
+            }
+        }
+        if (toolsAllowed && settings.shellEnabled) {
+            register(ToolDefinition("run_shell", "Propose a shell command inside the selected Linux environment. The user must approve each command.", stringSchema("command"))) { call, args ->
+                val command = args.str("command") ?: error("Missing command")
+                if (confirm("${settings.linuxDistro} · ${settings.linuxBackend}", call, command)) {
+                    val result = linuxMutex.withLock { linux.execute("runShell", settings.linuxDistro, settings.linuxBackend, command) }
+                    ToolOutcome(call.id, call.name, gson.toJson(result.toMap()), failed = result.exitCode != 0)
+                } else ToolOutcome(call.id, call.name, "User declined shell command", failed = true)
+            }
+            register(ToolDefinition("install_package", "Install a named package in the selected Linux environment after the user approves.", stringSchema("package"))) { call, args ->
+                val name = args.str("package") ?: error("Missing package")
+                if (confirm("${settings.linuxDistro} · package", call, name)) {
+                    val result = linuxMutex.withLock { linux.execute("package", settings.linuxDistro, settings.linuxBackend, name) }
+                    ToolOutcome(call.id, call.name, gson.toJson(result.toMap()), failed = result.exitCode != 0)
+                } else ToolOutcome(call.id, call.name, "User declined package installation", failed = true)
+            }
+        }
+        if (toolsAllowed && settings.rootShellEnabled) {
+            register(ToolDefinition("run_root_shell", "Propose an Android host root shell command. Requires explicit user approval for every invocation.", stringSchema("command"))) { call, args ->
+                val command = args.str("command") ?: error("Missing command")
+                if (confirm("ROOT · Android", call, command)) {
+                    val result = linuxMutex.withLock { linux.execute("runRootShell", settings.linuxDistro, settings.linuxBackend, command) }
+                    ToolOutcome(call.id, call.name, gson.toJson(result.toMap()), failed = result.exitCode != 0)
+                } else ToolOutcome(call.id, call.name, "User declined root command", failed = true)
             }
         }
         if (toolsAllowed && settings.workspaceUri != null) {
@@ -165,12 +206,14 @@ internal class AgentCoordinator(private val context: Context) {
                 }
             }
         }
-        if (toolsAllowed) coroutineScope {
+        if (toolsAllowed) try {
+            coroutineScope {
             val connected = dao.activeServers().take(4).map { server ->
                 async {
                     try {
                         val key = withContext(Dispatchers.IO) { vault.decrypt(server.encryptedKey) }
-                        val client = McpClient(server, key, http)
+                        val client = connection(server, key, settings.linuxDistro)
+                        clients.add(client)
                         val tools = try { client.connect() } catch (failure: Exception) { client.close(); throw failure }
                         Triple(server, client, tools)
                     } catch (cancelled: CancellationException) {
@@ -179,7 +222,6 @@ internal class AgentCoordinator(private val context: Context) {
                 }
             }.awaitAll().filterNotNull()
             for ((server, client, tools) in connected) {
-                clients.add(client)
                 mutableStatuses.value = mutableStatuses.value + (server.id to McpStatus(tools = tools))
                 for ((index, tool) in tools.withIndex()) {
                     val toolName = "mcp_${server.id.replace("-", "").take(8)}_${index}"
@@ -190,6 +232,10 @@ internal class AgentCoordinator(private val context: Context) {
                     }
                 }
             }
+        }
+        } catch (failure: Exception) {
+            clients.toList().forEach { it.close() }
+            throw failure
         }
         return PreparedAgent(definitions, instructions, execute = { call ->
             try {
@@ -203,6 +249,9 @@ internal class AgentCoordinator(private val context: Context) {
             }
         }, close = { clients.forEach { it.close() } })
     }
+
+    private fun connection(server: McpServer, key: String, distro: String): McpConnection =
+        if (server.transport == "stdio") StdioMcpClient(server, distro, linux) else McpClient(server, key, http)
 
     private fun stringSchema(field: String): JsonObject = jsonObject {
         addProperty("type", "object")

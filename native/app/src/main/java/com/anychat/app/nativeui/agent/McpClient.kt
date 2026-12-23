@@ -10,7 +10,13 @@ import java.util.UUID
 
 data class McpTool(val name: String, val description: String, val schema: JsonObject)
 
-internal class McpClient(private val server: McpServer, private val key: String, private val http: AgentHttp) {
+internal interface McpConnection {
+    suspend fun connect(): List<McpTool>
+    suspend fun invoke(name: String, arguments: JsonObject): String
+    fun close()
+}
+
+internal class McpClient(private val server: McpServer, private val key: String, private val http: AgentHttp) : McpConnection {
     private val endpoint = server.url.toHttpUrlOrNull()?.takeIf {
         it.username.isEmpty() && it.password.isEmpty() && it.fragment == null &&
             (it.isHttps || it.host in setOf("127.0.0.1", "localhost", "::1"))
@@ -19,7 +25,7 @@ internal class McpClient(private val server: McpServer, private val key: String,
     private var session: String? = null
     private var protocol: String? = null
 
-    suspend fun connect(): List<McpTool> {
+    override suspend fun connect(): List<McpTool> {
         legacy?.open()
         val initialized = rpc("initialize", jsonObject {
             addProperty("protocolVersion", if (legacy != null) "2024-11-05" else "2025-06-18")
@@ -47,7 +53,7 @@ internal class McpClient(private val server: McpServer, private val key: String,
         return tools
     }
 
-    suspend fun invoke(name: String, arguments: JsonObject): String {
+    override suspend fun invoke(name: String, arguments: JsonObject): String {
         val response = rpc("tools/call", jsonObject { addProperty("name", name); add("arguments", arguments) })
         return response.toString().take(32_000)
     }
@@ -72,7 +78,7 @@ internal class McpClient(private val server: McpServer, private val key: String,
         return payload.field("result").obj() ?: error("Invalid MCP result")
     }
 
-    fun close() { legacy?.close() }
+    override fun close() { legacy?.close() }
 
     private fun request(body: JsonObject): Request = Request.Builder().url(endpoint)
         .header("Accept", "application/json, text/event-stream")

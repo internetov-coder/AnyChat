@@ -240,4 +240,24 @@
     <string name="workspace_select">Вибрати папку</string>
     <string name="workspace_disconnect">Відʼєднати папку</string>
     <string name="workspace_description">Агент може читати вибрану папку та пропонує зміни файлів для підтвердження.</string>
+    <string name="linux_environment">Середовище Linux</string>
+    <string name="linux_installed">Встановлено</string>
+    <string name="linux_not_installed">Не встановлено</string>
+    <string name="linux_size">Розмір %1$d МБ</string>
+    <string name="linux_downloading">Завантаження середовища…</string>
+    <string name="linux_extracting">Розпакування файлів…</string>
+    <string name="linux_working">Виконується…</string>
+    <string name="linux_install">Встановити</string>
+    <string name="linux_reinstall">Перевстановити</string>
+    <string name="linux_remove">Видалити</string>
+    <string name="linux_shell_access">Доступ до Shell</string>
+    <string name="linux_shell_enabled">Пропонувати команди Shell</string>
+    <string name="linux_confirm_commands">Кожна команда відображається для підтвердження.</string>
+    <string name="root_shell_description">Команди Android потребують підтвердження.</string>
+    <string name="root_shell_warning">Root-команди можуть змінювати Android та його дані. Перевіряйте кожну запропоновану команду перед запуском.</string>
+    <string name="root_unavailable">Root-доступ не надано.</string>
+    <string name="linux_remove_warning">Вибране Linux-середовище та встановлені пакети буде видалено.</string>
+    <string name="mcp_command">Команда Linux</string>
+    <string name="mcp_arguments">Аргументи (масив JSON)</string>
+    <string name="mcp_stdio_description">Налаштована програма запускається у вибраному середовищі PRoot.</string>
 </resources>

@@ -32,7 +32,7 @@ internal fun AgentSettingsScreen(model: ConversationViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         PrimaryScrollableTabRow(selectedTabIndex = tab) {
-            listOf(R.string.tool_web_search, R.string.skills, R.string.mcp_servers, R.string.workspace).forEachIndexed { index, label ->
+            listOf(R.string.tool_web_search, R.string.skills, R.string.mcp_servers, R.string.workspace, R.string.linux_environment).forEachIndexed { index, label ->
                 Tab(selected = tab == index, onClick = { tab = index }, text = { Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis) })
             }
         }
@@ -41,6 +41,7 @@ internal fun AgentSettingsScreen(model: ConversationViewModel) {
             1 -> SkillSettings(model)
             2 -> McpSettings(model)
             3 -> WorkspaceSettings(model)
+            4 -> LinuxSettingsScreen(model)
         }
     }
 }
@@ -185,6 +186,8 @@ private fun McpSettings(model: ConversationViewModel) {
         var name by rememberSaveable(server.id) { mutableStateOf(server.name) }
         var url by rememberSaveable(server.id) { mutableStateOf(server.url) }
         var transport by rememberSaveable(server.id) { mutableStateOf(server.transport) }
+        var command by rememberSaveable(server.id) { mutableStateOf(server.command) }
+        var argumentsJson by rememberSaveable(server.id) { mutableStateOf(server.argumentsJson) }
         var key by remember { mutableStateOf("") }
         var json by remember { mutableStateOf("") }
         var invalid by remember { mutableStateOf(false) }
@@ -192,13 +195,20 @@ private fun McpSettings(model: ConversationViewModel) {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.mcp_server_name)) }, singleLine = true)
-                    OutlinedTextField(url, { url = it }, label = { Text(stringResource(R.string.mcp_server_url)) }, singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(transport == "streamable-http", { transport = "streamable-http" }, label = { Text("HTTP") })
                         FilterChip(transport == "sse", { transport = "sse" }, label = { Text("SSE") })
+                        FilterChip(transport == "stdio", { transport = "stdio" }, label = { Text("stdio") })
                     }
-                    OutlinedTextField(key, { key = it }, label = { Text(stringResource(R.string.mcp_server_key)) }, visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true, supportingText = { if (server.encryptedKey != null) Text(stringResource(R.string.api_key_hint)) })
+                    if (transport == "stdio") {
+                        OutlinedTextField(command, { command = it }, label = { Text(stringResource(R.string.mcp_command)) }, singleLine = true)
+                        OutlinedTextField(argumentsJson, { argumentsJson = it }, label = { Text(stringResource(R.string.mcp_arguments)) }, minLines = 2, maxLines = 5)
+                        Text(stringResource(R.string.mcp_stdio_description), style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        OutlinedTextField(url, { url = it }, label = { Text(stringResource(R.string.mcp_server_url)) }, singleLine = true)
+                        OutlinedTextField(key, { key = it }, label = { Text(stringResource(R.string.mcp_server_key)) }, visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true, supportingText = { if (server.encryptedKey != null) Text(stringResource(R.string.api_key_hint)) })
+                    }
                     OutlinedTextField(json, { json = it; invalid = false }, label = { Text(stringResource(R.string.mcp_config_json)) }, minLines = 2, maxLines = 5,
                         supportingText = { Text(stringResource(if (invalid) R.string.mcp_invalid_config else R.string.mcp_config_hint)) }, isError = invalid)
                     if (json.isNotBlank()) TextButton(onClick = {
@@ -209,8 +219,14 @@ private fun McpSettings(model: ConversationViewModel) {
                             val entry = wrapped?.entrySet()?.singleOrNull()
                             val parsed = entry?.value?.obj() ?: root
                             name = parsed.str("name") ?: entry?.key ?: name
-                            url = parsed.str("url") ?: error("Missing URL")
-                            transport = if (parsed.str("transport") == "sse") "sse" else "streamable-http"
+                            if (parsed.str("command") != null) {
+                                command = parsed.str("command").orEmpty()
+                                argumentsJson = parsed.field("args")?.toString() ?: "[]"
+                                transport = "stdio"
+                            } else {
+                                url = parsed.str("url") ?: error("Missing URL")
+                                transport = if (parsed.str("transport") == "sse") "sse" else "streamable-http"
+                            }
                             invalid = false
                         }.onFailure { invalid = true }
                     }) { Text(stringResource(R.string.save)) }
@@ -219,8 +235,8 @@ private fun McpSettings(model: ConversationViewModel) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { model.saveMcpServer(server.copy(name = name, url = url, transport = transport), key); editing = null },
-                enabled = name.isNotBlank() && url.isNotBlank()) { Text(stringResource(R.string.save)) } },
+            confirmButton = { TextButton(onClick = { model.saveMcpServer(server.copy(name = name, url = url, transport = transport, command = command, argumentsJson = argumentsJson), key); editing = null },
+                enabled = name.isNotBlank() && (if (transport == "stdio") command.isNotBlank() else url.isNotBlank())) { Text(stringResource(R.string.save)) } },
             dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(R.string.cancel)) } })
     }
     deleting?.let { server ->

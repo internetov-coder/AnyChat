@@ -26,6 +26,10 @@ android {
         compose = true
     }
     sourceSets["main"].assets.srcDir("../../assets/generative")
+    sourceSets["main"].jniLibs.srcDir("../../android/app/src/main/jniLibs")
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+    }
 
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
@@ -66,6 +70,7 @@ dependencies {
     implementation("org.commonmark:commonmark-ext-gfm-tables:0.24.0")
     implementation("org.commonmark:commonmark-ext-gfm-strikethrough:0.24.0")
     implementation("com.caverock:androidsvg-aar:1.4")
+    implementation("org.apache.commons:commons-compress:1.28.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

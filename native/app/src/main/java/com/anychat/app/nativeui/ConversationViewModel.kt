@@ -15,6 +15,7 @@ import com.anychat.app.nativeui.agent.SkillMarkdown
 import com.anychat.app.nativeui.agent.McpServer
 import com.anychat.app.nativeui.agent.ToolOutcome
 import com.anychat.app.nativeui.agent.PreparedAgent
+import com.anychat.app.nativeui.linux.NativeLinuxEnvironment
 import com.anychat.app.nativeui.agent.calls
 import com.anychat.app.nativeui.agent.results
 import com.anychat.app.nativeui.data.Conversation
@@ -53,7 +54,8 @@ import java.io.File
 import java.util.UUID
 
 data class CatalogState(val loading: Boolean = false, val models: List<CatalogModel> = emptyList(), val failed: Boolean = false)
-enum class WorkspaceNotice { PROVIDER_SAVED, INVALID_PROVIDER, PROVIDER_DELETED, IMAGE_SAVED, SAVE_FAILED, PROJECT_SAVED, PROFILE_SAVED, CHAT_EXPORTED, ATTACHMENT_FAILED, ATTACHMENT_TOO_LARGE, ATTACHMENT_UNSUPPORTED, IMAGE_MODE_ATTACHMENT_ERROR }
+enum class WorkspaceNotice { PROVIDER_SAVED, INVALID_PROVIDER, PROVIDER_DELETED, IMAGE_SAVED, SAVE_FAILED, PROJECT_SAVED, PROFILE_SAVED, CHAT_EXPORTED, ATTACHMENT_FAILED, ATTACHMENT_TOO_LARGE, ATTACHMENT_UNSUPPORTED, IMAGE_MODE_ATTACHMENT_ERROR, ROOT_UNAVAILABLE }
+data class LinuxUiState(val installed: Boolean = false, val size: Long? = null, val working: Boolean = false, val output: String = "")
 data class LiveTurn(val id: Long, val text: String = "", val reasoning: String = "", val usage: TokenUsage = TokenUsage())
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -78,6 +80,58 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     val mcpServers = agent.dao.observeServers().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val mcpStatuses = agent.statuses
     val toolApproval = agent.approval
+    val linuxProgress = agent.linux.progress
+    private val mutableLinux = MutableStateFlow(LinuxUiState())
+    val linuxState = mutableLinux.asStateFlow()
+
+    fun inspectLinux() {
+        if (mutableLinux.value.working) return
+        viewModelScope.launch {
+            val settings = agentPreferences.value
+            try {
+                val result = agent.linux.execute("info", settings.linuxDistro, settings.linuxBackend)
+                mutableLinux.value = LinuxUiState(result.exitCode == 0, result.sizeBytes)
+            } catch (_: Exception) { mutableLinux.value = LinuxUiState() }
+        }
+    }
+
+    fun configureLinux(distro: String = agentPreferences.value.linuxDistro, backend: String = agentPreferences.value.linuxBackend,
+        shell: Boolean = agentPreferences.value.shellEnabled, rootShell: Boolean = agentPreferences.value.rootShellEnabled) {
+        if (mutableLinux.value.working || mutableBusy.value) return
+        viewModelScope.launch {
+            val current = agentPreferences.value
+            if (backend == "chroot" && current.linuxBackend != "chroot" || rootShell && !current.rootShellEnabled) {
+                val probe = runCatching { agent.linux.execute("checkRoot", distro, backend) }.getOrNull()
+                if (probe?.exitCode != 0) {
+                    mutableNotice.value = WorkspaceNotice.ROOT_UNAVAILABLE
+                    return@launch
+                }
+            }
+            agent.configureLinux(distro, backend, shell, rootShell)
+            val result = runCatching { agent.linux.execute("info", distro, backend) }.getOrNull()
+            mutableLinux.value = LinuxUiState(result?.exitCode == 0, result?.sizeBytes)
+        }
+    }
+
+    fun linuxAction(action: String) {
+        if (mutableLinux.value.working || mutableBusy.value) return
+        mutableLinux.value = mutableLinux.value.copy(working = true, output = "")
+        viewModelScope.launch {
+            val settings = agentPreferences.value
+            try {
+                val result = agent.linux.execute(action, settings.linuxDistro, settings.linuxBackend)
+                val info = agent.linux.execute("info", settings.linuxDistro, settings.linuxBackend)
+                mutableLinux.value = LinuxUiState(info.exitCode == 0, info.sizeBytes, output = result.toMap()["output"]?.toString().orEmpty())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                mutableLinux.value = mutableLinux.value.copy(working = false, output = failure.message.orEmpty().take(600))
+                mutableNotice.value = WorkspaceNotice.SAVE_FAILED
+            } finally {
+                mutableLinux.value = mutableLinux.value.copy(working = false)
+            }
+        }
+    }
     val agentSteps = selected.flatMapLatest { id ->
         if (id == null) flowOf(emptyList()) else agent.dao.observeSteps(id)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())

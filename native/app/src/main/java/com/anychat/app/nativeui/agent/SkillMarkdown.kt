@@ -19,7 +19,7 @@ object SkillMarkdown {
                 else reading = false
             }
         }
-        return triggers.map { normalize(it.trim().removeSurrounding(""").removeSurrounding("'")) }
+        return triggers.map { normalize(it.trim().removeSurrounding("\"").removeSurrounding("'")) }
             .filter { it.isNotBlank() && it.length >= 3 }.take(13).any { normalized.contains(" $it ") }
     }
 
