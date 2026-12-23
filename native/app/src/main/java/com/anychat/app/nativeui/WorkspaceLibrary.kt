@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -126,22 +127,34 @@ internal fun ProjectManager(projects: List<ChatProject>, model: ConversationView
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, model: ConversationViewModel, enabled: Boolean) {
-    var editing by remember { mutableStateOf<AssistantProfile?>(null) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var creating by rememberSaveable { mutableStateOf(false) }
+    var copying by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<AssistantProfile?>(null) }
     val providers by model.providers.collectAsStateWithLifecycle()
+    val defaultProfile by model.defaultProfileId.collectAsStateWithLifecycle()
     var memoryProfile by rememberSaveable { mutableStateOf<String?>(null) }
+    val original = profiles.firstOrNull { it.id == editingId }
+    val newProfileId = rememberSaveable(editingId, creating, copying) { java.util.UUID.randomUUID().toString() }
+    val copySuffix = stringResource(R.string.profile_copy_suffix)
+    fun closeEditor() { editingId = null; creating = false; copying = false }
+    val editing = when {
+        creating -> AssistantProfile(id = newProfileId, name = "")
+        copying -> original?.let { it.copy(id = newProfileId, name = "${it.name} $copySuffix", memory = "", memoryEnabled = false) }
+        else -> original
+    }
     val memoryTarget = profiles.firstOrNull { it.id == memoryProfile }
     if (memoryTarget != null) {
         BackHandler { memoryProfile = null }
         ProfileMemoryScreen(memoryTarget, model) { memoryProfile = null }
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (editing == null) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            FilledTonalButton(onClick = { editing = AssistantProfile(name = "") }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+            FilledTonalButton(onClick = { creating = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Add, null)
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.new_profile))
@@ -163,23 +176,31 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
             Card(colors = CardDefaults.cardColors(containerColor = if (profile.id == active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = profile.id == active, onClick = { model.chooseProfile(profile.id) }, enabled = enabled)
+                    AnyChatMark(30.dp, profile = profile)
+                    Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(profile.name, style = MaterialTheme.typography.titleMedium)
+                        if (profile.id == defaultProfile) Text(stringResource(R.string.profile_default_new_chat), style = MaterialTheme.typography.labelSmall)
                         if (profile.preferredModel.isNotBlank()) Text(profile.preferredModel, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (profile.instructions.isNotBlank()) Text(profile.instructions, style = MaterialTheme.typography.bodySmall,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(onClick = { memoryProfile = profile.id }) { Icon(Icons.Default.List, stringResource(R.string.profile_memory)) }
-                    IconButton(onClick = { editing = profile }, enabled = enabled) { Icon(Icons.Default.Edit, stringResource(R.string.edit_profile)) }
+                    IconButton(onClick = { editingId = profile.id }, enabled = enabled) { Icon(Icons.Default.Edit, stringResource(R.string.edit_profile)) }
                 }
             }
         }
     }
     editing?.let { profile ->
+        val isNew = creating || copying
+        BackHandler { closeEditor() }
         var name by rememberSaveable(profile.id) { mutableStateOf(profile.name) }
         var instructions by rememberSaveable(profile.id) { mutableStateOf(profile.instructions) }
         var memory by rememberSaveable(profile.id) { mutableStateOf(profile.memory) }
         var memoryEnabled by rememberSaveable(profile.id) { mutableStateOf(profile.memoryEnabled) }
+        var shape by rememberSaveable(profile.id) { mutableStateOf(profile.badgeShape) }
+        var tone by rememberSaveable(profile.id) { mutableStateOf(profile.badgeTone) }
+        var animateBadge by rememberSaveable(profile.id) { mutableStateOf(false) }
         var preferredProvider by rememberSaveable(profile.id) { mutableStateOf(profile.preferredProviderId) }
         var preferredModel by rememberSaveable(profile.id) { mutableStateOf(profile.preferredModel) }
         var providerMenu by remember { mutableStateOf(false) }
@@ -190,11 +211,43 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
         val parsedMaxOutput = maxOutput.toIntOrNull()
         val valid = name.isNotBlank() && (temperature.isBlank() || parsedTemperature != null && parsedTemperature in 0.0..1.0) &&
             (maxOutput.isBlank() || parsedMaxOutput != null && parsedMaxOutput in 1..262144)
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text(stringResource(if (profile.name.isBlank()) R.string.new_profile else R.string.edit_profile)) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0), modifier = Modifier.imePadding(),
+            topBar = { TopAppBar(
+                title = { Text(stringResource(if (isNew) R.string.new_profile else R.string.edit_profile)) },
+                navigationIcon = { IconButton(onClick = { closeEditor() }) { Icon(Icons.Default.ArrowBack, stringResource(R.string.back)) } },
+                windowInsets = WindowInsets(0, 0, 0, 0),
+            ) },
+            bottomBar = {
+                Button(onClick = {
+                    model.saveProfile(profile.copy(name = name, instructions = instructions, memory = memory, memoryEnabled = memoryEnabled,
+                        preferredProviderId = preferredProvider, preferredModel = preferredModel.trim(), toolMask = tools,
+                        temperature = parsedTemperature, maxOutputTokens = parsedMaxOutput, badgeShape = shape, badgeTone = tone))
+                    closeEditor()
+                }, enabled = valid && enabled, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text(stringResource(R.string.save)) }
+            },
+        ) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            AnyChatMark(68.dp, profile = profile.copy(badgeShape = shape, badgeTone = tone), working = animateBadge)
+                            TextButton(onClick = { animateBadge = !animateBadge }) { Text(stringResource(R.string.profile_badge_preview)) }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ProfileBadgeShape.entries.forEach { option ->
+                                    FilterChip(selected = (shape ?: ProfileBadgeShape.DEFAULT.name) == option.name, onClick = { shape = option.name },
+                                        label = { Text(stringResource(option.label)) })
+                                }
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ProfileBadgeTone.entries.forEach { option ->
+                                    FilterChip(selected = (tone ?: ProfileBadgeTone.DEFAULT.name) == option.name, onClick = { tone = option.name },
+                                        label = { Text(stringResource(option.label)) })
+                                }
+                            }
+                        }
+                    }
                     OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.profile_name)) },
                         modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(instructions, { instructions = it }, label = { Text(stringResource(R.string.profile_instructions)) },
@@ -246,24 +299,23 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
                                 })) })
                         }
                     }
-                    if (profile.name.isNotBlank()) TextButton(onClick = { deleting = profile; editing = null }) {
-                        Text(stringResource(R.string.delete_profile), color = MaterialTheme.colorScheme.error)
+                    if (!isNew) {
+                        HorizontalDivider()
+                        TextButton(onClick = { model.setDefaultProfile(if (profile.id == defaultProfile) null else profile.id) }, enabled = enabled) {
+                            Text(stringResource(if (profile.id == defaultProfile) R.string.profile_clear_default else R.string.profile_set_default))
+                        }
+                        TextButton(onClick = { copying = true }, enabled = enabled) { Text(stringResource(R.string.profile_duplicate)) }
+                        TextButton(onClick = { deleting = profile }, enabled = enabled) {
+                            Text(stringResource(R.string.delete_profile), color = MaterialTheme.colorScheme.error)
+                        }
                     }
-                }
-            },
-            confirmButton = { TextButton(onClick = {
-                model.saveProfile(profile.copy(name = name, instructions = instructions, memory = memory, memoryEnabled = memoryEnabled,
-                    preferredProviderId = preferredProvider, preferredModel = preferredModel.trim(), toolMask = tools,
-                    temperature = parsedTemperature, maxOutputTokens = parsedMaxOutput))
-                editing = null
-            }, enabled = valid) { Text(stringResource(R.string.save)) } },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(R.string.cancel)) } },
-        )
+            }
+        }
     }
     deleting?.let { profile ->
         AlertDialog(onDismissRequest = { deleting = null },
             title = { Text(stringResource(R.string.delete_profile_title)) }, text = { Text(profile.name) },
-            confirmButton = { TextButton(onClick = { model.removeProfile(profile.id); deleting = null }) { Text(stringResource(R.string.delete_profile)) } },
+            confirmButton = { TextButton(onClick = { model.removeProfile(profile.id); deleting = null; closeEditor() }) { Text(stringResource(R.string.delete_profile)) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.cancel)) } })
     }
 }

@@ -8,8 +8,8 @@ AnyChat's native preview uses Kotlin, Jetpack Compose, Room and a Rust math kern
 - OpenAI Chat Completions and Responses, Anthropic Messages and Gemini GenerateContent with streaming, provider catalog capability metadata, native tool calls, reasoning and usage. Provider-issued continuation data is scoped to the originating provider and model.
 - OpenAI-compatible image generation and editing, Gemini image generation and editing, separate chat and image model selection, encrypted credentials.
 - Searchable activity-ordered conversations, archive and trash with restore, and bulk actions by long press. Restoring a chat from the trash returns it to its original section. Projects support default models and project documents, and chats support drafts, edited-message forks, alternative answers, retry and cancellation. Long requests retain recent complete turns within an estimated context budget while keeping the complete local history.
-- Personal assistant profiles with per-profile provider/model preferences, generation options, tool permissions and opt-in scoped memory.
-- Persistent chat attachments, text previews and supported media, incoming Android share and text-processing intents, image saving and sharing.
+- Personal assistant profiles with a full-page editor, customizable animated AnyChat badges, duplication, a separate default for new chats, provider/model preferences, generation options, tool permissions and opt-in scoped memory.
+- Persistent chat attachments and a searchable file library for chat and project attachments, with media/document filters, system sharing and reuse in the composer. Also supports incoming Android share and text-processing intents and image saving.
 - Markdown, LaTeX, code copy/export, Mermaid, SVG, charts, heatmaps, mathematical plots, interactive declarative components and offline maps with zoom and marker details.
 - Android push-to-talk voice conversation with transcript review and response playback.
 - Multi-step agent tool calls, Brave/Exa web search, Markdown skills, remote HTTP/SSE and local stdio MCP, and access to a user-selected workspace. File changes and external tool execution use explicit approvals.

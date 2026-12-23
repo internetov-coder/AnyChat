@@ -38,7 +38,8 @@ internal fun AttachmentStrip(files: List<StoredAttachment>, onRemove: ((String) 
 }
 
 @Composable
-private fun AttachmentCard(file: StoredAttachment, onRemove: ((String) -> Unit)?) {
+internal fun AttachmentCard(file: StoredAttachment, onRemove: ((String) -> Unit)? = null,
+    modifier: Modifier = Modifier.widthIn(min = 126.dp, max = 224.dp)) {
     val context = LocalContext.current
     val failed = stringResource(R.string.open_file_failed)
     val bitmap by produceState<android.graphics.Bitmap?>(null, file.path, file.kind) {
@@ -64,7 +65,7 @@ private fun AttachmentCard(file: StoredAttachment, onRemove: ((String) -> Unit)?
         },
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        modifier = Modifier.widthIn(min = 126.dp, max = 224.dp),
+        modifier = modifier,
     ) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val image = bitmap

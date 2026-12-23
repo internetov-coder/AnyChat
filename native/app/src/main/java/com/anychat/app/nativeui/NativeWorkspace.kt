@@ -52,6 +52,7 @@ import com.anychat.app.nativeui.agent.AgentTimeline
 import com.anychat.app.nativeui.agent.ToolApprovalDialog
 import com.anychat.app.nativeui.tasks.TasksScreen
 import com.anychat.app.nativeui.data.Conversation
+import com.anychat.app.nativeui.data.AssistantProfile
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
 import com.anychat.app.nativeui.data.Turn
@@ -326,6 +327,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                             Text(stringResource(R.string.settings), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         IconButton(onClick = { closeDrawer { screen = "projects" } }) { Icon(Icons.Default.List, stringResource(R.string.projects)) }
+                        IconButton(onClick = { closeDrawer { screen = "files" } }) { Icon(Icons.Default.List, stringResource(R.string.file_library)) }
                         IconButton(onClick = { closeDrawer { screen = "profiles" } }) { Icon(Icons.Default.Person, stringResource(R.string.assistant_profiles)) }
                         IconButton(onClick = { closeDrawer { screen = "tasks" } }) { Icon(Icons.Default.DateRange, stringResource(R.string.tasks)) }
                     }
@@ -364,6 +366,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                             "providers" -> R.string.provider_settings
                             "edit" -> if (editingProvider == null) R.string.add_provider else R.string.edit_provider
                             "projects" -> R.string.projects
+                            "files" -> R.string.file_library
                             "profiles" -> R.string.assistant_profiles
                             "agent" -> R.string.agent_tools
                             "tasks" -> R.string.tasks
@@ -440,12 +443,14 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     "appearance" -> AppearanceScreen(appearance, appearanceModel)
                     "projects" -> ProjectManager(projects, model)
                     "profiles" -> ProfileManager(profiles, profileId, model, !busy)
+                    "files" -> FileLibraryScreen(model, !busy && !importing) { id -> model.stageLibraryFile(id); screen = "chat" }
                     "agent" -> AgentSettingsScreen(model)
                     "tasks" -> TasksScreen(model)
                     else -> if (turns.isEmpty() && !busy) {
                         ChatWelcome(current?.title ?: profiles.firstOrNull { it.id == profileId }?.name, providers.isEmpty(), onConfigure = { screen = "providers" })
                     } else key(selected) {
                         ConversationContent(turns, live, busy, pageSize, model, filesByTurn, tracesByTurn, speech,
+                            profile = profiles.firstOrNull { it.id == profileId },
                             onStageImage = { path, edit -> imageMode = edit; model.stageGeneratedImage(path) })
                     }
                 }
@@ -735,6 +740,7 @@ private fun ConversationContent(
     filesByTurn: Map<Long?, List<StoredAttachment>>,
     tracesByTurn: Map<Pair<Long, Int>, List<AgentStep>>,
     speech: SpeechOutput,
+    profile: AssistantProfile?,
     onStageImage: (String, Boolean) -> Unit,
 ) {
     val state = rememberLazyListState()
@@ -754,7 +760,7 @@ private fun ConversationContent(
         ) {
             items(turns, key = { it.id }) { turn ->
                 ChatTurn(turn, live?.takeIf { it.id == turn.id }, busy, turn.id == newestId, model, filesByTurn[turn.id].orEmpty(), speech,
-                    tracesByTurn[turn.id to turn.variantIndex].orEmpty(), onStageImage)
+                     tracesByTurn[turn.id to turn.variantIndex].orEmpty(), onStageImage, profile)
             }
             if (turns.size == pageSize) item {
                 OutlinedButton(onClick = model::loadOlder, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.load_older)) }
@@ -770,7 +776,7 @@ private fun ConversationContent(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>, onStageImage: (String, Boolean) -> Unit) {
+private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>, onStageImage: (String, Boolean) -> Unit, profile: AssistantProfile?) {
     if (turn.role == "tool" || turn.role == "system") {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large,
             modifier = Modifier.fillMaxWidth()) {
@@ -808,7 +814,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                AnyChatMark(26.dp)
+                AnyChatMark(26.dp, profile = profile, working = isStreaming)
                 Text(turn.model ?: "AnyChat", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(6.dp))

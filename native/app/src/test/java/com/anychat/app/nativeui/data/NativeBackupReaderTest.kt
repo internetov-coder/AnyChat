@@ -37,12 +37,25 @@ class NativeBackupReaderTest {
         val archive = NativeBackupReader.read(bytes.inputStream(), LegacyPayloadSink { key, data -> payloads[key] = data })
         assertEquals("Kotlin", archive.memories.single().content)
         assertTrue(archive.profiles.single().memoryEnabled)
+        assertNull(archive.profiles.single().badgeShape)
+        assertNull(archive.profiles.single().badgeTone)
         assertEquals("Old answer", archive.turns.single().variants.single().value.content)
         assertEquals("project", archive.attachments.single().value.projectId)
         assertFalse(archive.conversations.single().archived)
         assertNull(archive.conversations.single().trashedAt)
         assertEquals(mapOf(hash to "QUJD"), payloads)
         assertEquals(archive.digest, NativeBackupReader.read(bytes.inputStream(), LegacyPayloadSink { _, _ -> }).digest)
+    }
+
+    @Test fun retainsProfileAppearanceInNativeBackups() {
+        val root = fixture()
+        root.getAsJsonArray("profiles")[0].asJsonObject.apply {
+            addProperty("badgeShape", "TILE")
+            addProperty("badgeTone", "TERTIARY")
+        }
+        val profile = NativeBackupReader.read(pack(root).inputStream(), LegacyPayloadSink { _, _ -> }).profiles.single()
+        assertEquals("TILE", profile.badgeShape)
+        assertEquals("TERTIARY", profile.badgeTone)
     }
 
     @Test fun preservesArchiveAndTrashStateInNativeBackups() {

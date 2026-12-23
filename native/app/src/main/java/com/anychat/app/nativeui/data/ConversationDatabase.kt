@@ -72,6 +72,8 @@ data class AssistantProfile(
     @ColumnInfo(defaultValue = "127") val toolMask: Int = 127,
     val temperature: Double? = null,
     val maxOutputTokens: Int? = null,
+    val badgeShape: String? = null,
+    val badgeTone: String? = null,
 ) {
     fun allows(tool: ProfileTool): Boolean = toolMask and tool.bit != 0
 }
@@ -328,6 +330,14 @@ interface ConversationDao {
     fun observeVisibleChatAttachments(chatId: String, from: Long): Flow<List<StoredAttachment>>
     @Query("SELECT * FROM attachments WHERE turnId IN (SELECT id FROM turns WHERE conversationId = :chatId)")
     suspend fun chatAttachments(chatId: String): List<StoredAttachment>
+    @Query("""
+        SELECT a.* FROM attachments a
+        LEFT JOIN turns t ON t.id = a.turnId
+        LEFT JOIN conversations c ON c.id = t.conversationId
+        WHERE (a.projectId IS NOT NULL OR (c.id IS NOT NULL AND c.trashedAt IS NULL))
+        ORDER BY a.name COLLATE NOCASE, a.id
+    """)
+    fun observeFileLibrary(): Flow<List<StoredAttachment>>
     @Query("SELECT * FROM attachments WHERE turnId IN (SELECT id FROM turns WHERE conversationId = :chatId AND id >= :from AND id < :before AND imageRequest = 0)")
     suspend fun historyAttachments(chatId: String, from: Long, before: Long): List<StoredAttachment>
     @Query("SELECT * FROM attachments WHERE id = :id")
@@ -350,7 +360,7 @@ interface ConversationDao {
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class], version = 12, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class], version = 13, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -460,8 +470,14 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE conversations ADD COLUMN trashedAt INTEGER")
             }
         }
+        private val migration12To13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE assistant_profiles ADD COLUMN badgeShape TEXT")
+                db.execSQL("ALTER TABLE assistant_profiles ADD COLUMN badgeTone TEXT")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13).build()
     }
 }

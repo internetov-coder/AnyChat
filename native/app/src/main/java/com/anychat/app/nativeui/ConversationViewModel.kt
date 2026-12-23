@@ -249,7 +249,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     val profiles = dao.observeProfiles().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val mutableProjectFilter = MutableStateFlow(prefs.getString("project_filter", null))
     val projectFilter = mutableProjectFilter.asStateFlow()
-    private val mutableProfileId = MutableStateFlow(prefs.getString("profile", null))
+    private val mutableDefaultProfileId = MutableStateFlow(prefs.getString("profile", null))
+    val defaultProfileId = mutableDefaultProfileId.asStateFlow()
+    private val mutableProfileId = MutableStateFlow(mutableDefaultProfileId.value)
     val activeProfileId = mutableProfileId.asStateFlow()
     private val mutableSearch = MutableStateFlow("")
     val search = mutableSearch.asStateFlow()
@@ -537,7 +539,6 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun chooseProfile(id: String?) {
         if (mutableBusy.value) return
         mutableProfileId.value = id
-        prefs.edit().putString("profile", id).apply()
         val chatId = selected.value
         val revision = ++modelSelectionRevision
         viewModelScope.launch {
@@ -554,7 +555,38 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun setDefaultProfile(id: String?) {
+        if (mutableBusy.value) return
+        mutableDefaultProfileId.value = id
+        prefs.edit().putString("profile", id).apply()
+        if (selected.value == null) chooseProfile(id)
+    }
+
     fun profileMemories(id: String) = dao.observeMemories(id)
+    fun fileLibrary() = dao.observeFileLibrary()
+
+    fun stageLibraryFile(id: String) {
+        if (mutableBusy.value || mutableImporting.value) return
+        val key = draftKey(selected.value)
+        mutableImporting.value = true
+        viewModelScope.launch {
+            try {
+                db.withTransaction {
+                    val file = dao.attachment(id) ?: return@withTransaction
+                    if (file.draftKey != null || (file.turnId == null && file.projectId == null)) return@withTransaction
+                    if (dao.draftAttachments(key).none { it.path == file.path }) {
+                        dao.insertAttachment(file.copy(id = UUID.randomUUID().toString(), turnId = null, projectId = null, draftKey = key))
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutableNotice.value = WorkspaceNotice.ATTACHMENT_FAILED
+            } finally {
+                mutableImporting.value = false
+            }
+        }
+    }
 
     fun modelUsage(since: Long) = dao.observeModelUsage(since)
     fun dayUsage(since: Long) = dao.observeDayUsage(since)
@@ -628,6 +660,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 dao.detachProfile(id)
                 dao.deleteProfile(id)
             }
+            if (mutableDefaultProfileId.value == id) setDefaultProfile(null)
             if (mutableProfileId.value == id) chooseProfile(null)
         }
     }
