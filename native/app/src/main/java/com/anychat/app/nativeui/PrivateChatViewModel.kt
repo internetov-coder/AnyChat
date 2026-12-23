@@ -143,11 +143,11 @@ internal class PrivateChatViewModel(application: Application) : AndroidViewModel
         val prompt = mutableDraft.value.trim()
         val attachments = mutableFiles.value
         if (mutableBusy.value || mutableImporting.value || (prompt.isBlank() && attachments.isEmpty())) return false
-        if (image && (prompt.isBlank() || attachments.size > 4 || attachments.any { it.kind != "image" } || config.wireFormat !in setOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES))) {
+        if (image && (prompt.isBlank() || attachments.size > 4 || attachments.any { it.kind != "image" } || !config.wireFormat.supportsImageGeneration)) {
             mutableNotice.value = WorkspaceNotice.IMAGE_MODE_ATTACHMENT_ERROR; return false
         }
         if (!image && config.model.isBlank()) return false
-        if (attachments.sumOf { if (image) it.size else storage.requestCost(it, config.wireFormat) } > AttachmentStore.MAX_REQUEST_BYTES) {
+        if (attachments.sumOf { if (image) it.size else storage.requestCost(it, config) } > AttachmentStore.MAX_REQUEST_BYTES) {
             mutableNotice.value = WorkspaceNotice.ATTACHMENT_TOO_LARGE; return false
         }
         val user = PrivateUser(nextId++, prompt, attachments, image, size)
@@ -165,7 +165,7 @@ internal class PrivateChatViewModel(application: Application) : AndroidViewModel
         val answer = entries.lastOrNull() as? PrivateAssistant ?: return
         if (answer.id != id) return
         val user = entries.getOrNull(entries.lastIndex - 1) as? PrivateUser ?: return
-        if (user.imageRequest && config.wireFormat !in setOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES) || !user.imageRequest && config.model.isBlank()) return
+        if (user.imageRequest && !config.wireFormat.supportsImageGeneration || !user.imageRequest && config.model.isBlank()) return
         val next = answer.copy(answers = answer.answers + PrivateAnswer(model = if (user.imageRequest) config.imageModel else config.model), selected = answer.answers.size)
         mutableEntries.value = entries.dropLast(1) + next
         generate(config, user, next)
@@ -187,7 +187,7 @@ internal class PrivateChatViewModel(application: Application) : AndroidViewModel
         val original = mutableEntries.value[index] as PrivateUser
         val prompt = text.trim()
         if (prompt.isBlank() && original.files.isEmpty() || original.imageRequest && prompt.isBlank()) return
-        if (original.imageRequest && config.wireFormat !in setOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES) || !original.imageRequest && config.model.isBlank()) return
+        if (original.imageRequest && !config.wireFormat.supportsImageGeneration || !original.imageRequest && config.model.isBlank()) return
         val user = original.copy(text = prompt)
         val answer = PrivateAssistant(nextId++, listOf(PrivateAnswer(model = if (user.imageRequest) config.imageModel else config.model)), 0)
         mutableEntries.value = mutableEntries.value.take(index) + listOf(user, answer)
@@ -221,9 +221,9 @@ internal class PrivateChatViewModel(application: Application) : AndroidViewModel
                         val prepared = mutableMapOf<String, com.anychat.app.nativeui.network.PromptAttachment>()
                         var budget = AttachmentStore.MAX_REQUEST_BYTES
                         history.filterIsInstance<PrivateUser>().filterNot { it.imageRequest }.asReversed().forEach { item -> item.files.forEach { file ->
-                            val cost = storage.requestCost(file, config.wireFormat)
+                            val cost = storage.requestCost(file, config)
                             prepared[file.id] = if (cost <= budget) {
-                                budget -= cost; storage.prompt(file, config.wireFormat)
+                                budget -= cost; storage.prompt(file, config)
                             } else storage.metadata(file, "File contents omitted due to the attachment budget.")
                         } }
                         privateTextHistory(history, prepared)

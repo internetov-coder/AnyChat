@@ -138,6 +138,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     LaunchedEffect(screen) { if (screen == "private") privateModel.start() }
     var editingProvider by rememberSaveable { mutableStateOf<String?>(null) }
     var picker by rememberSaveable { mutableStateOf(false) }
+    var pickerForImages by rememberSaveable { mutableStateOf(false) }
     var voicePanel by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(navigationRequest) {
         if (navigationRequest == "tasks") { screen = "tasks"; voicePanel = false; picker = false; appearanceModel.clearNavigationRequest() }
@@ -166,7 +167,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             reported == null || draftTokens > 0 || (busy && liveUsage?.output == null))
     }
     LaunchedEffect(provider?.wireFormat) {
-        if (provider?.wireFormat !in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) imageMode = false
+        if (provider?.wireFormat?.supportsImageGeneration != true) imageMode = false
     }
 
     val noticeText = notice?.let {
@@ -284,14 +285,19 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     title = {
                         if (screen == "chat" || screen == "private") {
                             Surface(
-                                onClick = { if (providers.isEmpty()) { privateReturn = screen == "private"; screen = "providers" } else picker = true },
+                                onClick = { if (providers.isEmpty()) { privateReturn = screen == "private"; screen = "providers" } else { pickerForImages = imageMode && screen == "chat"; picker = true } },
                                 enabled = !busy && !privateBusy,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 shape = MaterialTheme.shapes.large,
                             ) {
                                 Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f, fill = false)) {
-                                        Text(provider?.model?.takeIf { it.isNotBlank() } ?: "AnyChat", style = MaterialTheme.typography.titleSmall,
+                                        val displayedModel = provider?.let { config ->
+                                            if (screen == "chat" && imageMode) config.imageModel.ifBlank {
+                                                if (config.wireFormat == ProviderFormat.GEMINI) config.model else stringResource(R.string.image_model_default)
+                                            } else config.model
+                                        }?.takeIf { it.isNotBlank() } ?: "AnyChat"
+                                        Text(displayedModel, style = MaterialTheme.typography.titleSmall,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         provider?.let { Text(if (screen == "private") stringResource(R.string.private_chat) else it.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -344,6 +350,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                         },
                         agentEnabled = agentEnabled, onAgent = model::toggleAgent,
                         onEffort = model::setEffort,
+                        onSelectImageModel = { pickerForImages = true; picker = true },
                         onSend = {
                             if (busy) model.stop()
                             else if (model.send(draft, imageMode, imageSize)) model.updateDraft("")
@@ -368,7 +375,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     "settings" -> SettingsHub { target -> settingsParent = true; screen = target }
                     "backup" -> BackupMigrationScreen(model, onHistory)
                     "private" -> CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
-                        PrivateChatScreen(privateModel, provider, speech, onConfigure = { privateReturn = true; screen = "providers" }, onEffort = model::setEffort)
+                        PrivateChatScreen(privateModel, provider, speech, onConfigure = { privateReturn = true; screen = "providers" }, onEffort = model::setEffort,
+                            onSelectImageModel = { pickerForImages = true; picker = true })
                     }
                     "appearance" -> AppearanceScreen(appearance, appearanceModel)
                     "projects" -> ProjectManager(projects, model)
@@ -417,7 +425,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             dismissButton = { TextButton(onClick = { appearanceModel.dismissShare(share.id) }) { Text(stringResource(R.string.cancel)) } })
     }
     approval?.let { request -> key(request.id) { ToolApprovalDialog(request) { model.approveTool(request.id, it) } } }
-    if (picker) ModelPicker(model, onDismiss = { picker = false }, onAddProvider = { picker = false; privateReturn = screen == "private"; screen = "providers" }, applyToConversation = screen != "private")
+    if (picker) ModelPicker(model, onDismiss = { picker = false }, onAddProvider = { picker = false; privateReturn = screen == "private"; screen = "providers" }, applyToConversation = screen != "private", initialImageSelection = pickerForImages)
     renameChat?.let { target ->
         var title by rememberSaveable(target.id) { mutableStateOf(target.title) }
         AlertDialog(onDismissRequest = { renameChat = null }, title = { Text(stringResource(R.string.rename_chat)) },
@@ -507,17 +515,19 @@ internal fun Composer(
     importingAttachments: Boolean, onAttach: () -> Unit, onRemoveAttachment: (String) -> Unit,
     onVoice: () -> Unit, agentEnabled: Boolean, onAgent: (Boolean) -> Unit, onEffort: (String) -> Unit, onSend: () -> Unit,
     agentAvailable: Boolean = true,
+    onSelectImageModel: () -> Unit = onConfigure,
 ) {
     var effortMenu by remember { mutableStateOf(false) }
     var sizeMenu by remember { mutableStateOf(false) }
-    val imageSupported = provider?.wireFormat in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)
+    val imageSupported = provider?.wireFormat?.supportsImageGeneration == true
+    val efforts = remember(provider) { provider?.let { com.anychat.app.nativeui.network.reasoningLevels(it) }.orEmpty() }
     val canSend = provider != null && (imageMode || provider.model.isNotBlank()) &&
         (draft.isNotBlank() || (!imageMode && attachments.isNotEmpty())) && (!imageMode || imageSupported) && !importingAttachments
     Surface(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
         shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
             AttachmentStrip(attachments, onRemove = onRemoveAttachment)
-            if (!imageMode && provider != null && attachments.any { !com.anychat.app.nativeui.data.AttachmentStore.supportsPayload(it, provider.wireFormat) }) {
+            if (!imageMode && provider != null && attachments.any { !com.anychat.app.nativeui.data.AttachmentStore.supportsPayload(it, provider) }) {
                 Text(stringResource(R.string.attachment_text_fallback), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
             }
@@ -539,8 +549,8 @@ internal fun Composer(
                 ),
             )
             if (imageMode && provider != null) Text(
-                provider.imageModel.ifBlank { stringResource(R.string.image_model_default) },
-                Modifier.padding(start = 12.dp, bottom = 2.dp).clickable(enabled = !busy, onClick = onConfigure),
+                provider.imageModel.ifBlank { if (provider.wireFormat == ProviderFormat.GEMINI) provider.model.ifBlank { stringResource(R.string.image_model_default) } else stringResource(R.string.image_model_default) },
+                Modifier.padding(start = 12.dp, bottom = 2.dp).clickable(enabled = !busy, onClick = onSelectImageModel),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -553,13 +563,13 @@ internal fun Composer(
                         label = { Text(stringResource(R.string.agent_mode)) })
                     FilterChip(selected = imageMode, onClick = { onImageMode(!imageMode) }, enabled = (imageSupported || imageMode) && !busy,
                         label = { Text(stringResource(R.string.image_mode)) })
-                    if (!imageMode && provider?.reasoningSupported != false && provider?.wireFormat in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES, ProviderFormat.GEMINI)) {
+                    if (!imageMode && efforts.isNotEmpty()) {
                         Box {
                             FilterChip(selected = provider?.reasoningEffort?.isNotBlank() == true, onClick = { effortMenu = true },
-                                enabled = !busy, label = { Text(stringResource(effortLabel(provider?.reasoningEffort.orEmpty()))) })
+                                enabled = !busy, leadingIcon = { Icon(painterResource(R.drawable.ic_reasoning), null, Modifier.size(16.dp)) }, label = { Text(effortLabel(provider?.reasoningEffort.orEmpty())) })
                             DropdownMenu(expanded = effortMenu, onDismissRequest = { effortMenu = false }) {
-                                listOf("", "low", "medium", "high").forEach { effort ->
-                                    DropdownMenuItem(text = { Text(stringResource(effortLabel(effort))) },
+                                (listOf("") + efforts).forEach { effort ->
+                                    DropdownMenuItem(text = { Text(effortLabel(effort)) },
                                         onClick = { onEffort(effort); effortMenu = false })
                                 }
                             }
@@ -589,11 +599,17 @@ internal fun Composer(
     }
 }
 
-private fun effortLabel(effort: String): Int = when (effort) {
-    "low" -> R.string.reasoning_low
-    "medium" -> R.string.reasoning_medium
-    "high" -> R.string.reasoning_high
-    else -> R.string.reasoning_auto
+@Composable
+private fun effortLabel(effort: String): String = when (effort) {
+    "" -> stringResource(R.string.reasoning_auto)
+    "none" -> stringResource(R.string.reasoning_off)
+    "minimal" -> stringResource(R.string.reasoning_minimal)
+    "low" -> stringResource(R.string.reasoning_low)
+    "medium" -> stringResource(R.string.reasoning_medium)
+    "high" -> stringResource(R.string.reasoning_high)
+    "xhigh" -> stringResource(R.string.reasoning_xhigh)
+    "max", "ultra" -> stringResource(R.string.reasoning_max)
+    else -> effort
 }
 
 private fun sizeLabel(size: String): Int = when (size) {

@@ -139,4 +139,28 @@ class ProviderApiTest {
             } finally { file.delete() }
         }
     }
+    @Test fun geminiImageGenerationAndEditUseNativeContentEndpoint() = runBlocking {
+        MockWebServer().use { server ->
+            val payload = """{"modelVersion":"gemini-image-actual","candidates":[{"content":{"parts":[{"text":"done"},{"inlineData":{"mimeType":"image/png","data":"QUJD"}}]}}],"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":10}}"""
+            server.enqueue(MockResponse().setBody(payload))
+            server.enqueue(MockResponse().setBody(payload))
+            val config = server.config(ProviderFormat.GEMINI).copy(imageModel = "gemini-image")
+            val generated = ProviderApi().generateImage(config, "fixture-key", "Picture", "1024x1536")
+            assertArrayEquals("ABC".toByteArray(), generated.bytes)
+            assertEquals("gemini-image-actual", generated.model)
+            assertEquals(7L, generated.usage.input)
+            val first = server.takeRequest(2, TimeUnit.SECONDS)!!
+            assertTrue(first.path!!.contains("/v1/models/gemini-image:generateContent"))
+            val configBody = JsonParser.parseString(first.body.readUtf8()).asJsonObject.getAsJsonObject("generationConfig")
+            assertEquals("2:3", configBody.getAsJsonObject("imageConfig")["aspectRatio"].asString)
+            val file = java.io.File.createTempFile("fixture", ".png")
+            try {
+                file.writeBytes("XYZ".toByteArray())
+                ProviderApi().editImage(config, "fixture-key", "Change", "", listOf(file to "image/png"))
+                val second = JsonParser.parseString(server.takeRequest(2, TimeUnit.SECONDS)!!.body.readUtf8()).asJsonObject
+                val parts = second.getAsJsonArray("contents")[0].asJsonObject.getAsJsonArray("parts")
+                assertEquals("WFla", parts[1].asJsonObject.getAsJsonObject("inlineData")["data"].asString)
+            } finally { file.delete() }
+        }
+    }
 }

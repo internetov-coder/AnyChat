@@ -1,6 +1,9 @@
 package com.anychat.app.nativeui.network
 
 import okio.ByteString.Companion.decodeBase64
+import okio.ByteString.Companion.toByteString
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
 import com.google.gson.JsonObject
@@ -36,10 +39,12 @@ class ProviderApi {
         .followSslRedirects(false)
         .retryOnConnectionFailure(false)
         .build()
+    private val catalogClient = client.newBuilder().callTimeout(35, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+    private val imageClient = client.newBuilder().callTimeout(240, TimeUnit.SECONDS).readTimeout(210, TimeUnit.SECONDS).writeTimeout(90, TimeUnit.SECONDS).build()
 
     suspend fun models(provider: ProviderConfig, key: String): List<CatalogModel> {
         val request = request(provider, key, endpoint(provider, "models"))
-        return execute(request, key) { response ->
+        return execute(request, key, catalogClient) { response ->
             ProviderProtocol.parseModels(response.bodyRequired().boundedBytes(4 * 1024 * 1024).toString(Charsets.UTF_8), provider.wireFormat)
         }
     }
@@ -60,17 +65,23 @@ class ProviderApi {
                 ProviderFormat.OPENAI -> endpoint(provider, "chat/completions")
                 ProviderFormat.RESPONSES -> endpoint(provider, "responses")
                 ProviderFormat.ANTHROPIC -> endpoint(provider, "messages")
-                ProviderFormat.GEMINI -> endpoint(provider, "models/${provider.model.removePrefix("models/")}:streamGenerateContent")
+                ProviderFormat.GEMINI -> endpoint(provider, geminiPath(provider.model, "streamGenerateContent"))
                     .newBuilder().addQueryParameter("alt", "sse").build()
             }
             val includeThoughts = format == ProviderFormat.GEMINI && url.host == "generativelanguage.googleapis.com" &&
                 (provider.reasoningSupported == true || provider.model.contains("gemini-2.5") || provider.model.contains("gemini-3"))
-            val body = ProviderProtocol.chatRequest(format, provider.model, messages, provider.reasoningEffort, includeUsage, includeThoughts, tools, options)
-            if (format == ProviderFormat.OPENAI && legacyMaxTokens && options.maxOutputTokens != null) {
-                body.remove("max_completion_tokens")
-                body.addProperty("max_tokens", options.maxOutputTokens)
+            val request = withContext(Dispatchers.Default) {
+                val body = ProviderProtocol.chatRequest(format, provider.model, messages, provider.reasoningEffort, includeUsage, includeThoughts, tools, options)
+                if (format == ProviderFormat.OPENAI && url.host == "api.deepseek.com" && provider.model.contains("deepseek", true) && provider.reasoningEffort.isNotBlank()) {
+                    if (provider.reasoningEffort == "none") body.remove("reasoning_effort")
+                    body.add("thinking", jsonObject { addProperty("type", if (provider.reasoningEffort == "none") "disabled" else "enabled") })
+                }
+                if (format == ProviderFormat.OPENAI && legacyMaxTokens && options.maxOutputTokens != null) {
+                    body.remove("max_completion_tokens")
+                    body.addProperty("max_tokens", options.maxOutputTokens)
+                }
+                request(provider, key, url, body)
             }
-            val request = request(provider, key, url, body)
             execute(request, key) { response ->
                 val parser = ProtocolStream(format)
                 val responseBody = response.bodyRequired()
@@ -116,15 +127,17 @@ class ProviderApi {
     }
 
     suspend fun generateImage(provider: ProviderConfig, key: String, prompt: String, size: String): GeneratedImage {
-        require(provider.wireFormat in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES))
+        require(provider.wireFormat.supportsImageGeneration)
+        if (provider.wireFormat == ProviderFormat.GEMINI) return geminiImage(provider, key, prompt, size, emptyList())
         val request = request(provider, key, endpoint(provider, "images/generations"), ProviderProtocol.imageRequest(provider.imageModel, prompt, size))
         return decodeImage(request, key)
     }
 
     suspend fun editImage(provider: ProviderConfig, key: String, prompt: String, size: String, images: List<Pair<File, String>>): GeneratedImage {
-        require(provider.wireFormat in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES))
+        require(provider.wireFormat.supportsImageGeneration)
         require(images.isNotEmpty() && images.size <= 4)
         require(images.sumOf { it.first.length() } <= 24L * 1024 * 1024)
+        if (provider.wireFormat == ProviderFormat.GEMINI) return geminiImage(provider, key, prompt, size, images)
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("prompt", prompt).addFormDataPart("n", "1").apply {
                 if (provider.imageModel.isNotBlank()) addFormDataPart("model", provider.imageModel)
@@ -137,8 +150,44 @@ class ProviderApi {
         return decodeImage(requestBody(provider, key, endpoint(provider, "images/edits"), body), key)
     }
 
+    private suspend fun geminiImage(provider: ProviderConfig, key: String, prompt: String, size: String, images: List<Pair<File, String>>): GeneratedImage {
+        val model = provider.imageModel.ifBlank { provider.model }.takeIf { it.isNotBlank() } ?: throw ProviderFailure(detail = "Choose a Gemini image model")
+        if (images.sumOf { it.first.length() } > 14L * 1024 * 1024) throw ProviderFailure(detail = "Gemini inline image edit exceeds the request size limit")
+        val parts = withContext(Dispatchers.IO) {
+            listOf(jsonObject { addProperty("text", prompt) }) + images.map { (file, mime) ->
+                require(file.isFile && file.length() <= 20L * 1024 * 1024 && mime.startsWith("image/"))
+                jsonObject { add("inlineData", jsonObject { addProperty("mimeType", mime); addProperty("data", file.readBytes().toByteString().base64()) }) }
+            }
+        }
+        val aspect = when (size) { "1024x1024" -> "1:1"; "1024x1536" -> "2:3"; "1536x1024" -> "3:2"; else -> null }
+        val payload = jsonObject {
+            add("contents", jsonArray(listOf(jsonObject { addProperty("role", "user"); add("parts", jsonArray(parts)) })))
+            add("generationConfig", jsonObject {
+                add("responseModalities", com.google.gson.JsonArray().apply { add("TEXT"); add("IMAGE") })
+                if (aspect != null) add("imageConfig", jsonObject { addProperty("aspectRatio", aspect) })
+            })
+        }
+        val request = withContext(Dispatchers.Default) { request(provider, key, endpoint(provider, geminiPath(model, "generateContent")), payload) }
+        val envelope = execute(request, key, imageClient) { response ->
+            JsonParser.parseString(response.bodyRequired().boundedBytes(24 * 1024 * 1024).toString(Charsets.UTF_8)).obj()
+                ?: throw ProviderFailure(detail = "Invalid image response")
+        }
+        val candidate = envelope.field("candidates").arr().firstOrNull().obj()
+        val resultParts = candidate.field("content").obj().field("parts").arr()
+        val encoded = resultParts.firstNotNullOfOrNull { part ->
+            val inline = part.obj().field("inlineData").obj() ?: part.obj().field("inline_data").obj()
+            val mime = inline.str("mimeType") ?: inline.str("mime_type")
+            inline.str("data")?.takeIf { mime?.startsWith("image/") == true }
+        } ?: throw ProviderFailure(detail = candidate.str("finishReason") ?: envelope.field("promptFeedback").obj().str("blockReason") ?: "Image response has no image")
+        val bytes = encoded.decodeBase64()?.toByteArray() ?: throw ProviderFailure(detail = "Invalid image data")
+        if (bytes.size > MAX_IMAGE_BYTES) throw ProviderFailure(detail = "Image exceeds size limit")
+        val usage = envelope.field("usageMetadata").obj()
+        return GeneratedImage(bytes, envelope.str("modelVersion") ?: model, TokenUsage(usage.long("promptTokenCount"), usage.long("candidatesTokenCount"),
+            usage.long("thoughtsTokenCount"), usage.long("cachedContentTokenCount")))
+    }
+
     private suspend fun decodeImage(request: Request, key: String): GeneratedImage {
-        val envelope = execute(request, key) { response ->
+        val envelope = execute(request, key, imageClient) { response ->
             JsonParser.parseString(response.bodyRequired().boundedBytes(24 * 1024 * 1024).toString(Charsets.UTF_8)).obj()
                 ?: throw ProviderFailure(detail = "Invalid image response")
         }
@@ -152,7 +201,7 @@ class ProviderApi {
         } ?: run {
             val url = image.str("url")?.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isEmpty() && it.password.isEmpty() }
                 ?: throw ProviderFailure(detail = "Invalid image URL")
-            execute(Request.Builder().url(url).get().build(), "") { it.bodyRequired().boundedBytes(MAX_IMAGE_BYTES) }
+            execute(Request.Builder().url(url).get().build(), "", imageClient) { it.bodyRequired().boundedBytes(MAX_IMAGE_BYTES) }
         }
         if (bytes.size > MAX_IMAGE_BYTES) throw ProviderFailure(detail = "Image exceeds size limit")
         return GeneratedImage(bytes, envelope.str("model"), tokens)
@@ -180,9 +229,9 @@ class ProviderApi {
         return builder.build()
     }
 
-    private suspend fun <T> execute(request: Request, key: String, decode: (Response) -> T): T =
+    private suspend fun <T> execute(request: Request, key: String, transport: OkHttpClient = client, decode: (Response) -> T): T =
         suspendCancellableCoroutine { continuation ->
-            val call = client.newCall(request)
+            val call = transport.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
@@ -215,6 +264,13 @@ class ProviderApi {
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
         private const val MAX_IMAGE_BYTES = 16 * 1024 * 1024
+
+        private fun geminiPath(model: String, action: String): String {
+            val id = model.trim()
+            require(id.isNotBlank())
+            val name = if (id.startsWith("tunedModels/") || id.startsWith("models/")) id else "models/$id"
+            return "$name:$action"
+        }
 
         fun endpoint(provider: ProviderConfig, path: String): HttpUrl {
             val url = provider.baseUrl.trim().toHttpUrlOrNull()

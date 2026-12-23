@@ -371,4 +371,14 @@
     <string name="map_offline">Офлайн-мапа</string>
     <string name="map_reset">Скинути вигляд мапи</string>
     <string name="diagram_render_failed">Не вдалося відобразити візуалізацію. Відкрийте вихідний код або повторіть спробу.</string>
+    <string name="chat_models">Моделі чату</string>
+    <string name="image_models">Моделі зображень</string>
+    <string name="all_models">Усі</string>
+    <string name="model_vision_supported">Зір</string>
+    <string name="model_tools_supported">Інструменти</string>
+    <string name="image_model_gemini_hint">Оберіть модель Gemini для зображень. Якщо поле порожнє, використовується поточна модель.</string>
+    <string name="reasoning_off">Вимк.</string>
+    <string name="reasoning_minimal">Мінімум</string>
+    <string name="reasoning_xhigh">Дуже високий</string>
+    <string name="reasoning_max">Максимум</string>
 </resources>

@@ -43,7 +43,7 @@ import java.io.File
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun PrivateChatScreen(model: PrivateChatViewModel, provider: ProviderConfig?, speech: SpeechOutput, onConfigure: () -> Unit, onEffort: (String) -> Unit) {
+internal fun PrivateChatScreen(model: PrivateChatViewModel, provider: ProviderConfig?, speech: SpeechOutput, onConfigure: () -> Unit, onEffort: (String) -> Unit, onSelectImageModel: () -> Unit) {
     val entries by model.entries.collectAsStateWithLifecycle()
     val live by model.live.collectAsStateWithLifecycle()
     val draft by model.draft.collectAsStateWithLifecycle()
@@ -65,7 +65,7 @@ internal fun PrivateChatScreen(model: PrivateChatViewModel, provider: ProviderCo
     }
     val unavailable = stringResource(R.string.voice_recognition_failed)
     val scope = rememberCoroutineScope()
-    LaunchedEffect(provider?.wireFormat) { if (provider?.wireFormat !in setOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) imageMode = false }
+    LaunchedEffect(provider?.wireFormat) { if (provider?.wireFormat?.supportsImageGeneration != true) imageMode = false }
     val noticeText = notice?.let { stringResource(when (it) {
         WorkspaceNotice.ATTACHMENT_FAILED -> R.string.attachment_failed
         WorkspaceNotice.ATTACHMENT_TOO_LARGE -> R.string.attachment_too_large
@@ -124,7 +124,7 @@ internal fun PrivateChatScreen(model: PrivateChatViewModel, provider: ProviderCo
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
                 }) }.onFailure { scope.launch { snackbar.showSnackbar(unavailable) } }
             }, agentEnabled = false, onAgent = {}, onEffort = onEffort, onSend = { if (busy) model.stop() else model.send(provider, imageMode, imageSize) },
-            agentAvailable = false)
+            agentAvailable = false, onSelectImageModel = onSelectImageModel)
     }
 }
 

@@ -371,4 +371,14 @@
     <string name="map_offline">Офлайн-карта</string>
     <string name="map_reset">Сбросить вид карты</string>
     <string name="diagram_render_failed">Не удалось отобразить визуализацию. Откройте исходный код или повторите попытку.</string>
+    <string name="chat_models">Модели чата</string>
+    <string name="image_models">Модели изображений</string>
+    <string name="all_models">Все</string>
+    <string name="model_vision_supported">Зрение</string>
+    <string name="model_tools_supported">Инструменты</string>
+    <string name="image_model_gemini_hint">Выберите модель Gemini для изображений. Если поле пустое, используется текущая модель.</string>
+    <string name="reasoning_off">Выкл.</string>
+    <string name="reasoning_minimal">Минимум</string>
+    <string name="reasoning_xhigh">Очень высокий</string>
+    <string name="reasoning_max">Максимум</string>
 </resources>

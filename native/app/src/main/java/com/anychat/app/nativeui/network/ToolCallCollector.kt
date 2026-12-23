@@ -35,7 +35,7 @@ internal class ToolCallCollector {
             require(call.name.matches(Regex("[A-Za-z0-9_-]{1,64}")))
             val args = call.arguments.toString().ifBlank { "{}" }
             require(JsonParser.parseString(args).isJsonObject)
-            ModelToolCall(call.id.ifBlank { "call_${UUID.randomUUID()}" }, call.name, args, call.signature)
+            ModelToolCall(call.id.ifBlank { "call_${UUID.randomUUID()}" }, call.name, args, call.signature, syntheticId = call.id.isBlank())
         }
         require(calls.map { it.id }.distinct().size == calls.size)
         return calls

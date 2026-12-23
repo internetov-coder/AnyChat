@@ -142,7 +142,7 @@ class AttachmentStore(private val context: Context, privateDirectory: File? = nu
         } catch (failure: Exception) { target.delete(); throw failure }
     }
 
-    fun prompt(attachment: StoredAttachment, format: ProviderFormat): PromptAttachment {
+    fun prompt(attachment: StoredAttachment, provider: ProviderConfig): PromptAttachment {
         val file = ownedFile(attachment.path)
         if (!file.isFile || file.length() > MAX_BYTES) throw AttachmentException(AttachmentProblem.READ_FAILED)
         if (attachment.kind == "binary") {
@@ -150,7 +150,7 @@ class AttachmentStore(private val context: Context, privateDirectory: File? = nu
             return if (extracted != null) PromptAttachment(attachment.name, "text/plain", "text", text = extracted)
                 else metadata(attachment, "Binary contents are retained locally; this file format has no supported model payload.")
         }
-        if (!supportsPayload(attachment, format)) return metadata(attachment, "This provider cannot receive the original media format.")
+        if (!supportsPayload(attachment, provider)) return metadata(attachment, "This provider cannot receive the original media format.")
         val bytes = file.readBytes()
         return if (attachment.kind == "text") PromptAttachment(attachment.name, attachment.mime, attachment.kind, text = decodeText(bytes))
         else PromptAttachment(attachment.name, attachment.mime, attachment.kind, data = bytes.toByteString().base64())
@@ -159,9 +159,9 @@ class AttachmentStore(private val context: Context, privateDirectory: File? = nu
     fun metadata(attachment: StoredAttachment, reason: String): PromptAttachment = PromptAttachment(attachment.name, "text/plain", "text",
         text = "File: ${attachment.name.replace('\n', ' ')} (${attachment.mime}, ${attachment.size} bytes). $reason")
 
-    fun requestCost(attachment: StoredAttachment, format: ProviderFormat): Long = when {
+    fun requestCost(attachment: StoredAttachment, provider: ProviderConfig): Long = when {
         attachment.kind == "binary" && ArchiveText.recognized(attachment.name) -> ArchiveText.MAX_BYTES.toLong()
-        !supportsPayload(attachment, format) -> 512L
+        !supportsPayload(attachment, provider) -> 512L
         else -> attachment.size
     }
 
@@ -209,6 +209,13 @@ class AttachmentStore(private val context: Context, privateDirectory: File? = nu
     }
 
     companion object {
+        fun supportsPayload(attachment: StoredAttachment, provider: ProviderConfig): Boolean {
+            val inputs = provider.declaredInputs
+            if (inputs != null && attachment.kind in setOf("image", "audio", "video", "pdf") && attachment.kind !in inputs &&
+                !(attachment.kind == "pdf" && "image" in inputs)) return false
+            return supportsPayload(attachment, provider.wireFormat)
+        }
+
         fun supportsPayload(attachment: StoredAttachment, format: ProviderFormat): Boolean = when (attachment.kind) {
             "text", "image", "pdf" -> true
             "audio" -> format == ProviderFormat.GEMINI || (format == ProviderFormat.OPENAI && attachment.mime in listOf("audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp3"))

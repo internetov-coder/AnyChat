@@ -7,7 +7,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
-enum class ProviderFormat { OPENAI, RESPONSES, ANTHROPIC, GEMINI }
+enum class ProviderFormat { OPENAI, RESPONSES, ANTHROPIC, GEMINI;
+    val supportsImageGeneration: Boolean get() = this != ANTHROPIC
+}
 
 @Entity(tableName = "providers")
 data class ProviderConfig(
@@ -24,8 +26,12 @@ data class ProviderConfig(
     val toolCallsSupported: Boolean? = null,
     @ColumnInfo(defaultValue = "''") val imageModel: String = "",
     val contextLimit: Long? = null,
+    @ColumnInfo(defaultValue = "''") val reasoningLevels: String = "",
+    val inputModalities: String? = null,
+    val chatSupported: Boolean? = null,
 ) {
     @get:Ignore val wireFormat: ProviderFormat get() = ProviderFormat.valueOf(format)
+    @get:Ignore val declaredInputs: Set<String>? get() = inputModalities?.split(',')?.filter(String::isNotBlank)?.toSet()
 }
 
 @Entity(tableName = "conversations")
@@ -299,7 +305,7 @@ interface ConversationDao {
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class], version = 7, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class], version = 8, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -376,8 +382,15 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_profile_memory_profileId_normalizedTitle ON profile_memory(profileId, normalizedTitle)")
             }
         }
+        private val migration7To8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE providers ADD COLUMN reasoningLevels TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE providers ADD COLUMN inputModalities TEXT")
+                db.execSQL("ALTER TABLE providers ADD COLUMN chatSupported INTEGER")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8).build()
     }
 }

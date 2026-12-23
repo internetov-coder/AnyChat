@@ -110,9 +110,9 @@ internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, S
                 OutlinedTextField(contextLimit, { contextLimit = it.filter(Char::isDigit).take(12) }, singleLine = true,
                     label = { Text(stringResource(R.string.context_window)) }, supportingText = { Text(stringResource(R.string.context_limit_hint)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                if (format in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) {
+                if (format.supportsImageGeneration) {
                     OutlinedTextField(imageModel, { imageModel = it }, label = { Text(stringResource(R.string.image_model)) },
-                        supportingText = { Text(stringResource(R.string.image_model_hint)) }, singleLine = true,
+                        supportingText = { Text(stringResource(if (format == ProviderFormat.GEMINI) R.string.image_model_gemini_hint else R.string.image_model_hint)) }, singleLine = true,
                         modifier = Modifier.fillMaxWidth())
                 }
                 OutlinedTextField(agent, { agent = it }, label = { Text(stringResource(R.string.user_agent)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -126,6 +126,9 @@ internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, S
                     reasoningSupported = if (base.model == model && base.wireFormat == format && base.baseUrl == url) base.reasoningSupported else null,
                     toolCallsSupported = if (base.model == model && base.wireFormat == format && base.baseUrl == url) base.toolCallsSupported else null,
                     contextLimit = contextLimit.toLongOrNull()?.takeIf { it > 0 },
+                    reasoningLevels = if (base.model == model && base.wireFormat == format && base.baseUrl == url) base.reasoningLevels else "",
+                    inputModalities = if (base.model == model && base.wireFormat == format && base.baseUrl == url) base.inputModalities else null,
+                    chatSupported = if (base.model == model && base.wireFormat == format && base.baseUrl == url) base.chatSupported else null,
                     reasoningEffort = if (base.model == model && base.wireFormat == format) base.reasoningEffort else ""), key)
             },
             enabled = name.isNotBlank() && url.isNotBlank(),
@@ -146,23 +149,33 @@ internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, S
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, onAddProvider: () -> Unit, applyToConversation: Boolean = true) {
+internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, onAddProvider: () -> Unit, applyToConversation: Boolean = true, initialImageSelection: Boolean = false) {
     val providers by model.providers.collectAsStateWithLifecycle()
     val current by model.provider.collectAsStateWithLifecycle()
     val catalog by model.catalog.collectAsStateWithLifecycle()
     var search by rememberSaveable { mutableStateOf("") }
-    var manual by rememberSaveable(current?.id) { mutableStateOf(current?.model.orEmpty()) }
+    var imageSelection by rememberSaveable { mutableStateOf(initialImageSelection) }
+    var showAll by rememberSaveable(current?.id, imageSelection) { mutableStateOf(false) }
+    var manual by rememberSaveable(current?.id, imageSelection) { mutableStateOf(if (imageSelection) current?.imageModel.orEmpty() else current?.model.orEmpty()) }
+    val chosen = if (imageSelection) current?.imageModel else current?.model
     LaunchedEffect(current?.id) {
-        if (current != null) model.loadModels()
+        current?.let { config ->
+            if (!config.wireFormat.supportsImageGeneration) imageSelection = false
+            model.loadModels()
+        }
     }
-    val matches = remember(catalog.models, search) {
-        catalog.models.filter { it.id.contains(search, true) || it.label.contains(search, true) }
+    val matches = remember(catalog.models, search, imageSelection, showAll) {
+        val candidates = if (showAll) catalog.models else if (imageSelection) {
+            val known = catalog.models.filter { it.imageGeneration == true }
+            if (known.isNotEmpty()) known else catalog.models.filter { it.imageGeneration != false }
+        } else catalog.models.filter { it.chatSupported != false }
+        candidates.filter { it.id.contains(search, true) || it.label.contains(search, true) }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).padding(horizontal = 16.dp).navigationBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.select_model), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                IconButton(onClick = model::loadModels, enabled = !catalog.loading) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh_models)) }
+                IconButton(onClick = { model.loadModels(force = true) }, enabled = !catalog.loading) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh_models)) }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 providers.forEach { provider ->
@@ -171,7 +184,16 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 }
                 AssistChip(onClick = onAddProvider, label = { Text(stringResource(R.string.add_provider)) }, leadingIcon = { Icon(Icons.Default.Add, null) })
             }
-            OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.search_models)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (current?.wireFormat?.supportsImageGeneration == true) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                SegmentedButton(selected = !imageSelection, onClick = { imageSelection = false; search = "" }, shape = SegmentedButtonDefaults.itemShape(0, 2),
+                    label = { Text(stringResource(R.string.chat_models), maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                SegmentedButton(selected = imageSelection, onClick = { imageSelection = true; search = "" }, shape = SegmentedButtonDefaults.itemShape(1, 2),
+                    label = { Text(stringResource(R.string.image_models), maxLines = 1, overflow = TextOverflow.Ellipsis) })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.search_models)) }, singleLine = true, modifier = Modifier.weight(1f))
+                FilterChip(selected = showAll, onClick = { showAll = !showAll }, label = { Text(stringResource(R.string.all_models)) })
+            }
             LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (catalog.loading) item {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -186,8 +208,8 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 }
                 items(matches, key = { it.id }) { entry ->
                     Surface(
-                        onClick = { model.setModel(entry.id, applyToConversation); onDismiss() },
-                        color = if (entry.id == current?.model) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                        onClick = { if (imageSelection) model.setImageModel(entry.id) else model.setModel(entry.id, applyToConversation); onDismiss() },
+                        color = if (entry.id == chosen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -196,6 +218,8 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                             if (entry.id != entry.label) Text(entry.id, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val metadata = listOfNotNull(
                                 if (entry.reasoning) stringResource(R.string.model_reasoning_supported) else null,
+                                if ("image" in entry.modalityHints) stringResource(R.string.model_vision_supported) else null,
+                                if (entry.toolCalls == true) stringResource(R.string.model_tools_supported) else null,
                                 entry.contextLimit?.let { stringResource(R.string.context_limit_value, it.toString()) },
                             )
                             if (metadata.isNotEmpty()) Text(metadata.joinToString(" · "), style = MaterialTheme.typography.labelSmall,
@@ -207,7 +231,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(manual, { manual = it }, label = { Text(stringResource(R.string.model_id)) },
                     modifier = Modifier.weight(1f), singleLine = true)
-                Button(onClick = { model.setModel(manual, applyToConversation); onDismiss() }, enabled = current != null && manual.isNotBlank()) {
+                Button(onClick = { if (imageSelection) model.setImageModel(manual) else model.setModel(manual, applyToConversation); onDismiss() }, enabled = current != null && (imageSelection || manual.isNotBlank())) {
                     Text(stringResource(R.string.save))
                 }
             }

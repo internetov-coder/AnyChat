@@ -1,6 +1,8 @@
 package com.anychat.app.nativeui.network
 
 import com.anychat.app.nativeui.data.ProviderFormat
+import com.anychat.app.nativeui.data.ProviderConfig
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
@@ -13,6 +15,11 @@ data class CatalogModel(
     val toolCalls: Boolean?,
     val reasoningSupport: Boolean? = if (reasoning) true else null,
     val contextLimit: Long? = null,
+    val reasoningEfforts: List<String> = emptyList(),
+    val inputModalities: Set<String>? = null,
+    val modalityHints: Set<String> = emptySet(),
+    val imageGeneration: Boolean? = null,
+    val chatSupported: Boolean? = null,
 )
 
 data class GenerationOptions(val temperature: Double? = null, val maxOutputTokens: Int? = null) {
@@ -31,7 +38,7 @@ data class PromptAttachment(
 )
 
 data class ToolDefinition(val name: String, val description: String, val schema: JsonObject)
-data class ModelToolCall(val id: String, val name: String, val arguments: String, val thoughtSignature: String? = null)
+data class ModelToolCall(val id: String, val name: String, val arguments: String, val thoughtSignature: String? = null, val syntheticId: Boolean = false)
 data class ToolDelta(val index: Int, val id: String? = null, val name: String? = null, val arguments: String? = null, val snapshot: Boolean = false, val thoughtSignature: String? = null)
 
 data class PromptMessage(
@@ -41,6 +48,7 @@ data class PromptMessage(
     val toolCalls: List<ModelToolCall> = emptyList(),
     val toolCallId: String? = null,
     val toolName: String? = null,
+    val reasoning: String? = null,
 )
 data class TokenUsage(
     val input: Long? = null,
@@ -84,6 +92,52 @@ internal fun JsonObject?.bool(name: String): Boolean? = field(name)?.takeIf {
 internal fun jsonObject(block: JsonObject.() -> Unit) = JsonObject().apply(block)
 internal fun jsonArray(items: Iterable<JsonElement>) = JsonArray().apply { items.forEach { add(it) } }
 
+private val reasoningFamilyPattern = Regex("(?i)(reasoner|thinking|qwen[34]|qwen-[34]|gpt-5|deepseek-(r1|v4|flash)|-r1|qwq|glm-4[.][567]|gemini-(2[.]5|3)|(^|[/ -])o[134](-|$))")
+internal fun isReasoningFamily(model: String): Boolean = reasoningFamilyPattern.containsMatchIn(model)
+
+internal fun reasoningLevels(provider: ProviderConfig): List<String> {
+    if (provider.reasoningSupported == false || provider.model.isBlank() || provider.wireFormat == ProviderFormat.ANTHROPIC) return emptyList()
+    val declared = provider.reasoningLevels.split(',').filter { it.matches(Regex("[a-z][a-z0-9_-]{0,23}")) }.distinct()
+    if (declared.isNotEmpty()) return declared
+    val family = provider.model.lowercase().substringAfterLast('/')
+    val host = provider.baseUrl.toHttpUrlOrNull()?.host.orEmpty()
+    return when (provider.wireFormat) {
+        ProviderFormat.GEMINI -> when {
+            family.contains("image") || family.contains("audio") || family.contains("tts") -> emptyList()
+            family.startsWith("gemini-3-pro") -> listOf("low", "high")
+            isReasoningFamily(family) || provider.reasoningSupported == true -> listOf("low", "medium", "high")
+            else -> emptyList()
+        }
+        ProviderFormat.OPENAI, ProviderFormat.RESPONSES -> when {
+            host == "api.deepseek.com" && family.contains("deepseek") -> listOf("none", "low", "high", "max")
+            provider.reasoningSupported == true || isReasoningFamily(family) || host.isNotEmpty() && host != "api.openai.com" -> listOf("low", "medium", "high")
+            else -> emptyList()
+        }
+        ProviderFormat.ANTHROPIC -> emptyList()
+    }
+}
+
+private fun normalizedModality(raw: String): String? = when (raw.trim().lowercase()) {
+    "text", "text_input", "text_output" -> "text"
+    "image", "vision", "image_input", "image_output" -> "image"
+    "audio", "audio_input", "audio_output", "speech" -> "audio"
+    "video", "video_input", "video_output" -> "video"
+    "pdf", "document", "file", "pdf_input" -> "pdf"
+    "embedding", "embeddings" -> "embedding"
+    else -> null
+}
+
+private fun groupToolMessages(messages: List<PromptMessage>): List<List<PromptMessage>> {
+    val groups = arrayListOf<MutableList<PromptMessage>>()
+    for (message in messages) {
+        if (message.role == "tool" && groups.lastOrNull()?.firstOrNull()?.role == "tool") groups.last().add(message)
+        else groups.add(arrayListOf(message))
+    }
+    return groups
+}
+
+private fun providerHasId(call: ModelToolCall): Boolean = !call.syntheticId && !Regex("call_[a-fA-F0-9-]{36}").matches(call.id)
+
 object ProviderProtocol {
     fun parseModels(source: String, format: ProviderFormat): List<CatalogModel> {
         val root = JsonParser.parseString(source)
@@ -120,21 +174,57 @@ object ProviderProtocol {
                     value.obj().bool("supported"), value.obj().bool("enabled")?.takeIf { it },
                 )
             }
-            val levels = declarations.flatMap { it.obj().field("supported_efforts").arr() } + row.field("reasoning_efforts").arr()
             val options = row.field("reasoning_options").arr()
+            val declaredLevels = declarations.flatMap { it.obj().field("supported_efforts").arr() } + row.field("reasoning_efforts").arr() +
+                options.filter { it.obj().str("type") == "effort" }.flatMap { it.obj().field("values").arr() }
+            val levels = declaredLevels.mapNotNull { value -> (value.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+                ?: value.obj().str("value") ?: value.obj().str("id"))?.trim()?.lowercase()
+                ?.takeIf { it.matches(Regex("[a-z][a-z0-9_-]{0,23}")) } }.distinct()
             val reasoningSupport: Boolean? = when {
-                true in reasoningHints || levels.isNotEmpty() || options.any { it.obj().str("type") == "effort" } -> true
+                true in reasoningHints || levels.isNotEmpty() -> true
                 false in reasoningHints -> false
-                "reasoning" in parameters || "reasoning_effort" in parameters || options.any { it.obj().str("type") == "toggle" } ||
+                "reasoning" in parameters || "reasoning_effort" in parameters || options.any { it.obj().str("type") in setOf("toggle", "effort") } ||
                     row.field("capabilities").arr().any { it.isJsonPrimitive && it.asString == "reasoning" } -> true
-                else -> true.takeIf { Regex("(?i)(reasoner|thinking|qwen[34]|qwen-[34]|gpt-5|(^|[/ -])o[134](-|$))").containsMatchIn(id) }
+                else -> true.takeIf { isReasoningFamily(id) }
             }
             val limits = row.field("limits").obj()
-            val contextLimit = listOf(row.long("context_length"), row.long("context_window"), row.long("max_context_length"),
-                row.long("contextLength"), row.long("inputTokenLimit"), row.long("max_input_tokens"),
-                capabilities.long("context_length"), limits.long("context_window"), limits.long("input_tokens"))
-                .firstOrNull { it != null && it > 0 }
-            CatalogModel(id, row.str("display_name") ?: row.str("displayName") ?: id, reasoningSupport == true, tools, reasoningSupport, contextLimit)
+            fun positive(value: JsonElement?): Long? = value?.takeIf { it.isJsonPrimitive && (it.asJsonPrimitive.isNumber || it.asJsonPrimitive.isString) }
+                ?.asString?.trim()?.let { raw -> raw.toLongOrNull() ?: runCatching { raw.toBigDecimal().longValueExact() }.getOrNull() }?.takeIf { it > 0 }
+            val contextLimit = listOf(row.field("context_length"), row.field("context_window"), row.field("max_context_length"),
+                row.field("contextLength"), row.field("inputTokenLimit"), row.field("max_input_tokens"), row.field("context_size"),
+                capabilities.field("context_length"), limits.field("context_window"), limits.field("input_tokens"))
+                .firstNotNullOfOrNull(::positive)
+            val architecture = row.field("architecture").obj()
+            val modalities = row.field("modalities").obj()
+            fun modalityList(value: JsonElement?): Set<String>? = value?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull {
+                it.takeIf { item -> item.isJsonPrimitive && item.asJsonPrimitive.isString }?.asString?.lowercase()?.let(::normalizedModality)
+            }?.toSet()
+            val inputs = listOf(row.field("input_modalities"), modalities.field("input"), architecture.field("input_modalities"), capabilities.field("input"))
+                .firstNotNullOfOrNull(::modalityList)
+                ?: architecture.str("modality")?.takeIf { "->" in it }?.substringBefore("->")?.split('+', ',')?.mapNotNull(::normalizedModality)?.toSet()
+            val outputs = listOf(row.field("output_modalities"), modalities.field("output"), architecture.field("output_modalities"), capabilities.field("output"))
+                .firstNotNullOfOrNull(::modalityList)
+                ?: architecture.str("modality")?.takeIf { "->" in it }?.substringAfter("->")?.split('+', ',')?.mapNotNull(::normalizedModality)?.toSet()
+            val hints = buildSet {
+                addAll(inputs.orEmpty())
+                addAll(modalityList(row.field("modalities")).orEmpty())
+                addAll(modalityList(row.field("capabilities")).orEmpty())
+                for ((kind, flags) in mapOf("image" to listOf("vision", "image", "supports_vision", "image_input", "supports_image_input"),
+                    "audio" to listOf("audio", "audio_input", "supports_audio"), "video" to listOf("video", "video_input", "supports_video"),
+                    "pdf" to listOf("pdf", "pdf_input", "supports_pdf"))) {
+                    if (flags.any { row.bool(it) == true || capabilities.bool(it) == true }) add(kind)
+                }
+            }
+            val lower = id.lowercase()
+            val knownImage = Regex("(^|[/_-])(gpt-image|dall-e|imagen|flux|stable-diffusion|sdxl|nano-banana)([-/. _]|$)").containsMatchIn(lower) ||
+                lower.contains("gemini") && (lower.contains("-image") || lower.contains("nano-banana"))
+            val imageGeneration = listOf(row.bool("image_generation"), row.bool("supports_image_generation"), capabilities.bool("image_generation"))
+                .let { flags -> when { false in flags -> false; true in flags -> true; outputs != null -> "image" in outputs; knownImage -> true; else -> null } }
+            val knownOther = Regex("(^|[/_-])(embedding|embed|rerank|whisper|tts|text-embedding)([-/. _]|$)").containsMatchIn(lower)
+            val chatSupported = when { outputs != null -> "text" in outputs; row.str("type") in setOf("embedding", "rerank", "image", "audio") -> false
+                knownOther || knownImage -> false; row.str("type") == "chat" -> true; else -> null }
+            CatalogModel(id, row.str("display_name") ?: row.str("displayName") ?: id, reasoningSupport == true, tools, reasoningSupport, contextLimit,
+                levels, inputs, hints, imageGeneration, chatSupported)
         }.distinctBy { it.id }
     }
 
@@ -143,6 +233,9 @@ object ProviderProtocol {
             jsonArray(messages.map { message ->
                 jsonObject {
                     addProperty("role", message.role); add("content", encodeContent(format, message))
+                    if (format == ProviderFormat.OPENAI && message.role == "assistant" && tools.isNotEmpty() && model.contains("deepseek", true)) {
+                        addProperty("reasoning_content", message.reasoning.orEmpty())
+                    }
                     message.toolCallId?.let { addProperty("tool_call_id", it) }
                     if (message.toolCalls.isNotEmpty()) add("tool_calls", jsonArray(message.toolCalls.map { call ->
                         jsonObject { addProperty("id", call.id); addProperty("type", "function")
@@ -194,12 +287,13 @@ object ProviderProtocol {
                 addProperty("stream", true)
                 val system = messages.filter { it.role == "system" }.joinToString("\n") { it.content }
                 if (system.isNotEmpty()) addProperty("system", system)
-                add("messages", jsonArray(messages.filter { it.role != "system" }.map { message ->
+                add("messages", jsonArray(groupToolMessages(messages.filter { it.role != "system" }).map { group ->
+                    val message = group.first()
                     jsonObject {
-                        addProperty("role", if (message.role == "tool") "user" else message.role)
-                        if (message.role == "tool") add("content", jsonArray(listOf(jsonObject {
-                            addProperty("type", "tool_result"); addProperty("tool_use_id", message.toolCallId); addProperty("content", message.content)
-                        }))) else if (message.toolCalls.isNotEmpty()) {
+                        addProperty("role", if (message.role == "assistant") "assistant" else "user")
+                        if (message.role == "tool") add("content", jsonArray(group.map { result -> jsonObject {
+                            addProperty("type", "tool_result"); addProperty("tool_use_id", result.toolCallId); addProperty("content", result.content)
+                        } })) else if (message.toolCalls.isNotEmpty()) {
                             val content = mutableListOf<JsonElement>()
                             if (message.content.isNotBlank()) content.add(jsonObject { addProperty("type", "text"); addProperty("text", message.content) })
                             message.toolCalls.forEach { call -> content.add(jsonObject {
@@ -219,19 +313,22 @@ object ProviderProtocol {
                 if (system.isNotEmpty()) add("systemInstruction", jsonObject {
                     add("parts", jsonArray(listOf(jsonObject { addProperty("text", system) })))
                 })
-                add("contents", jsonArray(messages.filter { it.role != "system" }.map { message ->
+                val callIds = messages.flatMap { it.toolCalls }.filter(::providerHasId).mapTo(hashSetOf()) { it.id }
+                add("contents", jsonArray(groupToolMessages(messages.filter { it.role != "system" }).map { group ->
+                    val message = group.first()
                     jsonObject {
                         addProperty("role", if (message.role == "assistant") "model" else "user")
                         val parts = mutableListOf<JsonElement>()
-                        if (message.role == "tool") parts.add(jsonObject { add("functionResponse", jsonObject {
-                            addProperty("name", message.toolName); add("response", jsonObject { addProperty("result", message.content) })
-                        }) }) else {
+                        if (message.role == "tool") group.forEach { result -> parts.add(jsonObject { add("functionResponse", jsonObject {
+                            result.toolCallId?.takeIf { it in callIds }?.let { addProperty("id", it) }
+                            addProperty("name", result.toolName); add("response", jsonObject { addProperty("result", result.content) })
+                        }) }) } else {
                             if (message.content.isNotBlank() || message.attachments.any { it.text != null }) parts.add(jsonObject { addProperty("text", textWithFiles(message)) })
                             message.attachments.filter { it.data != null }.forEach { attachment ->
                                 parts.add(jsonObject { add("inlineData", jsonObject { addProperty("mimeType", attachment.mime); addProperty("data", attachment.data) }) })
                             }
                             message.toolCalls.forEach { call -> parts.add(jsonObject {
-                                add("functionCall", jsonObject { addProperty("name", call.name); add("args", JsonParser.parseString(call.arguments)) })
+                                add("functionCall", jsonObject { if (providerHasId(call)) addProperty("id", call.id); addProperty("name", call.name); add("args", JsonParser.parseString(call.arguments)) })
                                 call.thoughtSignature?.let { addProperty("thoughtSignature", it) }
                             }) }
                         }
@@ -248,9 +345,9 @@ object ProviderProtocol {
                         add("thinkingConfig", jsonObject {
                             if (effort.isNotBlank()) {
                                 if (model.substringAfterLast('/').startsWith("gemini-3", ignoreCase = true)) {
-                                    addProperty("thinkingLevel", effort.uppercase())
+                                    addProperty("thinkingLevel", when (effort) { "none", "minimal" -> "MINIMAL"; "max", "ultra" -> "XHIGH"; else -> effort.uppercase() })
                                 } else {
-                                    val budget = when (effort) { "low" -> 512; "medium" -> 2048; else -> 8192 }
+                                    val budget = when (effort) { "none" -> 0; "minimal" -> 128; "low" -> 512; "medium" -> 2048; "xhigh", "max", "ultra" -> 24576; else -> 8192 }
                                     addProperty("thinkingBudget", budget)
                                 }
                             }
@@ -476,6 +573,10 @@ class ProtocolStream(private val format: ProviderFormat) {
         return ProviderFailure(status, error.str("message").orEmpty())
     }
 
+    private var nextGeminiIndex = 0
+    private val geminiIds = hashMapOf<String, Int>()
+    private val geminiFingerprints = mutableListOf<Pair<String, Int>>()
+
     private fun gemini(root: JsonObject, plain: Boolean): StreamUpdate {
         root.field("promptFeedback").obj().str("blockReason")?.let { throw ProviderFailure(detail = "Prompt blocked: $it") }
         val candidate = root.field("candidates").arr().firstOrNull().obj()
@@ -488,10 +589,24 @@ class ProtocolStream(private val format: ProviderFormat) {
         val text = parts.filter { it.obj().bool("thought") != true }.joinToString("") { it.obj().str("text").orEmpty() }
         val thinking = parts.filter { it.obj().bool("thought") == true }.joinToString("") { it.obj().str("text").orEmpty() }
         val usage = root.field("usageMetadata").obj()
-        val calls = parts.mapIndexedNotNull { i, item ->
-            val call = item.obj().field("functionCall").obj() ?: return@mapIndexedNotNull null
-            ToolDelta(i, call.str("id"), call.str("name"), call.field("args").obj()?.toString() ?: "{}", true,
-                item.obj().str("thoughtSignature"))
+        val seen = hashSetOf<Int>()
+        val terminal = candidate.str("finishReason") != null
+        val calls = parts.mapNotNull { item ->
+            val call = item.obj().field("functionCall").obj() ?: return@mapNotNull null
+            val id = call.str("id")
+            val name = call.str("name")
+            val args = call.field("args").obj()?.toString() ?: "{}"
+            val signature = item.obj().str("thoughtSignature")
+            val fingerprint = "$name:$args:${signature.orEmpty()}"
+            val prior = id?.let(geminiIds::get) ?: if (terminal) geminiFingerprints.firstOrNull { it.first == fingerprint && it.second !in seen }?.second else null
+            val index = prior ?: run {
+                val fresh = nextGeminiIndex++
+                if (id != null) geminiIds[id] = fresh
+                geminiFingerprints.add(fingerprint to fresh)
+                fresh
+            }
+            seen.add(index)
+            ToolDelta(index, id, name, args, true, signature)
         }
         return StreamUpdate(text, thinking, TokenUsage(usage.long("promptTokenCount"), usage.long("candidatesTokenCount"),
             usage.long("thoughtsTokenCount"), usage.long("cachedContentTokenCount")), calls)

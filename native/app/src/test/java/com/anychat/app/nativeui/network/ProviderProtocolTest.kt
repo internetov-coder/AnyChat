@@ -47,6 +47,57 @@ class ProviderProtocolTest {
         assertTrue(config.has("thinkingConfig"))
     }
 
+    @Test fun catalogRetainsGatewayReasoningLevelsAndMultimodalMetadata() {
+        val models = ProviderProtocol.parseModels("""{"data":[{"id":"custom-thinking","context_window":"262144","reasoning":true,"reasoning_options":[{"type":"effort","values":["none","low","xhigh"]}],"architecture":{"modality":"text+image->text"},"tool_call":false},{"id":"gpt-image-2","output_modalities":["image"]},{"id":"embedding-only","output_modalities":["embedding"]}]}""", ProviderFormat.OPENAI)
+        val chat = models[0]
+        assertEquals(listOf("none","low","xhigh"), chat.reasoningEfforts)
+        assertEquals(setOf("text","image"), chat.inputModalities)
+        assertEquals(262144L, chat.contextLimit)
+        assertEquals(false, chat.toolCalls)
+        assertEquals(true, models[1].imageGeneration)
+        assertEquals(false, models[1].chatSupported)
+        assertEquals(false, models[2].chatSupported)
+        val provider = ProviderConfig(name = "Fixture", baseUrl = "https://example.invalid/v1", model = chat.id, reasoningSupported = true, reasoningLevels = chat.reasoningEfforts.joinToString(","))
+        assertEquals(chat.reasoningEfforts, reasoningLevels(provider))
+        assertTrue(reasoningLevels(provider.copy(reasoningSupported = false)).isEmpty())
+    }
+
+    @Test fun deepseekToolHistoryReplaysReasoningOnAllAssistantTurns() {
+        val schema = com.google.gson.JsonObject().apply { addProperty("type", "object") }
+        val messages = listOf(PromptMessage("user","hello"), PromptMessage("assistant","prior answer", reasoning = "prior thought"),
+            PromptMessage("user","next"), PromptMessage("assistant","",toolCalls = listOf(ModelToolCall("call-1","lookup","{}")), reasoning = "need lookup"),
+            PromptMessage("tool","result",toolCallId = "call-1",toolName = "lookup"))
+        val tools = listOf(ToolDefinition("lookup","Fixture",schema))
+        val deepseek = ProviderProtocol.chatRequest(ProviderFormat.OPENAI,"deepseek-v4",messages,"high",true,tools = tools)
+        val rows = deepseek.getAsJsonArray("messages")
+        assertEquals("prior thought", rows[1].asJsonObject["reasoning_content"].asString)
+        assertEquals("need lookup", rows[3].asJsonObject["reasoning_content"].asString)
+        val other = ProviderProtocol.chatRequest(ProviderFormat.OPENAI,"other",messages,"",true,tools = tools)
+        assertFalse(other.getAsJsonArray("messages")[3].asJsonObject.has("reasoning_content"))
+    }
+
+    @Test fun geminiCallsFromDifferentChunksAndParallelResultsStayDistinct() {
+        val parser = ProtocolStream(ProviderFormat.GEMINI)
+        val collector = ToolCallCollector()
+        collector.accept(parser.accept("""{"candidates":[{"content":{"parts":[{"functionCall":{"name":"first","args":{"x":1}},"thoughtSignature":"signature"}]}}]}""").tools)
+        collector.accept(parser.accept("""{"candidates":[{"content":{"parts":[{"functionCall":{"id":"provider-2","name":"second","args":{}}}]},"finishReason":"STOP"}]}""").tools)
+        val calls = collector.finish()
+        assertEquals(listOf("first","second"), calls.map { it.name })
+        assertTrue(calls.first().syntheticId)
+        assertEquals("provider-2", calls.last().id)
+        val messages = listOf(PromptMessage("user","do both"), PromptMessage("assistant","",toolCalls = calls)) + calls.map { PromptMessage("tool","ok",toolCallId = it.id,toolName = it.name) }
+        val gemini = ProviderProtocol.chatRequest(ProviderFormat.GEMINI,"gemini-3",messages,"",true)
+        val parts = gemini.getAsJsonArray("contents")[1].asJsonObject.getAsJsonArray("parts")
+        assertFalse(parts[0].asJsonObject.getAsJsonObject("functionCall").has("id"))
+        assertEquals("signature", parts[0].asJsonObject["thoughtSignature"].asString)
+        assertEquals("provider-2", parts[1].asJsonObject.getAsJsonObject("functionCall")["id"].asString)
+        val results = gemini.getAsJsonArray("contents")[2].asJsonObject.getAsJsonArray("parts")
+        assertEquals(2, results.size())
+        assertEquals("provider-2", results[1].asJsonObject.getAsJsonObject("functionResponse")["id"].asString)
+        val anthropic = ProviderProtocol.chatRequest(ProviderFormat.ANTHROPIC,"claude",messages,"",true)
+        assertEquals(2, anthropic.getAsJsonArray("messages")[2].asJsonObject.getAsJsonArray("content").size())
+    }
+
     @Test fun openAiReasoningTextAndSeparateUsage() {
         val parser = ProtocolStream(ProviderFormat.OPENAI)
         val first = parser.accept("""{"choices":[{"delta":{"reasoning_content":"thought","content":"text"}}]}""")

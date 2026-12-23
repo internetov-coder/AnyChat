@@ -371,4 +371,14 @@
     <string name="map_offline">Offline map</string>
     <string name="map_reset">Reset map view</string>
     <string name="diagram_render_failed">Could not render this visualization. View the source or retry.</string>
+    <string name="chat_models">Chat models</string>
+    <string name="image_models">Image models</string>
+    <string name="all_models">All</string>
+    <string name="model_vision_supported">Vision</string>
+    <string name="model_tools_supported">Tools</string>
+    <string name="image_model_gemini_hint">Choose a Gemini image model. If empty, the current model is used.</string>
+    <string name="reasoning_off">Off</string>
+    <string name="reasoning_minimal">Minimal</string>
+    <string name="reasoning_xhigh">Very high</string>
+    <string name="reasoning_max">Maximum</string>
 </resources>

@@ -44,6 +44,7 @@ import com.anychat.app.nativeui.data.ProviderKeyVault
 import com.anychat.app.nativeui.data.Turn
 import com.anychat.app.nativeui.network.CatalogModel
 import com.anychat.app.nativeui.network.GenerationOptions
+import com.anychat.app.nativeui.network.reasoningLevels
 import com.anychat.app.nativeui.network.PromptMessage
 import com.anychat.app.nativeui.network.ProviderApi
 import com.anychat.app.nativeui.network.ProviderFailure
@@ -416,6 +417,11 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     val notice = mutableNotice.asStateFlow()
     private var generation: Job? = null
     private var catalogJob: Job? = null
+    private data class CachedCatalog(val config: ProviderConfig, val models: List<CatalogModel>, val fetched: Long)
+    private val catalogCache = linkedMapOf<String, CachedCatalog>()
+    private fun catalogMatches(current: ProviderConfig, previous: ProviderConfig): Boolean =
+        current.id == previous.id && current.baseUrl == previous.baseUrl && current.format == previous.format &&
+            current.encryptedKey == previous.encryptedKey && current.userAgent == previous.userAgent && current.apiKeyHeader == previous.apiKeyHeader
 
     init {
         viewModelScope.launch {
@@ -514,7 +520,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         if (!stillCurrent()) return
         if (!model.isNullOrBlank() && config.model != model) {
             dao.saveProvider(config.copy(model = model, reasoningSupported = null, toolCallsSupported = null,
-                reasoningEffort = "", contextLimit = null))
+                reasoningEffort = "", contextLimit = null, reasoningLevels = "", inputModalities = null, chatSupported = null))
         }
         if (stillCurrent()) selectProvider(providerId)
     }
@@ -589,6 +595,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         model = config.model.trim(), userAgent = config.userAgent.trim(), encryptedKey = secret, imageModel = config.imageModel.trim(),
                     ).also { dao.saveProvider(it) }
                 }
+                catalogJob?.cancel()
+                catalogCache.remove(saved.id)
                 selectProvider(saved.id)
                 mutableCatalog.value = CatalogState()
                 mutableNotice.value = WorkspaceNotice.PROVIDER_SAVED
@@ -603,6 +611,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     fun deleteProvider(id: String) {
         viewModelScope.launch {
+            catalogCache.remove(id)
             db.withTransaction { dao.detachProfileProvider(id); dao.deleteProvider(id) }
             if (selectedProvider.value == id) {
                 selectedProvider.value = null
@@ -627,46 +636,65 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             val catalogModel = mutableCatalog.value.takeIf { it.providerId == config.id }?.models?.firstOrNull { it.id == id }
             val current = dao.provider(config.id) ?: return@launch
             val capability = catalogModel?.reasoningSupport ?: current.reasoningSupported.takeIf { current.model == id }
+            val declared = catalogModel?.reasoningEfforts.orEmpty()
             dao.saveProvider(current.copy(
                 model = id.trim(), reasoningSupported = capability, toolCallsSupported = catalogModel?.toolCalls ?: current.toolCallsSupported.takeIf { current.model == id },
                 contextLimit = catalogModel?.contextLimit ?: current.contextLimit.takeIf { current.model == id },
-                reasoningEffort = if (current.model == id && capability != false) current.reasoningEffort else "",
+                reasoningLevels = catalogModel?.reasoningEfforts?.joinToString(",") ?: current.reasoningLevels.takeIf { current.model == id }.orEmpty(),
+                inputModalities = catalogModel?.inputModalities?.joinToString(",") ?: current.inputModalities.takeIf { current.model == id },
+                chatSupported = catalogModel?.chatSupported ?: current.chatSupported.takeIf { current.model == id },
+                reasoningEffort = if (current.model == id && capability != false && (declared.isEmpty() || current.reasoningEffort in declared)) current.reasoningEffort else "",
             ))
             if (applyToConversation && selectedProvider.value == config.id) selected.value?.let { dao.assignConversationModel(it, config.id, id.trim()) }
         }
+    }
+
+    fun setImageModel(id: String) {
+        val providerId = provider.value?.id ?: return
+        viewModelScope.launch { dao.provider(providerId)?.let { dao.saveProvider(it.copy(imageModel = id.trim())) } }
     }
 
     fun setEffort(effort: String) {
         val config = provider.value ?: return
         viewModelScope.launch {
             val current = dao.provider(config.id) ?: return@launch
-            if (current.reasoningSupported != false) dao.saveProvider(current.copy(reasoningEffort = effort))
+            if (effort.isBlank() || effort in reasoningLevels(current)) dao.saveProvider(current.copy(reasoningEffort = effort))
         }
     }
 
-    fun loadModels() {
+    fun loadModels(force: Boolean = false) {
         val config = provider.value ?: return
         catalogJob?.cancel()
+        val cached = catalogCache[config.id]?.takeIf { catalogMatches(config, it.config) }
+        if (!force && cached != null && SystemClock.elapsedRealtime() - cached.fetched < 5 * 60_000L) {
+            mutableCatalog.value = CatalogState(models = cached.models, providerId = config.id)
+            return
+        }
         catalogJob = viewModelScope.launch {
-            mutableCatalog.value = CatalogState(loading = true, providerId = config.id)
+            mutableCatalog.value = CatalogState(loading = true, models = cached?.models.orEmpty(), providerId = config.id)
             try {
                 val key = withContext(Dispatchers.IO) { vault.decrypt(config.encryptedKey) }
                 val found = api.models(config, key)
-                if (provider.value?.id == config.id) {
+                val current = dao.provider(config.id)
+                if (current != null && provider.value?.id == config.id && catalogMatches(current, config)) {
+                    catalogCache[config.id] = CachedCatalog(config, found, SystemClock.elapsedRealtime())
+                    while (catalogCache.size > 8) catalogCache.remove(catalogCache.keys.first())
                     mutableCatalog.value = CatalogState(models = found, providerId = config.id)
-                    val current = dao.provider(config.id)
-                    val catalogModel = found.firstOrNull { it.id == current?.model }
-                    if (current != null && catalogModel != null) dao.saveProvider(current.copy(
+                    val catalogModel = found.firstOrNull { it.id == current.model }
+                    if (catalogModel != null) dao.saveProvider(current.copy(
                         reasoningSupported = catalogModel.reasoningSupport,
                         toolCallsSupported = catalogModel.toolCalls,
                         contextLimit = catalogModel.contextLimit ?: current.contextLimit,
-                        reasoningEffort = if (catalogModel.reasoningSupport == false) "" else current.reasoningEffort,
+                        reasoningLevels = catalogModel.reasoningEfforts.joinToString(","),
+                        inputModalities = catalogModel.inputModalities?.joinToString(","),
+                        chatSupported = catalogModel.chatSupported,
+                        reasoningEffort = if (catalogModel.reasoningSupport == false || catalogModel.reasoningEfforts.isNotEmpty() && current.reasoningEffort !in catalogModel.reasoningEfforts) "" else current.reasoningEffort,
                     ))
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (provider.value?.id == config.id) mutableCatalog.value = CatalogState(failed = true, providerId = config.id)
+                if (provider.value?.id == config.id) mutableCatalog.value = CatalogState(models = cached?.models.orEmpty(), failed = true, providerId = config.id)
             }
         }
     }
@@ -685,11 +713,11 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             mutableNotice.value = WorkspaceNotice.IMAGE_MODE_ATTACHMENT_ERROR
             return false
         }
-        if (files.sumOf { if (image) it.size else attachmentStore.requestCost(it, config.wireFormat) } > AttachmentStore.MAX_REQUEST_BYTES) {
+        if (files.sumOf { if (image) it.size else attachmentStore.requestCost(it, config) } > AttachmentStore.MAX_REQUEST_BYTES) {
             mutableNotice.value = WorkspaceNotice.ATTACHMENT_TOO_LARGE
             return false
         }
-        if (image && config.wireFormat !in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) return false
+        if (image && !config.wireFormat.supportsImageGeneration) return false
         mutableBusy.value = true
         generation = viewModelScope.launch {
             try {
@@ -741,7 +769,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     generateFork(source, config, prompt)
                     return@launch
                 }
-                if (old.imageRequest && config.wireFormat !in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) return@launch
+                if (old.imageRequest && !config.wireFormat.supportsImageGeneration) return@launch
                 if (!old.imageRequest && config.model.isBlank()) return@launch
                 val pending = db.withTransaction {
                     dao.saveVariant(AnswerVariant.from(old))
@@ -792,7 +820,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private suspend fun generateFork(source: Turn, config: ProviderConfig, prompt: String) {
-        if (source.imageRequest && config.wireFormat !in listOf(ProviderFormat.OPENAI, ProviderFormat.RESPONSES)) return
+        if (source.imageRequest && !config.wireFormat.supportsImageGeneration) return
         if (!source.imageRequest && config.model.isBlank()) return
         val original = dao.conversation(source.conversationId) ?: return
         val history = dao.turns(original.id).filter { it.id < source.id }
@@ -872,14 +900,14 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     var remaining = AttachmentStore.MAX_REQUEST_BYTES
                     fun include(file: StoredAttachment, required: Boolean) {
                         if (file.id in preparedFiles) return
-                        val cost = attachmentStore.requestCost(file, config.wireFormat)
+                        val cost = attachmentStore.requestCost(file, config)
                         if (cost > remaining) {
                             if (required) throw AttachmentException(AttachmentProblem.TOO_LARGE)
                             preparedFiles[file.id] = attachmentStore.metadata(file, "File contents omitted from this request due to the attachment budget.")
                             return
                         }
                         try {
-                            preparedFiles[file.id] = attachmentStore.prompt(file, config.wireFormat)
+                            preparedFiles[file.id] = attachmentStore.prompt(file, config)
                             remaining -= cost
                         } catch (failure: Exception) {
                             if (required) throw (failure as? AttachmentException ?: AttachmentException(AttachmentProblem.READ_FAILED))
@@ -893,7 +921,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         val files = byTurn[turn.id].orEmpty() + if (turn.id == lastUser) documents else emptyList()
                         PromptMessage(if (turn.role == "tool") "assistant" else turn.role,
                             if (turn.role == "tool") "Historical tool result:\n${turn.content}" else turn.content,
-                            files.mapNotNull { preparedFiles[it.id] })
+                            files.mapNotNull { preparedFiles[it.id] }, reasoning = turn.reasoning.takeIf { turn.role == "assistant" })
                     }
                 }
                 val enabled = mutableAgentEnabled.value
@@ -911,7 +939,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val context = mutableListOf<PromptMessage>()
                 if (instructions.isNotBlank()) context.add(PromptMessage("system", instructions))
                 val oldSteps = previousSteps.groupBy { it.turnId to it.variantIndex }
-                val replayNativeTools = prepared?.definitions?.isNotEmpty() == true
+                val toolNames = prepared?.definitions.orEmpty().mapTo(hashSetOf()) { it.name }
                 for ((index, message) in history.withIndex()) {
                     val row = rows[index]
                     if (row.role == "assistant") {
@@ -919,8 +947,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                             val calls = step.calls()
                             val outcomes = step.results()
                             if (calls.isEmpty() || calls.map { it.id }.toSet() != outcomes.map { it.id }.toSet()) continue
-                            if (replayNativeTools) {
-                                context.add(PromptMessage("assistant", step.text, toolCalls = calls))
+                            if (toolNames.isNotEmpty() && row.contextSource == contextSource(config) && calls.all { it.name in toolNames }) {
+                                context.add(PromptMessage("assistant", step.text, toolCalls = calls, reasoning = step.reasoning))
                                 outcomes.forEach { output ->
                                     context.add(PromptMessage("tool", output.output, toolCallId = output.id,
                                         toolName = calls.first { it.id == output.id }.name))
@@ -962,7 +990,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         throw cancelled
                     }
                     agent.dao.saveStep(record.copy(resultsJson = agent.saveResults(results)))
-                    context.add(PromptMessage("assistant", snapshot.text, toolCalls = calls))
+                    context.add(PromptMessage("assistant", snapshot.text, toolCalls = calls, reasoning = snapshot.reasoning))
                     results.forEach { output ->
                         context.add(PromptMessage("tool", output.output, toolCallId = output.id,
                             toolName = calls.first { it.id == output.id }.name))
@@ -992,7 +1020,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 inputTokens = snapshot.usage.input ?: 0, outputTokens = snapshot.usage.output ?: 0,
                 reasoningTokens = snapshot.usage.reasoning ?: 0, cachedTokens = snapshot.usage.cached ?: 0,
                 contextTokens = if (!pending.imageRequest) snapshot.requestUsage.input?.let { input -> safeTokenSum(input, snapshot.requestUsage.output ?: 0) } else null,
-                contextSource = if (!pending.imageRequest && snapshot.requestUsage.input != null) contextSource(config) else null,
+                contextSource = if (!pending.imageRequest) contextSource(config) else null,
             )
             withContext(NonCancellable) {
                 db.withTransaction {
