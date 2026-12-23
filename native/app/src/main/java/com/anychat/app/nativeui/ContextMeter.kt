@@ -22,7 +22,7 @@ internal fun contextSource(provider: ProviderConfig): String = "${provider.id}:$
 internal fun safeTokenSum(first: Long, second: Long): Long = first.coerceAtLeast(0).let { a -> a + second.coerceIn(0, Long.MAX_VALUE - a) }
 internal fun estimatedTokens(bytes: Long): Long = bytes.coerceAtLeast(0).let { it / 4 + if (it % 4 == 0L) 0 else 1 }
 internal data class ContextBytes(val conversationId: String?, val bytes: Long)
-internal data class ContextMeterValue(val tokens: Long, val limit: Long?, val estimated: Boolean)
+internal data class ContextMeterValue(val tokens: Long, val limit: Long?, val estimated: Boolean, val trimmed: Boolean = false)
 
 @Composable
 internal fun ContextMeter(value: ContextMeterValue) {
@@ -48,6 +48,8 @@ internal fun ContextMeter(value: ContextMeterValue) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(label, style = MaterialTheme.typography.titleMedium)
                 Text(if (value.estimated) stringResource(R.string.context_estimated) else stringResource(R.string.context_reported), style = MaterialTheme.typography.bodyMedium)
+                if (value.trimmed) Text(stringResource(R.string.context_history_trimmed), style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant)
                 if (value.limit != null) {
                     Text(stringResource(R.string.context_limit_value, NumberFormat.getIntegerInstance(locale).format(value.limit)))
                     LinearProgressIndicator(progress = { ratio?.coerceIn(0.0, 1.0)?.toFloat() ?: 0f }, modifier = Modifier.fillMaxWidth(), color = color)

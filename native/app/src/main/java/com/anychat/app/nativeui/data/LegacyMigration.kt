@@ -59,7 +59,7 @@ internal class LegacyMigration(private val database: ConversationDatabase, priva
                 dao.importedArchive(snapshot.digest)?.let { return@withTransaction LegacyMigrationResult(it.conversations, duplicate = true) }
                 val projects = snapshot.projects.associate { project ->
                     val id = stable("project", project.id)
-                    dao.saveProject(ChatProject(id, project.name, project.instructions))
+                    dao.saveProject(ChatProject(id, project.name, project.instructions, preferredModel = project.modelId))
                     project.id to id
                 }
                 for (document in snapshot.documents) {

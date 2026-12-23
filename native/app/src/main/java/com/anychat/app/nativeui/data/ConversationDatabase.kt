@@ -54,6 +54,8 @@ data class ChatProject(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val name: String,
     val instructions: String = "",
+    val preferredProviderId: String? = null,
+    val preferredModel: String? = null,
 )
 
 @Entity(tableName = "assistant_profiles")
@@ -118,6 +120,7 @@ data class Turn(
     val contextTokens: Long? = null,
     val contextSource: String? = null,
     val replayJson: String? = null,
+    val contextTrimmed: Boolean? = null,
 )
 
 @Entity(
@@ -142,18 +145,19 @@ data class AnswerVariant(
     val contextTokens: Long? = null,
     val contextSource: String? = null,
     val replayJson: String? = null,
+    val contextTrimmed: Boolean? = null,
 ) {
     fun applyTo(turn: Turn) = turn.copy(
         variantIndex = variantIndex, content = content, reasoning = reasoning, status = status,
         model = model, imagePath = imagePath, inputTokens = inputTokens, outputTokens = outputTokens,
         reasoningTokens = reasoningTokens, cachedTokens = cachedTokens, error = error,
-        contextTokens = contextTokens, contextSource = contextSource, replayJson = replayJson,
+        contextTokens = contextTokens, contextSource = contextSource, replayJson = replayJson, contextTrimmed = contextTrimmed,
     )
 
     companion object {
         fun from(turn: Turn) = AnswerVariant(turn.id, turn.variantIndex, turn.content, turn.reasoning, turn.status,
             turn.model, turn.imagePath, turn.inputTokens, turn.outputTokens, turn.reasoningTokens, turn.cachedTokens, turn.error,
-            turn.contextTokens, turn.contextSource, turn.replayJson)
+            turn.contextTokens, turn.contextSource, turn.replayJson, turn.contextTrimmed)
     }
 }
 
@@ -176,6 +180,8 @@ data class StoredAttachment(
 
 @Entity(tableName = "legacy_imports")
 data class LegacyImportRecord(@PrimaryKey val digest: String, val importedAt: Long, val conversations: Int)
+
+data class HistoryTurnCost(val id: Long, val role: String, val variantIndex: Int, val bytes: Long)
 
 @Dao
 interface ConversationDao {
@@ -228,6 +234,8 @@ interface ConversationDao {
     suspend fun detachProject(id: String)
     @Query("DELETE FROM chat_projects WHERE id = :id")
     suspend fun deleteProject(id: String)
+    @Query("UPDATE chat_projects SET preferredProviderId = NULL WHERE preferredProviderId = :providerId")
+    suspend fun detachProjectProvider(providerId: String)
 
     @Query("SELECT * FROM assistant_profiles ORDER BY name COLLATE NOCASE")
     fun observeProfiles(): Flow<List<AssistantProfile>>
@@ -258,6 +266,14 @@ interface ConversationDao {
     fun observeContextBytes(conversationId: String): Flow<Long>
     @Query("SELECT * FROM turns WHERE conversationId = :conversationId ORDER BY id DESC LIMIT :limit")
     fun observeTurns(conversationId: String, limit: Int): Flow<List<Turn>>
+    @Query("""SELECT id, role, variantIndex, length(CAST(content AS BLOB)) + length(CAST(reasoning AS BLOB)) +
+        COALESCE(length(CAST(replayJson AS BLOB)), 0) + 64 AS bytes FROM turns
+        WHERE conversationId = :conversationId AND id < :before AND imageRequest = 0 ORDER BY id""")
+    suspend fun historyCosts(conversationId: String, before: Long): List<HistoryTurnCost>
+    @Query("SELECT * FROM turns WHERE conversationId = :conversationId AND id >= :from AND id < :before AND imageRequest = 0 ORDER BY id")
+    suspend fun historyTurns(conversationId: String, from: Long, before: Long): List<Turn>
+    @Query("SELECT * FROM turns WHERE conversationId = :conversationId AND id < :before AND role = 'user' ORDER BY id DESC LIMIT 1")
+    suspend fun lastUserBefore(conversationId: String, before: Long): Turn?
     @Query("SELECT * FROM turns WHERE conversationId = :conversationId ORDER BY id")
     suspend fun turns(conversationId: String): List<Turn>
     @Insert suspend fun insertTurn(turn: Turn): Long
@@ -283,10 +299,12 @@ interface ConversationDao {
     fun observeProjectDocuments(id: String): Flow<List<StoredAttachment>>
     @Query("SELECT * FROM attachments WHERE projectId = :id")
     suspend fun projectDocuments(id: String): List<StoredAttachment>
-    @Query("SELECT * FROM attachments WHERE turnId IN (SELECT id FROM turns WHERE conversationId = :chatId)")
-    fun observeChatAttachments(chatId: String): Flow<List<StoredAttachment>>
+    @Query("SELECT * FROM attachments WHERE turnId IN (SELECT id FROM turns WHERE conversationId = :chatId AND id >= :from)")
+    fun observeVisibleChatAttachments(chatId: String, from: Long): Flow<List<StoredAttachment>>
     @Query("SELECT * FROM attachments WHERE turnId IN (SELECT id FROM turns WHERE conversationId = :chatId)")
     suspend fun chatAttachments(chatId: String): List<StoredAttachment>
+    @Query("SELECT * FROM attachments WHERE turnId IN (SELECT id FROM turns WHERE conversationId = :chatId AND id >= :from AND id < :before AND imageRequest = 0)")
+    suspend fun historyAttachments(chatId: String, from: Long, before: Long): List<StoredAttachment>
     @Query("SELECT * FROM attachments WHERE id = :id")
     suspend fun attachment(id: String): StoredAttachment?
     @Insert suspend fun insertAttachment(attachment: StoredAttachment)
@@ -307,7 +325,7 @@ interface ConversationDao {
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class], version = 9, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class], version = 10, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -397,8 +415,16 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE answer_variants ADD COLUMN replayJson TEXT")
             }
         }
+        private val migration9To10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE chat_projects ADD COLUMN preferredProviderId TEXT")
+                db.execSQL("ALTER TABLE chat_projects ADD COLUMN preferredModel TEXT")
+                db.execSQL("ALTER TABLE turns ADD COLUMN contextTrimmed INTEGER")
+                db.execSQL("ALTER TABLE answer_variants ADD COLUMN contextTrimmed INTEGER")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10).build()
     }
 }

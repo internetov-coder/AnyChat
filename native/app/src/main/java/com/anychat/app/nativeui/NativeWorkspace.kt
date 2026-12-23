@@ -163,8 +163,13 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         val reported = liveUsage?.let { usage -> usage.input?.let { safeTokenSum(it, usage.output ?: 0L) } }
             ?: recent?.contextTokens?.takeIf { shouldUsePrevious }
         val estimated = estimatedTokens(measuredContext.bytes.takeIf { measuredContext.conversationId == selected } ?: 0L)
-        ContextMeterValue(safeTokenSum(reported ?: estimated, draftTokens), currentProvider.contextLimit,
-            reported == null || draftTokens > 0 || (busy && liveUsage?.output == null))
+        val maxOutput = profiles.firstOrNull { it.id == profileId }?.maxOutputTokens
+        val estimatedCapacity = estimatedTokens(contextByteBudget(currentProvider.contextLimit, maxOutput))
+        val retainedEstimate = minOf(estimated, estimatedCapacity)
+        ContextMeterValue(safeTokenSum(reported ?: retainedEstimate, draftTokens), currentProvider.contextLimit,
+            reported == null || draftTokens > 0 || (busy && liveUsage?.output == null),
+            if (busy) live?.contextTrimmed == true else if (reported == null) estimated > estimatedCapacity else
+                recent?.contextTrimmed == true && recent.contextSource == contextSource(currentProvider))
     }
     LaunchedEffect(provider?.wireFormat) {
         if (provider?.wireFormat?.supportsImageGeneration != true) imageMode = false

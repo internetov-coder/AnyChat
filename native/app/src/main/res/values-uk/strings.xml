@@ -381,4 +381,8 @@
     <string name="reasoning_minimal">Мінімум</string>
     <string name="reasoning_xhigh">Дуже високий</string>
     <string name="reasoning_max">Максимум</string>
+    <string name="project_default_model">Модель за замовчуванням для нових чатів</string>
+    <string name="project_inherit_model">Поточна модель або модель профілю</string>
+    <string name="project_imported_model_hint">Вибери провайдера для імпортованої моделі.</string>
+    <string name="context_history_trimmed">У запит входять останні повідомлення, які вміщуються у приблизний ліміт контексту. Повний діалог зберігається в історії.</string>
 </resources>

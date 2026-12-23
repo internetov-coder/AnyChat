@@ -56,6 +56,8 @@ data class AgentStep(
     val replaySource: String? = null,
 )
 
+data class AgentStepCost(val turnId: Long, val variantIndex: Int, val bytes: Long)
+
 @Dao
 interface AgentDao {
     @Query("SELECT * FROM agent_preferences WHERE id = 1") fun observePreferences(): Flow<AgentPreferences?>
@@ -71,8 +73,15 @@ interface AgentDao {
     @Query("DELETE FROM mcp_servers WHERE id = :id") suspend fun deleteServer(id: String)
     @Query("SELECT * FROM agent_steps WHERE resultsJson = '[]'") suspend fun interruptedSteps(): List<AgentStep>
     @Query("SELECT * FROM skills ORDER BY name COLLATE NOCASE") suspend fun allSkills(): List<Skill>
-    @Query("SELECT * FROM agent_steps WHERE conversationId = :id ORDER BY turnId, variantIndex, step") fun observeSteps(id: String): Flow<List<AgentStep>>
+    @Query("SELECT * FROM agent_steps WHERE conversationId = :id AND turnId >= :from ORDER BY turnId, variantIndex, step")
+    fun observeVisibleSteps(id: String, from: Long): Flow<List<AgentStep>>
     @Query("SELECT * FROM agent_steps WHERE conversationId = :id ORDER BY turnId, variantIndex, step") suspend fun steps(id: String): List<AgentStep>
+    @Query("""SELECT turnId, variantIndex, SUM(length(CAST(reasoning AS BLOB)) + length(CAST(text AS BLOB)) +
+        length(CAST(callsJson AS BLOB)) + length(CAST(resultsJson AS BLOB)) + COALESCE(length(CAST(replayJson AS BLOB)), 0) + 64) AS bytes
+        FROM agent_steps WHERE conversationId = :id AND turnId < :before GROUP BY turnId, variantIndex""")
+    suspend fun historyCosts(id: String, before: Long): List<AgentStepCost>
+    @Query("SELECT * FROM agent_steps WHERE conversationId = :id AND turnId >= :from AND turnId < :before ORDER BY turnId, variantIndex, step")
+    suspend fun historySteps(id: String, from: Long, before: Long): List<AgentStep>
     @Upsert suspend fun saveStep(value: AgentStep)
     @Query("DELETE FROM agent_steps WHERE conversationId = :id") suspend fun deleteConversationSteps(id: String)
 }

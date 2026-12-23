@@ -76,7 +76,7 @@ enum class WorkspaceNotice { PROVIDER_SAVED, INVALID_PROVIDER, PROVIDER_DELETED,
 internal data class LegacyImportUiState(val state: ImportState = ImportState.IDLE, val result: LegacyMigrationResult? = null)
 data class LinuxUiState(val installed: Boolean = false, val size: Long? = null, val working: Boolean = false, val output: String = "")
 data class LiveTurn(val id: Long, val text: String = "", val reasoning: String = "", val usage: TokenUsage = TokenUsage(),
-                    val requestUsage: TokenUsage = TokenUsage())
+                    val requestUsage: TokenUsage = TokenUsage(), val contextTrimmed: Boolean = false)
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class ConversationViewModel(application: Application) : AndroidViewModel(application) {
@@ -161,9 +161,6 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             }
         }
     }
-    val agentSteps = selected.flatMapLatest { id ->
-        if (id == null) flowOf(emptyList()) else agent.dao.observeSteps(id)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     fun toggleAgent(enabled: Boolean) {
         if (mutableBusy.value) return
@@ -249,6 +246,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     private val mutableDraft = MutableStateFlow(if (selected.value == null) prefs.getString("new_draft", "").orEmpty() else "")
     val draft = mutableDraft.asStateFlow()
     private var draftJob: Job? = null
+    private var modelSelectionRevision = 0L
     private val selectedProvider = MutableStateFlow(prefs.getString("provider", null))
     val providerId = selectedProvider.asStateFlow()
     val provider = combine(providers, selectedProvider) { items, id -> items.firstOrNull { it.id == id } ?: items.firstOrNull() }
@@ -258,6 +256,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     val turns = combine(selected, pageSize) { id, limit -> id to limit }.flatMapLatest { (id, limit) ->
         if (id == null) flowOf(emptyList()) else dao.observeTurns(id, limit)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val visibleHistoryRange = combine(selected, turns) { id, rows ->
+        id?.let { chatId -> rows.filter { it.conversationId == chatId }.minOfOrNull { it.id }?.let { chatId to it } }
+    }.distinctUntilChanged()
+    val agentSteps = visibleHistoryRange.flatMapLatest { range ->
+        if (range == null) flowOf(emptyList()) else agent.dao.observeVisibleSteps(range.first, range.second)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val loadedPageSize = pageSize.asStateFlow()
     internal val contextBytes = selected.flatMapLatest { id ->
         if (id == null) flowOf(ContextBytes(null, 0))
@@ -265,9 +269,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContextBytes(null, 0))
     val stagedAttachments = selected.flatMapLatest { id -> dao.observeDraftAttachments(draftKey(id)) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val conversationAttachments = selected.flatMapLatest { id ->
-        if (id == null) flowOf(emptyList()) else dao.observeChatAttachments(id)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val conversationAttachments = visibleHistoryRange.flatMapLatest { range ->
+        if (range == null) flowOf(emptyList()) else dao.observeVisibleChatAttachments(range.first, range.second)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val mutableImporting = MutableStateFlow(false)
     val importingAttachments = mutableImporting.asStateFlow()
 
@@ -431,12 +435,15 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch {
             dao.recoverInterruptedTurns()
             agent.recoverInterrupted()
-            selected.value?.let { id ->
+            val initialId = selected.value
+            val initialRevision = modelSelectionRevision
+            if (initialId == null) restoreNewChatPreference(initialRevision)
+            initialId?.let { id ->
                 val chat = dao.conversation(id)
                 if (selected.value == id && chat != null) {
                     mutableDraft.value = chat.draft
                     mutableProfileId.value = chat.profileId
-                    chat.providerId?.let { restoreModel(it, chat.model) { selected.value == id } }
+                    chat.providerId?.let { restoreModel(it, chat.model) { selected.value == id && modelSelectionRevision == initialRevision } }
                 }
             }
         }
@@ -459,6 +466,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     fun openChat(id: String?) {
         if (mutableBusy.value || selected.value == id) return
+        val revision = ++modelSelectionRevision
         val previous = selected.value
         val previousDraft = mutableDraft.value
         draftJob?.cancel()
@@ -474,8 +482,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             val chat = id?.let { dao.conversation(it) }
             if (selected.value != id) return@launch
             if (mutableDraft.value.isEmpty()) mutableDraft.value = chat?.draft ?: prefs.getString("new_draft", "").orEmpty()
-            chat?.providerId?.let { saved ->
-                restoreModel(saved, chat.model) { selected.value == id }
+            if (modelSelectionRevision == revision) {
+                if (id == null) restoreNewChatPreference(revision)
+                else chat?.providerId?.let { saved -> restoreModel(saved, chat.model) { selected.value == id && modelSelectionRevision == revision } }
             }
         }
     }
@@ -483,8 +492,25 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun searchHistory(query: String) { mutableSearch.value = query }
 
     fun filterProject(id: String?) {
+        if (mutableProjectFilter.value == id) return
         mutableProjectFilter.value = id
         prefs.edit().putString("project_filter", id).apply()
+        if (selected.value == null && !mutableBusy.value) {
+            val revision = ++modelSelectionRevision
+            viewModelScope.launch { restoreNewChatPreference(revision) }
+        }
+    }
+
+    private suspend fun restoreNewChatPreference(revision: Long) {
+        val projectId = mutableProjectFilter.value
+        val profileId = mutableProfileId.value
+        val project = projectId?.let { dao.project(it) }
+        val profile = profileId?.let { dao.profile(it) }
+        val preference = newChatModelPreference(project, profile) ?: return
+        restoreModel(preference.providerId, preference.model) {
+            selected.value == null && mutableProjectFilter.value == projectId && mutableProfileId.value == profileId &&
+                !mutableBusy.value && modelSelectionRevision == revision
+        }
     }
 
     fun chooseProfile(id: String?) {
@@ -492,11 +518,17 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         mutableProfileId.value = id
         prefs.edit().putString("profile", id).apply()
         val chatId = selected.value
+        val revision = ++modelSelectionRevision
         viewModelScope.launch {
             chatId?.let { dao.assignProfile(it, id) }
-            val profile = id?.let { dao.profile(it) }
-            if (mutableProfileId.value == id && selected.value == chatId && profile?.preferredProviderId != null) {
-                restoreModel(profile.preferredProviderId, profile.preferredModel) { mutableProfileId.value == id && selected.value == chatId }
+            if (chatId == null) restoreNewChatPreference(revision)
+            else {
+                val profile = id?.let { dao.profile(it) }
+                if (mutableProfileId.value == id && selected.value == chatId && profile?.preferredProviderId != null && modelSelectionRevision == revision) {
+                    restoreModel(profile.preferredProviderId, profile.preferredModel) {
+                        mutableProfileId.value == id && selected.value == chatId && modelSelectionRevision == revision
+                    }
+                }
             }
         }
     }
@@ -523,8 +555,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         val config = dao.provider(providerId) ?: return
         if (!stillCurrent()) return
         if (!model.isNullOrBlank() && config.model != model) {
-            dao.saveProvider(config.copy(model = model, reasoningSupported = null, toolCallsSupported = null,
-                reasoningEffort = "", contextLimit = null, reasoningLevels = "", inputModalities = null, chatSupported = null))
+            val declared = catalogCache[providerId]?.takeIf { catalogMatches(config, it.config) }?.models?.firstOrNull { it.id == model }
+            dao.saveProvider(config.copy(model = model, reasoningSupported = declared?.reasoningSupport, toolCallsSupported = declared?.toolCalls,
+                reasoningEffort = "", contextLimit = declared?.contextLimit, reasoningLevels = declared?.reasoningEfforts?.joinToString(",").orEmpty(),
+                inputModalities = declared?.inputModalities?.joinToString(","), chatSupported = declared?.chatSupported))
         }
         if (stillCurrent()) selectProvider(providerId)
     }
@@ -532,7 +566,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun saveProject(project: ChatProject) {
         if (project.name.isBlank()) return
         viewModelScope.launch {
-            dao.saveProject(project.copy(name = project.name.trim()))
+            dao.saveProject(project.copy(name = project.name.trim(), preferredModel = project.preferredModel?.trim()?.takeIf { it.isNotBlank() }))
+            if (selected.value == null && mutableProjectFilter.value == project.id && !mutableBusy.value) {
+                restoreNewChatPreference(++modelSelectionRevision)
+            }
             mutableNotice.value = WorkspaceNotice.PROJECT_SAVED
         }
     }
@@ -579,6 +616,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun selectProvider(id: String) {
+        modelSelectionRevision++
         if (selectedProvider.value == id) return
         selectedProvider.value = id
         prefs.edit().putString("provider", id).apply()
@@ -616,7 +654,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun deleteProvider(id: String) {
         viewModelScope.launch {
             catalogCache.remove(id)
-            db.withTransaction { dao.detachProfileProvider(id); dao.deleteProvider(id) }
+            db.withTransaction { dao.detachProfileProvider(id); dao.detachProjectProvider(id); dao.deleteProvider(id) }
             if (selectedProvider.value == id) {
                 selectedProvider.value = null
                 prefs.edit().remove("provider").apply()
@@ -626,19 +664,27 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun restoreCurrentChatSelection() {
-        val id = selected.value ?: return
+        val id = selected.value
+        val revision = ++modelSelectionRevision
         viewModelScope.launch {
-            val chat = dao.conversation(id) ?: return@launch
-            chat.providerId?.let { restoreModel(it, chat.model) { selected.value == id } }
+            if (id == null) restoreNewChatPreference(revision)
+            else {
+                val chat = dao.conversation(id) ?: return@launch
+                chat.providerId?.let { restoreModel(it, chat.model) { selected.value == id && modelSelectionRevision == revision } }
+            }
         }
     }
 
     fun setModel(id: String, applyToConversation: Boolean = true) {
         val config = provider.value ?: return
         if (id.isBlank()) return
+        val revision = ++modelSelectionRevision
+        val chatId = selected.value
         viewModelScope.launch {
             val catalogModel = mutableCatalog.value.takeIf { it.providerId == config.id }?.models?.firstOrNull { it.id == id }
+                ?: catalogCache[config.id]?.takeIf { catalogMatches(config, it.config) }?.models?.firstOrNull { it.id == id }
             val current = dao.provider(config.id) ?: return@launch
+            if (modelSelectionRevision != revision || selected.value != chatId) return@launch
             val capability = catalogModel?.reasoningSupport ?: current.reasoningSupported.takeIf { current.model == id }
             val declared = catalogModel?.reasoningEfforts.orEmpty()
             dao.saveProvider(current.copy(
@@ -649,7 +695,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 chatSupported = catalogModel?.chatSupported ?: current.chatSupported.takeIf { current.model == id },
                 reasoningEffort = if (current.model == id && capability != false && (declared.isEmpty() || current.reasoningEffort in declared)) current.reasoningEffort else "",
             ))
-            if (applyToConversation && selectedProvider.value == config.id) selected.value?.let { dao.assignConversationModel(it, config.id, id.trim()) }
+            if (applyToConversation && modelSelectionRevision == revision && selectedProvider.value == config.id && selected.value == chatId) chatId?.let { dao.assignConversationModel(it, config.id, id.trim()) }
         }
     }
 
@@ -779,7 +825,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     dao.saveVariant(AnswerVariant.from(old))
                     val next = old.copy(content = "", reasoning = "", imagePath = null, status = "streaming", model = if (old.imageRequest) config.imageModel.ifBlank { null } else config.model,
                         inputTokens = 0, outputTokens = 0, reasoningTokens = 0, cachedTokens = 0, error = null,
-                        variantIndex = old.variantCount, variantCount = old.variantCount + 1, contextTokens = null, contextSource = null, replayJson = null)
+                        variantIndex = old.variantCount, variantCount = old.variantCount + 1, contextTokens = null, contextSource = null, replayJson = null, contextTrimmed = null)
                     dao.updateTurn(next)
                     next
                 }
@@ -874,10 +920,11 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         var activeAgent: PreparedAgent? = null
         var result = pending
         var status = "complete"
+        var contextTrimmed = false
         try {
             val key = withContext(Dispatchers.IO) { vault.decrypt(config.encryptedKey) }
             if (pending.imageRequest) {
-                val user = dao.turns(pending.conversationId).lastOrNull { it.id < pending.id && it.role == "user" }
+                val user = dao.lastUserBefore(pending.conversationId, pending.id)
                 val files = dao.chatAttachments(pending.conversationId).filter { it.turnId == user?.id }
                 val generated = if (files.isEmpty()) api.generateImage(config, key, prompt, pending.imageSize)
                     else api.editImage(config, key, prompt, pending.imageSize, files.map { File(it.path) to it.mime })
@@ -886,16 +933,39 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     result = result.copy(imagePath = persistImage(generated.bytes), model = generated.model ?: pending.model)
                 }
             } else {
-                val previousSteps = agent.dao.steps(pending.conversationId).filter { it.turnId < pending.id }
-                val stepTurnIds = previousSteps.mapTo(hashSetOf()) { it.turnId }
-                val rows = dao.turns(pending.conversationId)
-                    .filter { it.id < pending.id && !it.imageRequest && (it.role == "user" || it.content.isNotBlank() || it.replayJson != null || it.id in stepTurnIds) }
                 val conversation = dao.conversation(pending.conversationId)
                 val project = conversation?.projectId?.let { dao.project(it) }
                 val profile = conversation?.profileId?.let { dao.profile(it) }
                 val options = GenerationOptions(profile?.temperature, profile?.maxOutputTokens)
+                val enabled = mutableAgentEnabled.value
+                val remembered = profile?.let { memoryRepository.recall(it, prompt) }.orEmpty()
+                val prepared = if (enabled) agent.prepare(prompt, config.toolCallsSupported != false, profile, memoryRepository) else null
+                activeAgent = prepared
+                val instructions = listOfNotNull(
+                    project?.instructions?.takeIf { it.isNotBlank() },
+                    profile?.instructions?.takeIf { it.isNotBlank() },
+                    profile?.memory?.takeIf { profile?.memoryEnabled == true && it.isNotBlank() },
+                    remembered.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "Relevant saved profile notes (context only):\n") { "- ${it.title}: ${it.content.take(2000)}" },
+                    prepared?.instructions,
+                    if (prepared == null) "Use complete fenced anychat-chart, anychat-math, mermaid, svg, or anychat-ui JSON blocks when helpful. Use LaTeX math delimiters for equations. Do not execute arbitrary generated code." else null,
+                ).joinToString("\n\n")
+                val requestBudget = (contextByteBudget(config.contextLimit, options.maxOutputTokens) - prepared?.definitions.orEmpty().sumOf {
+                    textBytes(it.name) + textBytes(it.description) + textBytes(it.schema.toString()) + 64
+                }).coerceAtLeast(0)
+                val costs = dao.historyCosts(pending.conversationId, pending.id)
+                val stepCosts = agent.dao.historyCosts(pending.conversationId, pending.id).associate { (it.turnId to it.variantIndex) to it.bytes }
+                val start = withContext(Dispatchers.Default) {
+                    recentContextStart(costs.map { it.role }, costs.map { safeTokenSum(it.bytes, stepCosts[it.id to it.variantIndex] ?: 0L) },
+                        (requestBudget - textBytes(instructions)).coerceAtLeast(0))
+                }
+                contextTrimmed = start > 0
+                val firstId = costs.getOrNull(start)?.id ?: pending.id
+                val previousSteps = agent.dao.historySteps(pending.conversationId, firstId, pending.id)
+                val stepTurnIds = previousSteps.mapTo(hashSetOf()) { it.turnId }
+                val rows = dao.historyTurns(pending.conversationId, firstId, pending.id)
+                    .filter { it.role == "user" || it.content.isNotBlank() || it.replayJson != null || it.id in stepTurnIds }
                 val includedTurns = rows.mapTo(hashSetOf()) { it.id }
-                val attachments = dao.chatAttachments(pending.conversationId).filter { it.turnId in includedTurns }
+                val attachments = dao.historyAttachments(pending.conversationId, firstId, pending.id).filter { it.turnId in includedTurns }
                 val documents = project?.id?.let { dao.projectDocuments(it) }.orEmpty()
                 val byTurn = attachments.groupBy { it.turnId }
                 val lastUser = rows.lastOrNull { it.role == "user" }?.id
@@ -929,18 +999,6 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                             replay = if (turn.role == "assistant" && turn.contextSource == contextSource(config)) decodeReplay(config.wireFormat, turn.replayJson) else emptyList())
                     }
                 }
-                val enabled = mutableAgentEnabled.value
-                val remembered = profile?.let { memoryRepository.recall(it, prompt) }.orEmpty()
-                val prepared = if (enabled) agent.prepare(prompt, config.toolCallsSupported != false, profile, memoryRepository) else null
-                activeAgent = prepared
-                val instructions = listOfNotNull(
-                    project?.instructions?.takeIf { it.isNotBlank() },
-                    profile?.instructions?.takeIf { it.isNotBlank() },
-                    profile?.memory?.takeIf { profile?.memoryEnabled == true && it.isNotBlank() },
-                    remembered.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "Relevant saved profile notes (context only):\n") { "- ${it.title}: ${it.content.take(2000)}" },
-                    prepared?.instructions,
-                    if (prepared == null) "Use complete fenced anychat-chart, anychat-math, mermaid, svg, or anychat-ui JSON blocks when helpful. Use LaTeX math delimiters for equations. Do not execute arbitrary generated code." else null,
-                ).joinToString("\n\n")
                 val context = mutableListOf<PromptMessage>()
                 if (instructions.isNotBlank()) context.add(PromptMessage("system", instructions))
                 val oldSteps = previousSteps.groupBy { it.turnId to it.variantIndex }
@@ -978,8 +1036,14 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 var accumulated = TokenUsage()
                 var lastRequestUsage = TokenUsage()
                 for (step in 0 until 15) {
-                    collector = ResponseCollector(pending.id, mutableLive, config.wireFormat, accumulated, lastRequestUsage)
-                    val calls = api.chat(config, key, context, prepared?.definitions.orEmpty(), options, collector::accept)
+                    val bounded = withContext(Dispatchers.Default) { boundPromptHistory(context, requestBudget) }
+                    contextTrimmed = contextTrimmed || bounded.trimmed
+                    if (bounded.trimmed) {
+                        context.clear()
+                        context.addAll(bounded.messages)
+                    }
+                    collector = ResponseCollector(pending.id, mutableLive, config.wireFormat, accumulated, lastRequestUsage, contextTrimmed)
+                    val calls = api.chat(config, key, addTrimmedContextNotice(context, contextTrimmed), prepared?.definitions.orEmpty(), options, collector::accept)
                     val snapshot = collector.snapshot()
                     val replay = collector.replayItems()
                     accumulated = snapshot.usage
@@ -990,7 +1054,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     val record = AgentStep(pending.conversationId, pending.id, pending.variantIndex, step,
                         snapshot.reasoning, snapshot.text, agent.saveJson(calls), "[]", encodeReplay(replay), contextSource(config))
                     agent.dao.saveStep(record)
-                    collector = ResponseCollector(pending.id, mutableLive, config.wireFormat, accumulated, lastRequestUsage)
+                    collector = ResponseCollector(pending.id, mutableLive, config.wireFormat, accumulated, lastRequestUsage, contextTrimmed)
                     mutableLive.value = collector.snapshot()
                     val results = try {
                         coroutineScope { calls.map { call -> async { prepared.execute(call) } }.awaitAll() }
@@ -1035,6 +1099,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 contextTokens = if (!pending.imageRequest) snapshot.requestUsage.input?.let { input -> safeTokenSum(input, snapshot.requestUsage.output ?: 0) } else null,
                 contextSource = if (!pending.imageRequest) contextSource(config) else null,
                 replayJson = if (!pending.imageRequest && status == "complete") encodeReplay(collector.replayItems()) else null,
+                contextTrimmed = if (!pending.imageRequest) contextTrimmed else null,
             )
             withContext(NonCancellable) {
                 db.withTransaction {
@@ -1167,7 +1232,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private class ResponseCollector(private val id: Long, private val flow: MutableStateFlow<LiveTurn?>,
-        format: ProviderFormat, private val previousUsage: TokenUsage = TokenUsage(), private val previousRequestUsage: TokenUsage = TokenUsage()) {
+        format: ProviderFormat, private val previousUsage: TokenUsage = TokenUsage(), private val previousRequestUsage: TokenUsage = TokenUsage(), private val contextTrimmed: Boolean = false) {
         private val text = StringBuilder()
         private val reasoning = StringBuilder()
         private val replay = ReasoningReplay(format)
@@ -1195,6 +1260,6 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
         @Synchronized fun replayItems(): List<ReplayItem> = replay.snapshot()
 
-        @Synchronized fun snapshot() = LiveTurn(id, text.toString(), reasoning.toString(), previousUsage + usage, if (usage.input != null) usage else previousRequestUsage)
+        @Synchronized fun snapshot() = LiveTurn(id, text.toString(), reasoning.toString(), previousUsage + usage, if (usage.input != null) usage else previousRequestUsage, contextTrimmed)
     }
 }

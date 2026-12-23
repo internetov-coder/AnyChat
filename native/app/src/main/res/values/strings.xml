@@ -381,4 +381,8 @@
     <string name="reasoning_minimal">Minimal</string>
     <string name="reasoning_xhigh">Very high</string>
     <string name="reasoning_max">Maximum</string>
+    <string name="project_default_model">Default model for new chats</string>
+    <string name="project_inherit_model">Inherit current or profile model</string>
+    <string name="project_imported_model_hint">Select a provider to use the imported model.</string>
+    <string name="context_history_trimmed">Only the most recent turns that fit the estimated context budget are sent. The complete conversation remains in your history.</string>
 </resources>

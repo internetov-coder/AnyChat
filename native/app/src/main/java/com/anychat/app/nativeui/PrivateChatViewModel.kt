@@ -28,6 +28,7 @@ internal data class PrivateAnswer(
     val status: String = "streaming", val model: String? = null, val error: String? = null, val image: String? = null,
     val source: String? = null,
     val replay: List<ReplayItem> = emptyList(),
+    val contextTrimmed: Boolean = false,
 )
 internal sealed interface PrivateEntry { val id: Long }
 internal data class PrivateUser(override val id: Long, val text: String, val files: List<StoredAttachment>, val imageRequest: Boolean, val imageSize: String) : PrivateEntry
@@ -234,8 +235,10 @@ internal class PrivateChatViewModel(application: Application) : AndroidViewModel
                         } }
                         privateTextHistory(history, prepared, contextSource(config))
                     }
+                    val bounded = withContext(Dispatchers.Default) { boundPromptHistory(messages, contextByteBudget(config.contextLimit, null)) }
+                    result = result.copy(contextTrimmed = bounded.trimmed)
                     var published = 0L
-                    val toolCalls = api.chat(config, key, messages) { update ->
+                    val toolCalls = api.chat(config, key, addTrimmedContextNotice(bounded.messages, bounded.trimmed)) { update ->
                         usage = usage.merge(update.usage)
                         replay.accept(update.replay)
                         val remaining = 512 * 1024 - text.length - reasoning.length

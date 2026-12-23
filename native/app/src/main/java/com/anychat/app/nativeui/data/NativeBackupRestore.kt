@@ -52,7 +52,7 @@ internal class NativeBackupRestore(private val db: ConversationDatabase, private
                 val profiles = archive.profiles.associate { it.id to id("profile", it.id) }
                 val conversations = archive.conversations.associate { it.id to id("chat", it.id) }
                 val turns = hashMapOf<Long, Long>()
-                for (project in archive.projects) dao.saveProject(project.copy(id = projects.getValue(project.id)))
+                for (project in archive.projects) dao.saveProject(project.copy(id = projects.getValue(project.id), preferredProviderId = existingProvider(project.preferredProviderId)))
                 for (profile in archive.profiles) {
                     val preferred = existingProvider(profile.preferredProviderId)
                     dao.saveProfile(profile.copy(id = profiles.getValue(profile.id), preferredProviderId = preferred,

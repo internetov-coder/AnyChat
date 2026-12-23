@@ -83,7 +83,10 @@ internal fun PrivateChatScreen(model: PrivateChatViewModel, provider: ProviderCo
         val answer = (if (busy) live else latest?.answer)?.takeIf { it.source == contextSource(selected) }
         val actual = answer?.let { value -> value.usage.input?.let { safeTokenSum(it, value.usage.output ?: 0) } }
         val draftCount = remember(draft) { estimatedTokens(draft.toByteArray(Charsets.UTF_8).size.toLong()) }
-        ContextMeterValue(safeTokenSum(actual ?: estimatedTokens(textBytes), draftCount), selected.contextLimit, actual == null || draftCount > 0)
+        val estimated = estimatedTokens(textBytes)
+        val retained = minOf(estimated, estimatedTokens(contextByteBudget(selected.contextLimit, null)))
+        ContextMeterValue(safeTokenSum(actual ?: retained, draftCount), selected.contextLimit, actual == null || draftCount > 0,
+            answer?.contextTrimmed == true || actual == null && estimated > retained)
     }
     Column(Modifier.fillMaxSize()) {
         Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large,

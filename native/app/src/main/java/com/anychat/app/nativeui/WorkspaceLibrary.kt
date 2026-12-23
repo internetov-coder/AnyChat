@@ -32,6 +32,7 @@ import com.anychat.app.nativeui.data.ChatProject
 internal fun ProjectManager(projects: List<ChatProject>, model: ConversationViewModel) {
     var editing by remember { mutableStateOf<ChatProject?>(null) }
     var deleting by remember { mutableStateOf<ChatProject?>(null) }
+    val providers by model.providers.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             FilledTonalButton(onClick = { editing = ChatProject(name = "") }, modifier = Modifier.fillMaxWidth()) {
@@ -44,6 +45,9 @@ internal fun ProjectManager(projects: List<ChatProject>, model: ConversationView
             Card(onClick = { editing = project }, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                     Text(project.name, style = MaterialTheme.typography.titleMedium)
+                    val preferred = providers.firstOrNull { it.id == project.preferredProviderId }
+                    if (preferred != null) Text(listOfNotNull(preferred.name, project.preferredModel?.takeIf { it.isNotBlank() }).joinToString(" · "),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (project.instructions.isNotBlank()) Text(project.instructions, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -53,6 +57,9 @@ internal fun ProjectManager(projects: List<ChatProject>, model: ConversationView
     editing?.let { project ->
         var name by rememberSaveable(project.id) { mutableStateOf(project.name) }
         var instructions by rememberSaveable(project.id) { mutableStateOf(project.instructions) }
+        var preferredProvider by rememberSaveable(project.id) { mutableStateOf(project.preferredProviderId) }
+        var preferredModel by rememberSaveable(project.id) { mutableStateOf(project.preferredModel.orEmpty()) }
+        var providerMenu by remember { mutableStateOf(false) }
         val documents by remember(project.id) { model.projectDocuments(project.id) }.collectAsStateWithLifecycle(initialValue = emptyList())
         val importing by model.importingAttachments.collectAsStateWithLifecycle()
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -67,6 +74,28 @@ internal fun ProjectManager(projects: List<ChatProject>, model: ConversationView
                         singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(instructions, { instructions = it }, label = { Text(stringResource(R.string.project_instructions)) },
                         minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
+                    HorizontalDivider()
+                    Text(stringResource(R.string.project_default_model), style = MaterialTheme.typography.titleSmall)
+                    Box {
+                        OutlinedButton(onClick = { providerMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(providers.firstOrNull { it.id == preferredProvider }?.name ?: stringResource(R.string.project_inherit_model),
+                                Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Icon(Icons.Default.ArrowDropDown, null)
+                        }
+                        DropdownMenu(providerMenu, { providerMenu = false }) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.project_inherit_model)) }, onClick = {
+                                preferredProvider = null; preferredModel = ""; providerMenu = false
+                            })
+                            providers.forEach { provider -> DropdownMenuItem(text = { Text(provider.name) }, onClick = {
+                                if (preferredProvider != null || preferredModel.isBlank()) preferredModel = provider.model
+                                preferredProvider = provider.id; providerMenu = false
+                            }) }
+                        }
+                    }
+                    if (preferredProvider != null || preferredModel.isNotBlank()) OutlinedTextField(preferredModel,
+                        { preferredModel = it.take(200) }, label = { Text(stringResource(R.string.model_id)) },
+                        supportingText = if (preferredProvider == null) ({ Text(stringResource(R.string.project_imported_model_hint)) }) else null,
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
                     if (project.name.isNotBlank()) {
                         Text(stringResource(R.string.project_documents), style = MaterialTheme.typography.titleSmall)
                         AttachmentStrip(documents, onRemove = model::removeAttachment)
@@ -82,7 +111,8 @@ internal fun ProjectManager(projects: List<ChatProject>, model: ConversationView
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { model.saveProject(project.copy(name = name, instructions = instructions)); editing = null }, enabled = name.isNotBlank()) {
+            confirmButton = { TextButton(onClick = { model.saveProject(project.copy(name = name, instructions = instructions, preferredProviderId = preferredProvider,
+                preferredModel = preferredModel.trim().takeIf { it.isNotBlank() })); editing = null }, enabled = name.isNotBlank()) {
                 Text(stringResource(R.string.save))
             } },
             dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(R.string.cancel)) } },
