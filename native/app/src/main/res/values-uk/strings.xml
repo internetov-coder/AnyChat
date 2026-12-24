@@ -417,8 +417,8 @@
     <string name="map_offline">Офлайн-мапа</string>
     <string name="map_reset">Скинути вигляд мапи</string>
     <string name="diagram_render_failed">Не вдалося відобразити візуалізацію. Відкрийте вихідний код або повторіть спробу.</string>
-    <string name="chat_models">Моделі чату</string>
-    <string name="image_models">Моделі зображень</string>
+    <string name="chat_models">Текст</string>
+    <string name="image_models">Фото</string>
     <string name="all_models">Усі</string>
     <string name="model_vision_supported">Зір</string>
     <string name="model_tools_supported">Інструменти</string>
@@ -696,4 +696,8 @@
     <string name="video_generating">Створюємо відео…</string>
     <string name="video_failed">Не вдалося створити відео</string>
     <string name="model_video_output_filter">Відео</string>
+    <string name="greeting_morning">Доброго ранку</string>
+    <string name="greeting_afternoon">Добрий день</string>
+    <string name="greeting_evening">Добрий вечір</string>
+    <string name="greeting_night">Добраніч</string>
 </resources>

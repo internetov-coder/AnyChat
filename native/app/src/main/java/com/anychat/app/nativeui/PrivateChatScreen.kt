@@ -97,7 +97,7 @@ internal fun PrivateChatScreen(
     Column(Modifier.fillMaxSize()) {
         ConversationHeader(
             style = headerStyle, contextDisplay = contextDisplay, chat = null, modelLabel = displayedChatModel(provider, imageMode),
-            contextEstimate = contextValue.takeIf { entries.isNotEmpty() && !imageMode && contextDisplay != ChatContextDisplay.MENU },
+            contextEstimate = contextValue.takeIf { !imageMode && contextDisplay != ChatContextDisplay.MENU },
             live = null, draft = draft, privateChat = true, canSwitchModel = !busy && !importing,
             onBack = onBack, onPickModel = { onPickModel(imageMode) }, onTogglePrivate = onBack.takeIf { entries.isEmpty() && !busy },
             onRename = null, onAppearance = null, menuItems = null,
@@ -133,7 +133,7 @@ internal fun PrivateChatScreen(
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
         Composer(draft, model::updateDraft, busy, imageMode, { imageMode = it }, imageSize, { imageSize = it }, provider,
-            contextValue.takeIf { entries.isEmpty() || contextDisplay == ChatContextDisplay.MENU }, onConfigure, files, importing,
+            null, onConfigure, files, importing,
             onAttach = { picker.launch(if (imageMode) arrayOf("image/*") else arrayOf("*/*")) },
             onRemoveAttachment = model::removeAttachment, onVoice = {
                 runCatching { voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {

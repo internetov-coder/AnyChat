@@ -418,8 +418,8 @@
     <string name="map_offline">Offline map</string>
     <string name="map_reset">Reset map view</string>
     <string name="diagram_render_failed">Could not render this visualization. View the source or retry.</string>
-    <string name="chat_models">Chat models</string>
-    <string name="image_models">Image models</string>
+    <string name="chat_models">Text</string>
+    <string name="image_models">Photo</string>
     <string name="all_models">All</string>
     <string name="model_vision_supported">Vision</string>
     <string name="model_tools_supported">Tools</string>
@@ -694,4 +694,8 @@
     <string name="video_generating">Generating video…</string>
     <string name="video_failed">Video generation failed</string>
     <string name="model_video_output_filter">Video</string>
+    <string name="greeting_morning">Good morning</string>
+    <string name="greeting_afternoon">Good afternoon</string>
+    <string name="greeting_evening">Good evening</string>
+    <string name="greeting_night">Good night</string>
 </resources>

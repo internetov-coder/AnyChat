@@ -1437,9 +1437,11 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val options = GenerationOptions(profile?.temperature, profile?.maxOutputTokens)
                 val enabled = prefs.getBoolean(agentKey(pending.conversationId), false)
                 val remembered = profile?.let { memoryRepository.recall(it, prompt, config, mutableEmbeddingModels.value[it.id]) }.orEmpty()
-                val imageProvider = if (enabled && config.toolCallsSupported != false) {
+                val mediaToolsAvailable = config.toolCallsSupported != false
+                val imageProvider = if (mediaToolsAvailable) {
                     val available = providers.value.filter { it.wireFormat.supportsImageGeneration && it.imageModel.isNotBlank() }
-                    available.firstOrNull { it.id == config.id } ?: available.singleOrNull()
+                    if (config.wireFormat.supportsImageGeneration && config.imageModel.isNotBlank()) config else
+                        available.firstOrNull { it.id == config.id } ?: available.singleOrNull()
                 } else null
                 val imageTool = imageProvider?.let { destination ->
                     val user = dao.lastUserBefore(pending.conversationId, pending.id)
@@ -1465,9 +1467,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         }
                     }
                 }
-                val videoProvider = if (enabled && config.toolCallsSupported != false) {
+                val videoProvider = if (mediaToolsAvailable) {
                     val available = providers.value.filter { it.wireFormat.supportsVideoGeneration && it.videoModel.isNotBlank() }
-                    available.firstOrNull { it.id == config.id } ?: available.singleOrNull()
+                    if (config.wireFormat.supportsVideoGeneration && config.videoModel.isNotBlank()) config else
+                        available.firstOrNull { it.id == config.id } ?: available.singleOrNull()
                 } else null
                 val videoTool = videoProvider?.let { destination ->
                     AgentVideoTool("${destination.name} · ${destination.videoModel}") { description, duration, aspect, resolution ->
@@ -1481,8 +1484,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         "Video created and displayed in this chat."
                     }
                 }
-                val prepared = if (enabled) agent.prepare(prompt, config.toolCallsSupported != false, profile, memoryRepository, imageTool, videoTool,
-                    AgentRevisionContext(pending.conversationId, pending.id)) else null
+                val prepared = if (enabled || imageTool != null || videoTool != null) agent.prepare(prompt, enabled && mediaToolsAvailable, profile, memoryRepository, imageTool, videoTool,
+                    mediaToolsAllowed = mediaToolsAvailable, revisionContext = AgentRevisionContext(pending.conversationId, pending.id)) else null
                 activeAgent = prepared
                 val instructions = listOfNotNull(
                     project?.instructions?.takeIf { it.isNotBlank() },

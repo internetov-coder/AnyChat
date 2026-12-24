@@ -317,11 +317,17 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                             onDismiss()
                         },
                         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = if (selected) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.medium,
+                        shape = if (selected) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.large,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Surface(shape = androidx.compose.foundation.shape.CircleShape, color = if (selected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = if (selected) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(44.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    AnyChatMark(34.dp)
+                                }
+                            }
                             Column(Modifier.weight(1f)) {
                                 Text(entry.label, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                                 if (entry.id != entry.label) Text(entry.id, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

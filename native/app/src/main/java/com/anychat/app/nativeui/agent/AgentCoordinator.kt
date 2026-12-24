@@ -124,7 +124,8 @@ internal class AgentCoordinator(private val context: Context) {
 
     suspend fun prepare(prompt: String, toolsAllowed: Boolean, profile: AssistantProfile? = null,
                         memory: ProfileMemoryRepository? = null, imageTool: AgentImageTool? = null,
-                        videoTool: AgentVideoTool? = null, revisionContext: AgentRevisionContext? = null): PreparedAgent {
+                        videoTool: AgentVideoTool? = null, mediaToolsAllowed: Boolean = toolsAllowed,
+                        revisionContext: AgentRevisionContext? = null): PreparedAgent {
         fun allows(tool: ProfileTool) = profile?.allows(tool) != false
         val skills = if (allows(ProfileTool.SKILLS)) dao.activeSkills().take(24) else emptyList()
         val settings = dao.preferences() ?: AgentPreferences()
@@ -155,7 +156,7 @@ internal class AgentCoordinator(private val context: Context) {
                 handlers[definition.name] = handler
             }
         }
-        if (toolsAllowed && imageTool != null) {
+        if ((toolsAllowed || mediaToolsAllowed) && imageTool != null) {
             register(ToolDefinition("generate_image", "Generate an image using the configured image provider. When the user requests changes to an image, set edit_latest=true to use the latest available reference. Reference available: ${imageTool.availableReference}. This can incur a charge and requires user approval. The image is shown in this chat; do not print a file path or a fake link.",
                 JsonParser.parseString("""{"type":"object","properties":{"prompt":{"type":"string","maxLength":8000},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]},"edit_latest":{"type":"boolean"}},"required":["prompt"]}""").asJsonObject)) { call, args ->
                 val description = args.str("prompt").orEmpty().trim()
@@ -167,7 +168,7 @@ internal class AgentCoordinator(private val context: Context) {
                 else ToolOutcome(call.id, call.name, imageTool.run(description, size, edit))
             }
         }
-        if (toolsAllowed && videoTool != null) {
+        if ((toolsAllowed || mediaToolsAllowed) && videoTool != null) {
             register(ToolDefinition("generate_video", "Generate a short video using the configured video model. Supports text-to-video and optional image-to-video with one attached image. Video generation can take several minutes and incur a charge; it requires user approval. The video is shown in this chat; do not print a file path or a fake link.",
                 JsonParser.parseString("""{"type":"object","properties":{"prompt":{"type":"string","maxLength":8000},"duration":{"type":"integer","minimum":1,"maximum":15},"aspect_ratio":{"type":"string","enum":["16:9","9:16","1:1","4:3","3:4","3:2","2:3","21:9","5:2"]},"resolution":{"type":"string","enum":["480p","720p","1080p"]}},"required":["prompt"]}""").asJsonObject)) { call, args ->
                 val description = args.str("prompt").orEmpty().trim()

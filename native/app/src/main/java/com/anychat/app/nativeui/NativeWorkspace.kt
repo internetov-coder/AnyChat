@@ -552,7 +552,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                      } }
                      Composer(
                          draft, model::updateDraft, busy, imageInput, { imageMode = it; textAfterImage = !it; freshImage = false }, imageSize, { imageSize = it },
-                          provider, contextMeter = contextEstimate.takeIf { current == null }, onConfigure = ::configureProvider,
+                          provider, contextMeter = null, onConfigure = ::configureProvider,
                          liveContext = if (busy) model.live else null,
                         attachments = draftFiles, importingAttachments = importing,
                          onAttach = { attachmentPicker.launch(if (imageInput || videoInput) arrayOf("image/*") else arrayOf("*/*")) }, onRemoveAttachment = model::removeAttachment,
@@ -701,7 +701,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          ConversationHeader(
                              style = headerStyle, contextDisplay = contextDisplay, chat = current, modelLabel = displayedModel,
                              videoInput = videoInput,
-                             contextEstimate = contextEstimate.takeIf { current != null && !imageInput && !videoInput }, live = model.live.takeIf { busy },
+                             contextEstimate = contextEstimate.takeIf { !imageInput && !videoInput }, live = model.live.takeIf { busy },
                              draft = draft, privateChat = false, canSwitchModel = !busy && !importing,
                              onBack = ::back, onPickModel = ::pickModel,
                              onTogglePrivate = if (selected == null && !busy && !importing) ({ openPrivateChat(returnToChat = true) }) else null,
@@ -722,7 +722,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          )
                      }) { headerSpace ->
                          if (turns.isEmpty() && !busy) {
-                             ChatWelcome(profiles.firstOrNull { it.id == profileId }?.name, providers.isEmpty(), draft.length, headerSpace, onConfigure = ::configureProvider)
+                             ChatWelcome(providers.isEmpty(), draft.length, headerSpace, onConfigure = ::configureProvider)
                          } else key(selected) {
                              ConversationContent(turns, busy, pageSize, model, filesByTurn, tracesByTurn, speech,
                                  profile = profiles.firstOrNull { it.id == profileId }, headerSpace = headerSpace,
@@ -889,16 +889,16 @@ internal fun HistoryChatRow(chat: Conversation, enabled: Boolean, actionsEnabled
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).heightIn(min = 72.dp).combinedClickable(enabled = if (selectionMode || section == HistorySection.TRASH) actionsEnabled else enabled,
+            Row(Modifier.weight(1f).heightIn(min = 76.dp).combinedClickable(enabled = if (selectionMode || section == HistorySection.TRASH) actionsEnabled else enabled,
                  onLongClick = if (actionsEnabled && !selectionMode) onToggle else null,
                 onLongClickLabel = stringResource(R.string.history_select),
                 onClick = if (selectionMode || section == HistorySection.TRASH) onToggle else onOpen)
-                .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (selectionMode) {
                     Checkbox(checked = checked, onCheckedChange = null)
                 } else {
-                    ConversationBadge(chat, 42.dp)
+                    ConversationBadge(chat, 48.dp)
                 }
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -951,15 +951,21 @@ private fun ChatOptions(
 }
 
 @Composable
-private fun ChatWelcome(title: String?, noProvider: Boolean, typedCharacters: Int, headerSpace: Dp, onConfigure: () -> Unit) {
+private fun ChatWelcome(noProvider: Boolean, typedCharacters: Int, headerSpace: Dp, onConfigure: () -> Unit) {
+    val greeting = stringResource(when (rememberSaveable { java.time.LocalTime.now().hour }) {
+        in 5..11 -> R.string.greeting_morning
+        in 12..17 -> R.string.greeting_afternoon
+        in 18..22 -> R.string.greeting_evening
+        else -> R.string.greeting_night
+    })
     Column(
-        Modifier.fillMaxSize().padding(top = headerSpace).verticalScroll(rememberScrollState()).padding(28.dp),
+        Modifier.fillMaxSize().padding(top = headerSpace).verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        AnyChatMark(84.dp, lively = true, typedCharacters = typedCharacters)
-        Spacer(Modifier.height(20.dp))
-        Text(title ?: stringResource(R.string.chat_welcome), style = MaterialTheme.typography.headlineMedium)
+        AnyChatMark(96.dp, lively = true, typedCharacters = typedCharacters)
+        Spacer(Modifier.height(22.dp))
+        Text(greeting, style = MaterialTheme.typography.displaySmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         if (noProvider) {
             Spacer(Modifier.height(12.dp))
             Text(stringResource(R.string.no_provider), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
@@ -1123,9 +1129,6 @@ internal fun Composer(
                             DropdownMenuItem(text = { Text(stringResource(R.string.video_resolution, videoResolution)) }, enabled = !busy,
                                 onClick = { settingsMenu = false; choosing = "video_resolution" })
                         }
-                         if (!imageMode && !videoMode && contextMeter != null) Box(Modifier.padding(horizontal = 12.dp)) {
-                              ContextMeter(currentContextMeter(contextMeter, liveContext, draft))
-                         }
                         if (hasContent) DropdownMenuItem(text = { Text(stringResource(R.string.voice_input)) }, enabled = !busy,
                             onClick = { settingsMenu = false; onVoice() })
                     }
