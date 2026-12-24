@@ -47,7 +47,7 @@ internal enum class ProfileBadgeTone(val label: Int) {
 }
 
 // Vector redraw of the selected Pebble avatar. The single path stays sharp at chat-row sizes.
-private const val PebbleOutline = "M7.6,20.2 C4.5,18.1 3.2,15 3.2,11.9 C3.2,6.6 7.7,2.4 12.6,2.4 C16,2.4 18.5,3.8 20.1,6.3 C21,7.7 22.1,8.1 23.6,7.6 C27.4,6.4 30.5,8.4 31.7,11.7 C33,15.2 31.2,18.5 28.7,21 C27.6,22.2 28.9,23 29,25.3 C29.3,28.5 26.6,30.9 23.6,30.4 C21,30 20.1,28.4 18.3,29.3 C15.6,30.7 14.3,31.5 11.5,31 C8,30.4 5.2,27.8 5.7,24.5 C6,22.5 8.5,21 7.6,20.2 Z"
+internal const val PebbleOutline = "M7.6,20.2 C4.5,18.1 3.2,15 3.2,11.9 C3.2,6.6 7.7,2.4 12.6,2.4 C16,2.4 18.5,3.8 20.1,6.3 C21,7.7 22.1,8.1 23.6,7.6 C27.4,6.4 30.5,8.4 31.7,11.7 C33,15.2 31.2,18.5 28.7,21 C27.6,22.2 28.9,23 29,25.3 C29.3,28.5 26.6,30.9 23.6,30.4 C21,30 20.1,28.4 18.3,29.3 C15.6,30.7 14.3,31.5 11.5,31 C8,30.4 5.2,27.8 5.7,24.5 C6,22.5 8.5,21 7.6,20.2 Z"
 
 @Composable
 internal fun AnyChatMark(size: Dp, modifier: Modifier = Modifier, profile: AssistantProfile? = null, working: Boolean = false,

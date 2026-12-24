@@ -535,4 +535,8 @@
     <string name="answer_source_title">%1$s · %2$s</string>
     <string name="image_start_fresh">Создать без предыдущего изображения</string>
     <string name="image_continue_latest">Продолжить редактировать предыдущее изображение</string>
+    <string name="anychat_about">О приложении</string>
+    <string name="anychat_about_summary">Версия приложения и Pebble</string>
+    <string name="pebble_playground">Площадка Pebble</string>
+    <string name="pebble_playground_hint">Наклоните телефон или подбросьте Pebble пальцем</string>
 </resources>

@@ -345,7 +345,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         navigate(when {
             screen == "providers" -> providerParent
             screen == "edit" -> "providers"
-            settingsParent && screen in listOf("appearance", "agent", "backup", "usage", "chat_settings", "voice_settings", "projects", "profiles", "tasks") -> "settings"
+            screen == "playground" -> "about"
+            settingsParent && screen in listOf("appearance", "agent", "backup", "usage", "chat_settings", "voice_settings", "projects", "profiles", "tasks", "about") -> "settings"
             else -> "home"
         })
         if (screen == "home") settingsParent = false
@@ -419,6 +420,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                             "usage" -> R.string.usage_title
                              "chat_settings" -> R.string.chat_settings
                              "voice_settings" -> R.string.voice_settings
+                             "about" -> R.string.anychat_about
+                             "playground" -> R.string.pebble_playground
                             "backup" -> R.string.backup_migration
                             else -> R.string.appearance
                          }), fontSize = if (tab != null) MaterialTheme.typography.headlineSmall.fontSize else MaterialTheme.typography.titleLarge.fontSize)
@@ -572,6 +575,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     "usage" -> UsageScreen(model)
                      "chat_settings" -> ChatSettingsScreen(model)
                      "voice_settings" -> VoiceSettingsScreen(model.voiceProviders, speech)
+                     "about" -> AboutAnyChat { navigate("playground") }
+                     "playground" -> PebblePlayground()
                     "private" -> CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
                          PrivateChatScreen(privateModel, provider, speech, onConfigure = ::configureProvider, onEffort = model::setEffort,
                             onSelectImageModel = { pickerForImages = true; picker = true })

@@ -41,6 +41,7 @@ internal fun SettingsHub(bottomSpace: Dp, onOpen: (String) -> Unit) {
         SettingDestination("agent", R.string.agent_tools, R.string.settings_agent_summary, Icons.Default.Settings),
         SettingDestination("usage", R.string.usage_title, R.string.usage_settings_summary, Icons.Default.Info),
         SettingDestination("backup", R.string.backup_migration, R.string.settings_backup_summary, Icons.Default.List),
+        SettingDestination("about", R.string.anychat_about, R.string.anychat_about_summary, Icons.Default.Info),
     )
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomSpace),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {

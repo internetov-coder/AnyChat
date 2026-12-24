@@ -533,4 +533,8 @@
     <string name="answer_source_title">%1$s · %2$s</string>
     <string name="image_start_fresh">Generate without the previous image</string>
     <string name="image_continue_latest">Continue editing the previous image</string>
+    <string name="anychat_about">About</string>
+    <string name="anychat_about_summary">App version and Pebble</string>
+    <string name="pebble_playground">Pebble playground</string>
+    <string name="pebble_playground_hint">Tilt your phone or give a pebble a flick</string>
 </resources>
