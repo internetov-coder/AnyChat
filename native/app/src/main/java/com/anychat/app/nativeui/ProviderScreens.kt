@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
 import com.anychat.app.nativeui.network.CatalogModel
+import com.anychat.app.nativeui.network.isGrokImageModel
 
 @Composable
 internal fun ProvidersScreen(providers: List<ProviderConfig>, selected: String?, onAdd: () -> Unit, onEdit: (ProviderConfig) -> Unit) {
@@ -69,7 +70,7 @@ internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, S
     var imageModel by rememberSaveable { mutableStateOf(initial?.imageModel.orEmpty()) }
     var videoModel by rememberSaveable { mutableStateOf(initial?.videoModel.orEmpty()) }
     var contextLimit by rememberSaveable { mutableStateOf(initial?.contextLimit?.toString().orEmpty()) }
-    var key by remember { mutableStateOf("") }
+    var key by rememberSaveable { mutableStateOf("") }
     var agent by rememberSaveable { mutableStateOf(initial?.userAgent.orEmpty()) }
     var format by rememberSaveable { mutableStateOf(initial?.wireFormat ?: ProviderFormat.OPENAI) }
     var header by rememberSaveable { mutableStateOf(initial?.apiKeyHeader ?: false) }
@@ -289,7 +290,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 FilterChip(selected = toolsOnly, onClick = { toolsOnly = !toolsOnly }, label = { Text(stringResource(R.string.model_tools_filter)) })
             }
             if (imageSelection) {
-                val grokImage = current?.imageModel?.contains("grok-imagine-image", true) == true || current?.imageModel.isNullOrBlank()
+                val grokImage = current?.imageModel?.let(::isGrokImageModel) == true
                 Text(stringResource(R.string.image_quality_label), style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("auto", "low", "medium", "high").forEach { value ->
@@ -431,7 +432,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
     }
 }
 
-private fun CatalogModel.acceptsImages(): Boolean = "image" in (inputModalities ?: modalityHints)
+private fun CatalogModel.acceptsImages(): Boolean = "image" in (inputModalities.orEmpty() + modalityHints)
 
 private fun formatName(format: ProviderFormat): String = when (format) {
     ProviderFormat.OPENAI -> "OpenAI Chat Completions"

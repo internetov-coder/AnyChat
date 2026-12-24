@@ -37,6 +37,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
 import kotlinx.coroutines.Dispatchers
+import com.anychat.app.nativeui.network.PhotoOptions
+import com.anychat.app.nativeui.network.encodePhotoOptions
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -47,6 +49,9 @@ internal fun PrivateChatScreen(
     model: PrivateChatViewModel, provider: ProviderConfig?, speech: SpeechOutput,
     headerStyle: ChatHeaderStyle, contextDisplay: ChatContextDisplay, onBack: () -> Unit, onPickModel: (Boolean) -> Unit,
     onConfigure: () -> Unit, onEffort: (String) -> Unit, onSelectImageModel: () -> Unit,
+    imageQuality: String, imageAspect: String, imageResolution: String,
+    onImageQuality: (String) -> Unit, onImageAspect: (String) -> Unit, onImageResolution: (String) -> Unit,
+    showTokenUsage: Boolean,
 ) {
     val entries by model.entries.collectAsStateWithLifecycle()
     val live by model.live.collectAsStateWithLifecycle()
@@ -125,7 +130,8 @@ internal fun PrivateChatScreen(
                         when (entry) {
                             is PrivateUser -> PrivateUserBubble(entry, busy) { model.editUser(entry.id, it, provider) }
                             is PrivateAssistant -> PrivateAnswerBubble(entry, if (entry.id == latest?.id) live else null, busy, entry.id == latest?.id,
-                                model, speech, onRetry = { model.retry(entry.id, provider) }, onImage = { path, edit -> imageMode = edit; model.stageImage(path) })
+                                model, speech, onRetry = { model.retry(entry.id, provider) }, onImage = { path, edit -> imageMode = edit; model.stageImage(path) },
+                                showTokenUsage = showTokenUsage)
                         }
                     }
                 }
@@ -140,10 +146,13 @@ internal fun PrivateChatScreen(
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
                 }) }.onFailure { scope.launch { snackbar.showSnackbar(unavailable) } }
-             }, agentEnabled = false, onAgent = {}, onEffort = onEffort, onSend = { if (busy) model.stop() else if (model.send(provider, imageMode, imageSize, freshImage)) freshImage = false },
+             }, agentEnabled = false, onAgent = {}, onEffort = onEffort, onSend = { if (busy) model.stop() else if (model.send(provider, imageMode,
+                 encodePhotoOptions(PhotoOptions(imageSize, imageQuality, imageAspect, imageResolution)), freshImage)) freshImage = false },
              agentAvailable = false, onSelectImageModel = onSelectImageModel, freshImage = freshImage,
              onPasteAttachments = if (!busy && !importing) model::addAttachments else null,
-             autoImageReference = previousImage != null && !freshImage && files.isEmpty(), onFreshImage = { freshImage = !freshImage })
+             autoImageReference = previousImage != null && !freshImage && files.isEmpty(), onFreshImage = { freshImage = !freshImage },
+             imageQuality = imageQuality, onImageQuality = onImageQuality, imageAspect = imageAspect, onImageAspect = onImageAspect,
+             imageResolution = imageResolution, onImageResolution = onImageResolution)
     }
 }
 
@@ -171,7 +180,7 @@ private fun PrivateUserBubble(entry: PrivateUser, busy: Boolean, onEdit: (String
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PrivateAnswerBubble(entry: PrivateAssistant, live: PrivateAnswer?, busy: Boolean, latest: Boolean, model: PrivateChatViewModel,
-                                speech: SpeechOutput, onRetry: () -> Unit, onImage: (String, Boolean) -> Unit) {
+                                speech: SpeechOutput, onRetry: () -> Unit, onImage: (String, Boolean) -> Unit, showTokenUsage: Boolean) {
     val answer = live ?: entry.answer
     val streaming = busy && latest && answer.status == "streaming"
     var expanded by rememberSaveable(entry.selected) { mutableStateOf(false) }
@@ -197,13 +206,13 @@ private fun PrivateAnswerBubble(entry: PrivateAssistant, live: PrivateAnswer?, b
         if (answer.status == "failed") Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp)) {
                 val code = answer.error?.substringBefore('|')
-                Text(stringResource(when (code) { "429" -> R.string.rate_limited; "503", "529" -> R.string.server_busy; "network" -> R.string.network_failed; else -> R.string.save_failed }))
+                Text(stringResource(when (code) { "429" -> R.string.rate_limited; "503", "529" -> R.string.server_busy; "network" -> R.string.network_failed; else -> R.string.request_failed }))
                 answer.error?.substringAfter('|', "")?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
         }
         if (answer.status == "stopped") Text(stringResource(R.string.message_stopped), style = MaterialTheme.typography.labelMedium)
         val usage = answer.usage
-        if (listOf(usage.input, usage.output, usage.reasoning, usage.cached).any { it != null && it > 0 }) Text(
+        if (showTokenUsage && listOf(usage.input, usage.output, usage.reasoning, usage.cached).any { it != null && it > 0 }) Text(
             stringResource(R.string.usage_summary, usage.input ?: 0, usage.output ?: 0, usage.reasoning ?: 0, usage.cached ?: 0),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!busy) Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {

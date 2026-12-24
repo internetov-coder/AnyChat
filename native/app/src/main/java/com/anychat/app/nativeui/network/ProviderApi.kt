@@ -191,10 +191,14 @@ class ProviderApi {
             .addFormDataPart("prompt", prompt).addFormDataPart("n", "1").apply {
                 if (provider.imageModel.isNotBlank()) addFormDataPart("model", provider.imageModel)
                 val options = decodePhotoOptions(size)
-                if (options.size.isNotBlank()) addFormDataPart("size", options.size)
-                if (options.quality.isNotBlank()) addFormDataPart("quality", options.quality)
-                if (options.aspect.isNotBlank()) addFormDataPart("aspect_ratio", options.aspect)
-                if (options.resolution.isNotBlank()) addFormDataPart("resolution", options.resolution)
+                if (isGrokImageModel(provider.imageModel)) {
+                    if (options.aspect.isNotBlank()) addFormDataPart("aspect_ratio", options.aspect)
+                    if (options.resolution.isNotBlank()) addFormDataPart("resolution", options.resolution)
+                    if (options.quality.isNotBlank()) addFormDataPart("quality", options.quality)
+                } else {
+                    if (options.size.isNotBlank() && options.size != "auto") addFormDataPart("size", options.size)
+                    if (options.quality.isNotBlank() && options.quality != "auto") addFormDataPart("quality", options.quality)
+                }
                 images.forEach { (file, mime) ->
                     require(file.isFile && file.length() <= 20L * 1024 * 1024 && mime.startsWith("image/"))
                     addFormDataPart(if (images.size == 1) "image" else "image[]", file.name, file.asRequestBody(mime.toMediaType()))
@@ -212,7 +216,7 @@ class ProviderApi {
                 jsonObject { add("inlineData", jsonObject { addProperty("mimeType", mime); addProperty("data", file.readBytes().toByteString().base64()) }) }
             }
         }
-        val aspect = when (size) { "1024x1024" -> "1:1"; "1024x1536" -> "2:3"; "1536x1024" -> "3:2"; else -> null }
+        val aspect = decodePhotoOptions(size).geminiAspectRatio()
         val payload = jsonObject {
             add("contents", jsonArray(listOf(jsonObject { addProperty("role", "user"); add("parts", jsonArray(parts)) })))
             add("generationConfig", jsonObject {

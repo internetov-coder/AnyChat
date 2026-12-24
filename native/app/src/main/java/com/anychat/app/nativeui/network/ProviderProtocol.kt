@@ -476,14 +476,13 @@ object ProviderProtocol {
         if (model.isNotBlank()) addProperty("model", model)
         addProperty("prompt", prompt)
         addProperty("n", 1)
-        val grok = model.contains("grok-imagine-image", ignoreCase = true)
-        if (grok) {
+        if (isGrokImageModel(model)) {
             if (options.aspect.isNotBlank()) addProperty("aspect_ratio", options.aspect)
             if (options.resolution.isNotBlank()) addProperty("resolution", options.resolution)
             if (options.quality.isNotBlank()) addProperty("quality", options.quality)
         } else {
-            if (options.size.isNotBlank()) addProperty("size", options.size)
-            if (options.quality.isNotBlank()) addProperty("quality", options.quality)
+            if (options.size.isNotBlank() && options.size != "auto") addProperty("size", options.size)
+            if (options.quality.isNotBlank() && options.quality != "auto") addProperty("quality", options.quality)
         }
     }
 }

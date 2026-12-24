@@ -75,6 +75,21 @@ class ProviderProtocolTest {
         assertFalse(gpt.has("aspect_ratio"))
     }
 
+    @Test fun legacyImageRequestsOmitAutomaticDefaultsAndGeminiMapsDecodedOptions() {
+        val auto = encodePhotoOptions(PhotoOptions(quality = "auto", aspect = "auto", resolution = "1k"))
+        val gpt = ProviderProtocol.imageRequest("gpt-image-2.6", "Mountain", auto)
+        assertFalse(gpt.has("size"))
+        assertFalse(gpt.has("quality"))
+        assertFalse(gpt.has("aspect_ratio"))
+        val grok = ProviderProtocol.imageRequest("grok-imagine-image-2.0", "Mountain", auto)
+        assertEquals("auto", grok["quality"].asString)
+        assertEquals("auto", grok["aspect_ratio"].asString)
+        assertEquals("1k", grok["resolution"].asString)
+        assertEquals("16:9", decodePhotoOptions(encodePhotoOptions(PhotoOptions(aspect = "16:9"))).geminiAspectRatio())
+        assertEquals("2:3", decodePhotoOptions("1024x1536").geminiAspectRatio())
+        assertNull(decodePhotoOptions(auto).geminiAspectRatio())
+    }
+
     @Test fun grokVideoModelsAreDetectedAsVideoOutputOnly() {
         val models = ProviderProtocol.parseModels(
             """{"data":[{"id":"grok-imagine-video-1.5","object":"model","modalities":{"input":["text","image"],"output":["video"]},"architecture":{"output_modalities":["video"]},"capabilities":{"video_output":true,"image_output":false}},{"id":"grok-imagine-image-2.0","output_modalities":["image"]}]}""",

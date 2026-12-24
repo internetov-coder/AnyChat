@@ -710,7 +710,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             val turn = dao.turn(run.turnId)?.takeIf { it.status == "streaming" && it.conversationId == run.chatId }
             val config = chat?.providerId?.let { dao.provider(it) }
             if (chat == null || turn == null || config == null) {
-                runCatching { dao.deletePendingRun(run.chatId) }
+                runCatching {
+                    if (turn != null && turn.status == "streaming") dao.updateTurn(turn.copy(status = "stopped"))
+                    dao.deletePendingRun(run.chatId)
+                }
                 return@launch
             }
             val owner = session(chat.id)
@@ -981,8 +984,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     fun rewindChat(chatId: String, turnId: Long) {
         if (selected.value != chatId || mutableBusy.value || mutableImporting.value || mutableLegacyImport.value.state == ImportState.LOADING) return
-        mutableBusy.value = true
-        queuePaused = true
+        val owner = session(chatId)
+        owner.busy.value = true
+        owner.queuePaused = true
         viewModelScope.launch {
             try {
                 val cleanup = db.withTransaction {
@@ -990,21 +994,25 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     val removed = dao.turnIdsAfter(chatId, turnId)
                     if (removed.isEmpty()) return@withTransaction null
                     val images = dao.imagesAfter(chatId, turnId)
+                    val videos = dao.videosAfter(chatId, turnId)
                     val attachments = dao.attachmentPathsAfter(chatId, turnId)
                     dao.unlinkForkAnchorsAfter(chatId, turnId)
                     dao.deleteTurnsAfter(chatId, turnId)
-                    Triple(removed, images, attachments)
+                    Quad(removed, images, videos, attachments)
                 }
                 if (cleanup != null) withContext(NonCancellable) {
                     cleanup.first.chunked(400).forEach { agent.dao.deleteTurnSteps(chatId, it) }
-                    deleteUnusedAttachments(cleanup.third)
+                    deleteUnusedAttachments(cleanup.fourth)
                     for (path in cleanup.second) if (dao.imageReferences(path) == 0) withContext(Dispatchers.IO) { File(path).delete() }
+                    for (path in cleanup.third) if (dao.videoReferences(path) == 0) withContext(Dispatchers.IO) { File(path).delete() }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { mutableNotice.value = WorkspaceNotice.SAVE_FAILED }
-            finally { mutableBusy.value = false }
+            finally { owner.busy.value = false }
         }
     }
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
     fun assignProject(chatId: String, projectId: String?) {
         if (!mutableBusy.value) viewModelScope.launch { dao.assignProject(chatId, projectId) }
@@ -1195,8 +1203,14 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         val fromQueue = queued != null
         val config = provider.value ?: return false
         val prompt = input.trim()
-        val owner = session(selected.value)
-        val key = draftKey(selected.value)
+        val originId = selected.value
+        val owner = session(originId)
+        val key = draftKey(originId)
+        val profileId = mutableProfileId.value
+        val projectId = mutableProjectFilter.value
+        val folderId = mutableFolderFilter.value
+        val autoTitle = mutableAutoTitle.value
+        val agentEnabled = mutableAgentEnabled.value
         val files = if (fromQueue) emptyList() else stagedAttachments.value.filter { it.draftKey == key }
         if ((prompt.isBlank() && files.isEmpty()) || (!image && !video && config.model.isBlank()) || owner.busy.value || mutableImporting.value) return false
         if (image && (files.any { it.kind != "image" } || files.size > 4 || prompt.isBlank())) {
@@ -1217,13 +1231,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         val job = viewModelScope.launch {
             var inheritedImage: StoredAttachment? = null
             try {
-                val chatId = selected.value
-                val existing = chatId?.let { dao.conversation(it) }
-                if (chatId != null && (existing == null || existing.trashedAt != null)) return@launch
+                val existing = originId?.let { dao.conversation(it) }
+                if (originId != null && (existing == null || existing.trashedAt != null)) return@launch
                 val conversation = existing ?: Conversation(
-                    title = if (mutableAutoTitle.value) prompt.replace(Regex("\\s+"), " ").take(60).ifBlank { files.firstOrNull()?.name.orEmpty() } else getApplication<Application>().getString(R.string.new_chat),
+                    title = if (autoTitle) prompt.replace(Regex("\\s+"), " ").take(60).ifBlank { files.firstOrNull()?.name.orEmpty() } else getApplication<Application>().getString(R.string.new_chat),
                     providerId = config.id, model = config.model,
-                    projectId = mutableProjectFilter.value, profileId = mutableProfileId.value,
+                    projectId = projectId, profileId = profileId,
                 )
                 if (image && !freshImage && files.isEmpty() && existing != null) {
                     val previous = dao.lastGeneratedImageBefore(existing.id, Long.MAX_VALUE)
@@ -1233,7 +1246,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 }
                 val prepared = db.withTransaction {
                     val latest = if (existing != null) dao.conversation(conversation.id)?.takeIf { it.trashedAt == null } ?: return@withTransaction null
-                        else conversation.copy(folderId = mutableFolderFilter.value?.takeIf { dao.hasFolder(it) })
+                        else conversation.copy(folderId = folderId?.takeIf { dao.hasFolder(it) })
                     val actualPrompt = if (queued == null) prompt else {
                         if (owner.queuePaused) return@withTransaction null
                         val latestQueued = dao.firstQueuedMessage(conversation.id)?.takeIf { it.id == queued.id } ?: return@withTransaction null
@@ -1241,7 +1254,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         latestQueued.text
                     }
                     dao.saveConversation(latest.copy(updatedAt = System.currentTimeMillis(), providerId = config.id, model = config.model,
-                         profileId = mutableProfileId.value, draft = if (fromQueue) latest.draft else ""))
+                         profileId = profileId, draft = if (fromQueue) latest.draft else ""))
                     val userTurnId = dao.insertTurn(Turn(conversationId = conversation.id, role = "user", content = actualPrompt, imageRequest = image, imageSize = size,
                         videoRequest = video, videoAspect = videoAspect, videoResolution = videoResolution, videoSeconds = videoSeconds))
                     if (!fromQueue) dao.attachDraft(key, userTurnId)
@@ -1252,10 +1265,11 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     pending.copy(id = dao.insertTurn(pending)) to actualPrompt
                 } ?: return@launch
                 val (assistant, sentPrompt) = prepared
-                val previousId = selected.value
-                moveSession(previousId, conversation.id)
-                selected.value = conversation.id
-                prefs.edit().putString("conversation", conversation.id).putBoolean(agentKey(conversation.id), mutableAgentEnabled.value).remove("new_draft").apply()
+                moveSession(originId, conversation.id)
+                if (selected.value == originId) {
+                    selected.value = conversation.id
+                    prefs.edit().putString("conversation", conversation.id).putBoolean(agentKey(conversation.id), agentEnabled).remove("new_draft").apply()
+                }
                 dao.savePendingRun(PendingRun(conversation.id, assistant.id, sentPrompt, image, size, videoRequest = video,
                     videoAspect = videoAspect, videoResolution = videoResolution, videoSeconds = videoSeconds))
                 markActive(owner)
@@ -1280,20 +1294,21 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     fun retry(turnId: Long) {
         val config = provider.value ?: return
-        val owner = session(selected.value)
+        val originId = selected.value ?: return
+        val owner = session(originId)
         if (owner.busy.value) return
         owner.queuePaused = false
         owner.busy.value = true
         markActive(owner)
         val job = viewModelScope.launch {
             try {
-                val id = owner.id ?: selected.value ?: return@launch
+                val id = originId
                 val history = dao.turns(id)
                 val old = history.firstOrNull { it.id == turnId && it.role == "assistant" } ?: return@launch
                 val source = history.lastOrNull { it.id < old.id && it.role == "user" } ?: return@launch
                 val prompt = source.content
                 if (history.lastOrNull()?.id != old.id) {
-                    generateFork(source, config, prompt, owner)
+                    generateFork(source, config, prompt, owner, originId)
                     return@launch
                 }
                 if (old.videoRequest && (!config.wireFormat.supportsVideoGeneration || config.videoModel.isBlank())) return@launch
@@ -1324,15 +1339,16 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun forkMessage(turnId: Long, edited: String) {
         val config = provider.value ?: return
         val prompt = edited.trim()
-        val owner = session(selected.value)
+        val originId = selected.value
+        val owner = session(originId)
         if (owner.busy.value || prompt.isBlank()) return
         owner.queuePaused = false
         owner.busy.value = true
         markActive(owner)
         val job = viewModelScope.launch {
             try {
-                val source = dao.turn(turnId)?.takeIf { it.role == "user" && it.conversationId == selected.value } ?: return@launch
-                generateFork(source, config, prompt, owner)
+                val source = dao.turn(turnId)?.takeIf { it.role == "user" && it.conversationId == originId } ?: return@launch
+                generateFork(source, config, prompt, owner, originId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -1343,7 +1359,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         onGenerationComplete(owner, job)
     }
 
-    private suspend fun generateFork(source: Turn, config: ProviderConfig, prompt: String, owner: ChatSession) {
+    private suspend fun generateFork(source: Turn, config: ProviderConfig, prompt: String, owner: ChatSession, originId: String?) {
         if (source.videoRequest && (!config.wireFormat.supportsVideoGeneration || config.videoModel.isBlank())) return
         if (source.imageRequest && !config.wireFormat.supportsImageGeneration) return
         if (!source.imageRequest && !source.videoRequest && config.model.isBlank()) return
@@ -1386,12 +1402,13 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             }
             throw failure
         }
-        pageSize.value = 80
-        val previousId = selected.value
-        moveSession(previousId, branch.id)
-        selected.value = branch.id
-        mutableDraft.value = ""
-        prefs.edit().putString("conversation", branch.id).putBoolean(agentKey(branch.id), mutableAgentEnabled.value).apply()
+        moveSession(originId, branch.id)
+        if (selected.value == originId) {
+            pageSize.value = 80
+            selected.value = branch.id
+            mutableDraft.value = ""
+            prefs.edit().putString("conversation", branch.id).putBoolean(agentKey(branch.id), mutableAgentEnabled.value).apply()
+        }
         dao.savePendingRun(PendingRun(branch.id, pending.id, prompt, pending.imageRequest, pending.imageSize, videoRequest = pending.videoRequest,
             videoAspect = pending.videoAspect, videoResolution = pending.videoResolution, videoSeconds = pending.videoSeconds))
         markActive(owner)
@@ -1481,16 +1498,19 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         available.firstOrNull { it.id == config.id } ?: available.singleOrNull()
                 } else null
                 val videoTool = videoProvider?.let { destination ->
+                    val videoLock = Mutex()
                     AgentVideoTool("${destination.name} · ${destination.videoModel}") { description, duration, aspect, resolution ->
-                        check(!videoDelivered) { "A video was already created for this reply" }
-                        val secret = if (destination.id == config.id) key else withContext(Dispatchers.IO) { vault.decrypt(destination.encryptedKey) }
-                        val generated = api.generateVideo(destination, secret, description,
-                            duration ?: videoSeconds.value, aspect ?: videoAspect.value, resolution ?: videoResolution.value)
-                        withContext(NonCancellable) {
-                            result = result.copy(videoPath = withContext(Dispatchers.IO) { persistVideo(generated.bytes, generated.mime) })
-                            videoDelivered = true
+                        videoLock.withLock {
+                            check(!videoDelivered) { "A video was already created for this reply" }
+                            val secret = if (destination.id == config.id) key else withContext(Dispatchers.IO) { vault.decrypt(destination.encryptedKey) }
+                            val generated = api.generateVideo(destination, secret, description,
+                                duration ?: videoSeconds.value, aspect ?: videoAspect.value, resolution ?: videoResolution.value)
+                            withContext(NonCancellable) {
+                                result = result.copy(videoPath = withContext(Dispatchers.IO) { persistVideo(generated.bytes, generated.mime) })
+                                videoDelivered = true
+                            }
+                            "Video created and displayed in this chat."
                         }
-                        "Video created and displayed in this chat."
                     }
                 }
                 val searchAvailable = mediaToolsAvailable && agentPreferences.value.searchEnabled
@@ -1838,6 +1858,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             val trashedAt = dao.conversation(id)?.trashedAt ?: continue
             if (cutoff != null && (!mutableAutoEmptyTrash.value || trashedAt > cutoff)) continue
             val files = (dao.turnImages(id) + dao.variantImages(id)).distinct()
+            val videos = (dao.turnVideos(id) + dao.variantVideos(id)).distinct()
             val attached = (dao.chatAttachments(id) + dao.draftAttachments(draftKey(id))).map { it.path }
             withContext(NonCancellable) {
                 db.withTransaction {
@@ -1850,6 +1871,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 for (path in files) {
                     if (dao.imageReferences(path) == 0) withContext(Dispatchers.IO) { File(path).delete() }
                 }
+                for (path in videos) {
+                    if (dao.videoReferences(path) == 0) withContext(Dispatchers.IO) { File(path).delete() }
+                }
                 prefs.edit().remove(agentKey(id)).apply()
             }
         }
@@ -1861,7 +1885,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         change: suspend (List<String>) -> Unit,
     ): Job? {
         if (ids.isEmpty() || mutableBusy.value || mutableImporting.value) return null
-        mutableBusy.value = true
+        val owner = session(selected.value)
+        owner.busy.value = true
         return viewModelScope.launch {
             val current = selected.value?.takeIf { closeSelected && it in ids }
             try {
@@ -1878,7 +1903,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             } catch (_: Exception) {
                 mutableNotice.value = WorkspaceNotice.SAVE_FAILED
             } finally {
-                mutableBusy.value = false
+                owner.busy.value = false
                 if (current != null && selected.value == current) openChat(null)
             }
         }

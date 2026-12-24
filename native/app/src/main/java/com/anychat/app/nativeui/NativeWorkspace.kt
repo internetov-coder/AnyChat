@@ -94,6 +94,7 @@ import com.anychat.app.nativeui.data.Turn
 import com.anychat.app.nativeui.data.StoredAttachment
 import com.anychat.app.nativeui.network.PhotoOptions
 import com.anychat.app.nativeui.network.encodePhotoOptions
+import com.anychat.app.nativeui.network.isGrokImageModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -690,9 +691,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                      "playground" -> PebblePlayground()
                     "private" -> CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
                           PrivateChatScreen(privateModel, provider, speech, headerStyle, contextDisplay, onBack = ::back,
-                              onPickModel = { images -> if (providers.isEmpty()) configureProvider() else { pickerForImages = images; picker = true } },
+                              onPickModel = { images -> if (providers.isEmpty()) configureProvider() else { pickerForImages = images; pickerForVideo = false; picker = true } },
                               onConfigure = ::configureProvider, onEffort = model::setEffort,
-                              onSelectImageModel = { pickerForImages = true; picker = true })
+                              onSelectImageModel = { pickerForImages = true; pickerForVideo = false; picker = true },
+                              imageQuality = imageQuality, imageAspect = imageAspect, imageResolution = imageResolution,
+                              onImageQuality = model::setImageQuality, onImageAspect = model::setImageAspect,
+                              onImageResolution = model::setImageResolution, showTokenUsage = showTokenUsage)
                     }
                     "appearance" -> AppearanceScreen(appearance, appearanceModel)
                      "projects" -> ProjectManager(projects, model)
@@ -1132,7 +1136,7 @@ internal fun Composer(
                             }
                             DropdownMenuItem(text = { Text(stringResource(R.string.select_model)) }, enabled = !busy,
                                 onClick = { settingsMenu = false; onSelectImageModel() })
-                            val grok = provider?.imageModel?.contains("grok-imagine-image", true) == true
+                            val grok = provider?.imageModel?.let(::isGrokImageModel) == true
                             if (grok) {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.image_aspect, imageAspect)) }, enabled = !busy,
                                     onClick = { settingsMenu = false; choosing = "image_aspect" })

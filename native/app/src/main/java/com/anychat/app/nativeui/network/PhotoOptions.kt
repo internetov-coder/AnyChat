@@ -18,3 +18,13 @@ internal fun decodePhotoOptions(raw: String): PhotoOptions {
 }
 
 internal fun PhotoOptions.isGrok() = aspect.isNotBlank() || resolution.isNotBlank()
+
+internal fun isGrokImageModel(model: String): Boolean = model.contains("grok-imagine-image", ignoreCase = true)
+
+internal fun PhotoOptions.geminiAspectRatio(): String? = when {
+    aspect.isNotBlank() && aspect != "auto" -> aspect
+    size == "1024x1024" -> "1:1"
+    size == "1024x1536" -> "2:3"
+    size == "1536x1024" -> "3:2"
+    else -> null
+}

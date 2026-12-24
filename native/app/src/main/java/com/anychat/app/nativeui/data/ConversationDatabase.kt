@@ -332,6 +332,8 @@ interface ConversationDao {
     suspend fun turnIdsAfter(chatId: String, turnId: Long): List<Long>
     @Query("SELECT imagePath FROM turns WHERE conversationId = :chatId AND id > :turnId AND imagePath IS NOT NULL UNION SELECT imagePath FROM answer_variants WHERE imagePath IS NOT NULL AND turnId IN (SELECT id FROM turns WHERE conversationId = :chatId AND id > :turnId)")
     suspend fun imagesAfter(chatId: String, turnId: Long): List<String>
+    @Query("SELECT videoPath FROM turns WHERE conversationId = :chatId AND id > :turnId AND videoPath IS NOT NULL UNION SELECT videoPath FROM answer_variants WHERE videoPath IS NOT NULL AND turnId IN (SELECT id FROM turns WHERE conversationId = :chatId AND id > :turnId)")
+    suspend fun videosAfter(chatId: String, turnId: Long): List<String>
     @Query("SELECT path FROM attachments WHERE turnId IN (SELECT id FROM turns WHERE conversationId = :chatId AND id > :turnId)")
     suspend fun attachmentPathsAfter(chatId: String, turnId: Long): List<String>
     @Query("UPDATE conversations SET forkedFromTurnId = NULL WHERE parentId = :chatId AND forkedFromTurnId IN (SELECT id FROM turns WHERE conversationId = :chatId AND id > :turnId)")
@@ -432,6 +434,10 @@ interface ConversationDao {
     suspend fun turnImages(id: String): List<String>
     @Query("SELECT imagePath FROM answer_variants WHERE imagePath IS NOT NULL AND turnId IN (SELECT id FROM turns WHERE conversationId = :id)")
     suspend fun variantImages(id: String): List<String>
+    @Query("SELECT videoPath FROM turns WHERE conversationId = :id AND videoPath IS NOT NULL")
+    suspend fun turnVideos(id: String): List<String>
+    @Query("SELECT videoPath FROM answer_variants WHERE videoPath IS NOT NULL AND turnId IN (SELECT id FROM turns WHERE conversationId = :id)")
+    suspend fun variantVideos(id: String): List<String>
     @Query("SELECT * FROM attachments WHERE draftKey = :key ORDER BY name COLLATE NOCASE")
     fun observeDraftAttachments(key: String): Flow<List<StoredAttachment>>
     @Query("SELECT * FROM attachments WHERE draftKey = :key")
@@ -476,6 +482,8 @@ interface ConversationDao {
 
     @Query("SELECT (SELECT COUNT(*) FROM turns WHERE imagePath = :path) + (SELECT COUNT(*) FROM answer_variants WHERE imagePath = :path)")
     suspend fun imageReferences(path: String): Int
+    @Query("SELECT (SELECT COUNT(*) FROM turns WHERE videoPath = :path) + (SELECT COUNT(*) FROM answer_variants WHERE videoPath = :path)")
+    suspend fun videoReferences(path: String): Int
 }
 
 @Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class, ChatFolder::class, SavedQueuedMessage::class, PendingRun::class], version = 20, exportSchema = true)
