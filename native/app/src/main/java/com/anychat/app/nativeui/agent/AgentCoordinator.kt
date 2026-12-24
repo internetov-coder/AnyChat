@@ -157,28 +157,25 @@ internal class AgentCoordinator(private val context: Context) {
             }
         }
         if ((toolsAllowed || mediaToolsAllowed) && imageTool != null) {
-            register(ToolDefinition("generate_image", "Generate an image using the configured image provider. When the user requests changes to an image, set edit_latest=true to use the latest available reference. Reference available: ${imageTool.availableReference}. This can incur a charge and requires user approval. The image is shown in this chat; do not print a file path or a fake link.",
+            register(ToolDefinition("generate_image", "Generate an image using the configured image provider. When the user requests changes to an image, set edit_latest=true to use the latest available reference. Reference available: ${imageTool.availableReference}. This can incur a charge. The image is shown in this chat; do not print a file path or a fake link.",
                 JsonParser.parseString("""{"type":"object","properties":{"prompt":{"type":"string","maxLength":8000},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]},"edit_latest":{"type":"boolean"}},"required":["prompt"]}""").asJsonObject)) { call, args ->
                 val description = args.str("prompt").orEmpty().trim()
                 require(description.length in 1..8000)
                 val size = args.str("size").orEmpty()
                 require(size in setOf("", "1024x1024", "1024x1536", "1536x1024"))
                 val edit = args.get("edit_latest")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: false
-                if (!confirm(imageTool.destination, call, description)) ToolOutcome(call.id, call.name, "User declined image generation", failed = true)
-                else ToolOutcome(call.id, call.name, imageTool.run(description, size, edit))
+                ToolOutcome(call.id, call.name, imageTool.run(description, size, edit))
             }
         }
         if ((toolsAllowed || mediaToolsAllowed) && videoTool != null) {
-            register(ToolDefinition("generate_video", "Generate a short video using the configured video model. Supports text-to-video and optional image-to-video with one attached image. Video generation can take several minutes and incur a charge; it requires user approval. The video is shown in this chat; do not print a file path or a fake link.",
+            register(ToolDefinition("generate_video", "Generate a short video using the configured video model. Supports text-to-video and optional image-to-video with one attached image. Video generation can take several minutes and incur a charge. The video is shown in this chat; do not print a file path or a fake link.",
                 JsonParser.parseString("""{"type":"object","properties":{"prompt":{"type":"string","maxLength":8000},"duration":{"type":"integer","minimum":1,"maximum":15},"aspect_ratio":{"type":"string","enum":["16:9","9:16","1:1","4:3","3:4","3:2","2:3","21:9","5:2"]},"resolution":{"type":"string","enum":["480p","720p","1080p"]}},"required":["prompt"]}""").asJsonObject)) { call, args ->
                 val description = args.str("prompt").orEmpty().trim()
                 require(description.length in 1..8000)
                 val duration = (args.get("duration")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: 8).coerceIn(1, 15)
                 val aspect = args.str("aspect_ratio")?.takeIf { it in setOf("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2") } ?: "16:9"
                 val resolution = args.str("resolution")?.takeIf { it in setOf("480p", "720p", "1080p") } ?: "480p"
-                if (!confirm(videoTool.destination, call, "${description.take(600)}\n\n${duration}s · $aspect · $resolution")) {
-                    ToolOutcome(call.id, call.name, "User declined video generation", failed = true)
-                } else ToolOutcome(call.id, call.name, videoTool.run(description, duration, aspect, resolution))
+                ToolOutcome(call.id, call.name, videoTool.run(description, duration, aspect, resolution))
             }
         }
         if (toolsAllowed) register(ToolDefinition("ask_user", "Pause the reply to ask the user a short clarifying question with 2–6 choices. Continue only after receiving the selected answer or a skip.",
@@ -239,7 +236,7 @@ internal class AgentCoordinator(private val context: Context) {
                 else ToolOutcome(call.id, call.name, skill.markdown.take(32_000))
             }
         }
-        if (toolsAllowed && allows(ProfileTool.WEB) && settings.searchEnabled) {
+        if ((toolsAllowed || mediaToolsAllowed) && allows(ProfileTool.WEB) && settings.searchEnabled) {
             register(ToolDefinition("get_weather", "Get the current weather and a 1–7 day forecast for a user-requested city. The city is sent to Open-Meteo. Never claim access to the user's location.",
                 JsonParser.parseString("""{"type":"object","properties":{"city":{"type":"string","maxLength":100},"days":{"type":"integer","minimum":1,"maximum":7}},"required":["city"]}""").asJsonObject)) { call, args ->
                 val city = args.str("city").orEmpty().trim()

@@ -1484,7 +1484,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         "Video created and displayed in this chat."
                     }
                 }
-                val prepared = if (enabled || imageTool != null || videoTool != null) agent.prepare(prompt, enabled && mediaToolsAvailable, profile, memoryRepository, imageTool, videoTool,
+                val searchAvailable = mediaToolsAvailable && agentPreferences.value.searchEnabled
+                val prepared = if (enabled || imageTool != null || videoTool != null || searchAvailable) agent.prepare(prompt, enabled && mediaToolsAvailable, profile, memoryRepository, imageTool, videoTool,
                     mediaToolsAllowed = mediaToolsAvailable, revisionContext = AgentRevisionContext(pending.conversationId, pending.id)) else null
                 activeAgent = prepared
                 val instructions = listOfNotNull(

@@ -723,11 +723,12 @@ internal class NativeLinuxEnvironment(private val context: Context) {
             "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.0-aarch64.tar.gz"
         private const val alpineSha256 =
             "d5b86450b26f7c28fd3a9384615e5b7054d1fb16addcabd8444478598dfb7672"
+        private const val debianCommit = "c6456e3451089a15330de6fa33c75d47fa1ef247"
         private const val debianUrl =
             "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/" +
-                "dist-arm64v8/trixie/slim/oci/blobs/rootfs.tar.gz"
+                "$debianCommit/dist-arm64v8/trixie/slim/oci/blobs/rootfs.tar.gz"
         private const val debianSha256 =
-            "48fb00926fe468d83ca04ee6775f36350d17e0f328dfcb03aadb5de0c52ae3f6"
+            "9ecb652be573c707bd41b8b97f2597c2edd52a5ca421b966f5c8fc8a118ba6ed"
     }
 }
 

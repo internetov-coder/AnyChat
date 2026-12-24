@@ -1,0 +1,55 @@
+name: Sign VPS APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag containing the VPS-built APK
+        required: true
+        type: string
+      asset:
+        description: Asset file name to re-sign in place
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install apksigner
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0" >/dev/null'
+      - name: Restore stable Android signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          test -n "${KEYSTORE_B64:-}"
+          mkdir -p "$HOME/.config/.android"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.config/.android/debug.keystore"
+          chmod 600 "$HOME/.config/.android/debug.keystore"
+      - name: Re-sign release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          ASSET: ${{ inputs.asset }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          gh release download "$TAG" --pattern "$ASSET" --clobber
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign \
+            --ks "$HOME/.config/.android/debug.keystore" --ks-pass pass:android \
+            --ks-key-alias AndroidDebugKey --key-pass pass:android \
+            --out signed.apk "$ASSET"
+          python3 "$GITHUB_WORKSPACE/scripts/verify_apk_signature.py" signed.apk "$HOME/.config/.android/debug.keystore"
+          gh release upload "$TAG" "signed.apk#$ASSET" --clobber
+          rm -f "$ASSET" signed.apk
