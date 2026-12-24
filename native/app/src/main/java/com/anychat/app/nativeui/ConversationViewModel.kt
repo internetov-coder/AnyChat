@@ -749,9 +749,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         if (!stillCurrent()) return
         if (!model.isNullOrBlank() && config.model != model) {
             val declared = catalogCache[providerId]?.takeIf { catalogMatches(config, it.config) }?.models?.firstOrNull { it.id == model }
-            dao.saveProvider(config.copy(model = model, reasoningSupported = declared?.reasoningSupport, toolCallsSupported = declared?.toolCalls,
+            val updated = config.copy(model = model, reasoningSupported = declared?.reasoningSupport, toolCallsSupported = declared?.toolCalls,
                 reasoningEffort = "", contextLimit = declared?.contextLimit, reasoningLevels = declared?.reasoningEfforts?.joinToString(",").orEmpty(),
-                inputModalities = declared?.inputModalities?.joinToString(","), chatSupported = declared?.chatSupported))
+                inputModalities = declared?.inputModalities?.joinToString(","), chatSupported = declared?.chatSupported)
+            dao.saveProvider(updated.copy(reasoningEffort = savedEffort(updated)))
         }
         if (stillCurrent()) selectProvider(providerId)
     }
@@ -833,6 +834,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 }
                 catalogJob?.cancel()
                 catalogCache.remove(saved.id)
+                rememberEffort(saved)
                 selectProvider(saved.id)
                 mutableCatalog.value = CatalogState()
                 mutableNotice.value = WorkspaceNotice.PROVIDER_SAVED
@@ -849,6 +851,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch {
             catalogCache.remove(id)
             db.withTransaction { dao.detachProfileProvider(id); dao.detachProjectProvider(id); dao.deleteProvider(id) }
+            val editor = prefs.edit()
+            prefs.all.keys.filter { it.startsWith("reasoning_effort:$id:") }.forEach { editor.remove(it) }
+            editor.apply()
             if (selectedProvider.value == id) {
                 selectedProvider.value = null
                 prefs.edit().remove("provider").apply()
@@ -881,14 +886,15 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             if (modelSelectionRevision != revision || selected.value != chatId) return@launch
             val capability = catalogModel?.reasoningSupport ?: current.reasoningSupported.takeIf { current.model == id }
             val declared = catalogModel?.reasoningEfforts.orEmpty()
-            dao.saveProvider(current.copy(
+            val updated = current.copy(
                 model = id.trim(), reasoningSupported = capability, toolCallsSupported = catalogModel?.toolCalls ?: current.toolCallsSupported.takeIf { current.model == id },
                 contextLimit = catalogModel?.contextLimit ?: current.contextLimit.takeIf { current.model == id },
                 reasoningLevels = catalogModel?.reasoningEfforts?.joinToString(",") ?: current.reasoningLevels.takeIf { current.model == id }.orEmpty(),
                 inputModalities = catalogModel?.inputModalities?.joinToString(",") ?: current.inputModalities.takeIf { current.model == id },
                 chatSupported = catalogModel?.chatSupported ?: current.chatSupported.takeIf { current.model == id },
                 reasoningEffort = if (current.model == id && capability != false && (declared.isEmpty() || current.reasoningEffort in declared)) current.reasoningEffort else "",
-            ))
+            )
+            dao.saveProvider(if (current.model == updated.model) updated else updated.copy(reasoningEffort = savedEffort(updated)))
             if (applyToConversation && modelSelectionRevision == revision && selectedProvider.value == config.id && selected.value == chatId) chatId?.let { dao.assignConversationModel(it, config.id, id.trim()) }
         }
     }
@@ -902,9 +908,24 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         val config = provider.value ?: return
         viewModelScope.launch {
             val current = dao.provider(config.id) ?: return@launch
-            if (effort.isBlank() || effort in reasoningLevels(current)) dao.saveProvider(current.copy(reasoningEffort = effort))
+            if (current.model == config.model && (effort.isBlank() || effort in reasoningLevels(current))) {
+                val updated = current.copy(reasoningEffort = effort)
+                dao.saveProvider(updated)
+                rememberEffort(updated)
+            }
         }
     }
+
+    private fun effortKey(config: ProviderConfig) = "reasoning_effort:${config.id}:${config.model}"
+
+    private fun rememberEffort(config: ProviderConfig) {
+        val editor = prefs.edit()
+        if (config.reasoningEffort.isBlank()) editor.remove(effortKey(config)) else editor.putString(effortKey(config), config.reasoningEffort)
+        editor.apply()
+    }
+
+    private fun savedEffort(config: ProviderConfig): String = prefs.getString(effortKey(config), null)
+        ?.takeIf { it in reasoningLevels(config) }.orEmpty()
 
     fun loadModels(force: Boolean = false) {
         val config = provider.value ?: return
