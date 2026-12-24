@@ -13,6 +13,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 
 internal enum class VoiceDirection { INPUT, OUTPUT }
+internal enum class AutoSpeech(val label: Int) {
+    NEVER(R.string.voice_auto_never), AFTER_DICTATION(R.string.voice_auto_dictation), ALWAYS(R.string.voice_auto_always),
+}
 
 internal data class VoiceEndpoint(val url: String, val model: String, val voice: String, val hasKey: Boolean) {
     companion object {
@@ -39,6 +42,13 @@ internal class VoiceProviders(context: Context) {
     private val mutableOutput = MutableStateFlow(read(VoiceDirection.OUTPUT))
     val input = mutableInput.asStateFlow()
     val output = mutableOutput.asStateFlow()
+    private val mutableAutoSpeech = MutableStateFlow(AutoSpeech.entries.firstOrNull { it.name == prefs.getString("auto_speech", null) } ?: AutoSpeech.AFTER_DICTATION)
+    val autoSpeech = mutableAutoSpeech.asStateFlow()
+
+    fun setAutoSpeech(mode: AutoSpeech) {
+        prefs.edit().putString("auto_speech", mode.name).apply()
+        mutableAutoSpeech.value = mode
+    }
 
     suspend fun save(direction: VoiceDirection, url: String, model: String, voice: String, key: String) {
         require(VoiceEndpoint.valid(url, model) && key.length <= 2048 && voice.length <= 100)

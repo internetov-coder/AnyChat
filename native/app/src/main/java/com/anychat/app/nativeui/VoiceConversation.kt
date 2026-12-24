@@ -46,6 +46,7 @@ internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutpu
     val selected by model.conversationId.collectAsStateWithLifecycle()
     val importing by model.importingAttachments.collectAsStateWithLifecycle()
     val tts by model.voiceProviders.output.collectAsStateWithLifecycle()
+    val autoSpeech by model.voiceProviders.autoSpeech.collectAsStateWithLifecycle()
     val question by model.agentQuestion.collectAsStateWithLifecycle()
     val draftFiles = attachments.filter { it.draftKey == (selected ?: "new") }
     val recordingScope = rememberCoroutineScope()
@@ -131,7 +132,7 @@ internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutpu
                         else {
                             speech.stop(); input.cancel(); playbackFailed = false
                             previousAnswer = latest?.id
-                            if (model.send(draft, false, "")) { pendingSpeech = true; model.updateDraft("") }
+                             if (model.send(draft, false, "")) { pendingSpeech = autoSpeech != AutoSpeech.NEVER; model.updateDraft("") }
                         }
                     }, enabled = busy || (provider?.model?.isNotBlank() == true && !importing && !listening && !processing && (draft.isNotBlank() || draftFiles.isNotEmpty())),
                         modifier = Modifier.fillMaxWidth()) {

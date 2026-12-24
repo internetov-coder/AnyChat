@@ -49,6 +49,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.anychat.app.nativeui.data.Appearance
 import com.anychat.app.nativeui.agent.AgentSettingsScreen
@@ -103,18 +105,27 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val historySearch by model.search.collectAsStateWithLifecycle()
     val draft by model.draft.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val autoSpeech by model.voiceProviders.autoSpeech.collectAsStateWithLifecycle()
+    var dictatedDraft by rememberSaveable { mutableStateOf<String?>(null) }
+    var voiceBaseline by rememberSaveable { mutableStateOf<Long?>(null) }
+    var requestedPlayback by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val appLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val speechScope = rememberCoroutineScope()
     val speech = remember(context, model, speechScope) { SpeechOutput(context, speechScope, model.voiceProviders) }
     DisposableEffect(speech) { onDispose { speech.close() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { requestedPlayback = false; speech.stop() }
     val incomingShare by appearanceModel.incomingShare.collectAsStateWithLifecycle()
     val navigationRequest by appearanceModel.navigationRequest.collectAsStateWithLifecycle()
     val unavailableVoice = stringResource(R.string.voice_unavailable)
     val voiceInput = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!spoken.isNullOrBlank()) model.updateDraft(listOf(draft, spoken).filter { it.isNotBlank() }.joinToString(" "))
+            if (!spoken.isNullOrBlank()) {
+                val combined = listOf(draft, spoken).filter { it.isNotBlank() }.joinToString(" ")
+                dictatedDraft = combined
+                model.updateDraft(combined)
+            }
         }
     }
 
@@ -140,6 +151,17 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val turns = remember(loadedTurns, selected) { loadedTurns.filter { it.conversationId == selected } }
     val live by model.live.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
+    val latestSpeechTurn = turns.firstOrNull { it.role == "assistant" && !it.imageRequest }
+    LaunchedEffect(busy, latestSpeechTurn?.id, latestSpeechTurn?.status, requestedPlayback, speech.available, autoSpeech) {
+        val answer = latestSpeechTurn
+        if (!busy && requestedPlayback && answer != null && answer.id != voiceBaseline && answer.status != "streaming") {
+            if (autoSpeech == AutoSpeech.NEVER || answer.status != "complete" || answer.content.isBlank()) requestedPlayback = false
+            else if (speech.available != null || model.voiceProviders.output.value != null) {
+                requestedPlayback = false
+                speech.speak(answer.id, answer.content, voice = profiles.firstOrNull { it.id == profileId }?.speechVoice)
+            }
+        }
+    }
     val measuredContext by model.contextBytes.collectAsStateWithLifecycle()
     val pageSize by model.loadedPageSize.collectAsStateWithLifecycle()
     val notice by model.notice.collectAsStateWithLifecycle()
@@ -175,6 +197,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         focus.clearFocus()
         markedChats = emptySet()
         if (target == "home") pendingSearchTurn = null
+        if (target != "chat") { requestedPlayback = false; dictatedDraft = null; speech.stop() }
         screen = target
     }
     LaunchedEffect(screen, selected, pendingSearchTurn) {
@@ -446,9 +469,14 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                         onQueue = if (selected != null && !imageMode && draftFiles.isEmpty() && !importing && queuedMessages.size < 8) ({
                             model.queueMessage(draft)
                         }) else null,
-                        onSend = {
-                            if (busy) model.stop()
-                            else if (model.send(draft, imageMode, imageSize)) model.updateDraft("")
+                         onSend = {
+                             if (busy) { requestedPlayback = false; model.stop() }
+                             else if (model.send(draft, imageMode, imageSize)) {
+                                 voiceBaseline = latestSpeechTurn?.id
+                                 requestedPlayback = !imageMode && (autoSpeech == AutoSpeech.ALWAYS || autoSpeech == AutoSpeech.AFTER_DICTATION && dictatedDraft == draft)
+                                 dictatedDraft = null
+                                 model.updateDraft("")
+                             }
                         },
                      )
                      }

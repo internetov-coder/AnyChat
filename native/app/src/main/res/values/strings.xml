@@ -505,4 +505,8 @@
     <string name="checklist_pending">Pending</string>
     <string name="queue_resume">Resume queue</string>
     <string name="profile_voice_hint">Optional override for the speech endpoint in Voice settings.</string>
+    <string name="voice_auto_title">Read replies aloud</string>
+    <string name="voice_auto_never">Never automatically</string>
+    <string name="voice_auto_dictation">After voice input</string>
+    <string name="voice_auto_always">For every new reply</string>
 </resources>

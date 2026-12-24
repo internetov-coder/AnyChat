@@ -18,11 +18,20 @@ import kotlinx.coroutines.launch
 internal fun VoiceSettingsScreen(providers: VoiceProviders, speech: SpeechOutput) {
     val input by providers.input.collectAsStateWithLifecycle()
     val output by providers.output.collectAsStateWithLifecycle()
+    val autoSpeech by providers.autoSpeech.collectAsStateWithLifecycle()
     var editing by rememberSaveable { mutableStateOf<VoiceDirection?>(null) }
     val scope = rememberCoroutineScope()
     val preview = stringResource(R.string.voice_preview_text)
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.voice_provider_detail), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.voice_auto_title), style = MaterialTheme.typography.titleMedium)
+        AutoSpeech.entries.forEach { option ->
+            TextButton(onClick = { providers.setAutoSpeech(option) }) {
+                RadioButton(selected = option == autoSpeech, onClick = null)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(option.label))
+            }
+        }
         VoiceDirection.entries.forEach { direction ->
             val endpoint = if (direction == VoiceDirection.INPUT) input else output
             Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {

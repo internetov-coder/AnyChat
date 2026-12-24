@@ -507,4 +507,8 @@
     <string name="checklist_pending">Ожидает</string>
     <string name="queue_resume">Продолжить очередь</string>
     <string name="profile_voice_hint">Необязательный голос для провайдера озвучивания из настроек.</string>
+    <string name="voice_auto_title">Озвучивать ответы</string>
+    <string name="voice_auto_never">Никогда автоматически</string>
+    <string name="voice_auto_dictation">После голосового ввода</string>
+    <string name="voice_auto_always">Каждый новый ответ</string>
 </resources>
