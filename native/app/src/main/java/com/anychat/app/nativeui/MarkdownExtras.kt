@@ -67,10 +67,10 @@ internal class DetailsTracker {
 }
 
 internal object DetailsBlockFactory : AbstractBlockParserFactory() {
-    override fun tryStart(state: ParserState, matchedBlockParser: MatchedBlockParser): BlockStart {
+    override fun tryStart(state: ParserState, matchedBlockParser: MatchedBlockParser): BlockStart? {
         val line = state.line.content
-        if (state.indent >= 4 || state.nextNonSpaceIndex >= line.length || line[state.nextNonSpaceIndex] != '<') return BlockStart.none()
-        if (!detailsOpening.containsMatchIn(line.subSequence(state.nextNonSpaceIndex, line.length))) return BlockStart.none()
+        if (state.indent >= 4 || state.nextNonSpaceIndex >= line.length || line[state.nextNonSpaceIndex] != '<') return null
+        if (!detailsOpening.containsMatchIn(line.subSequence(state.nextNonSpaceIndex, line.length))) return null
         return BlockStart.of(DetailsBlockParser()).atIndex(state.index)
     }
 }
@@ -81,7 +81,7 @@ private class DetailsBlockParser : AbstractBlockParser() {
     private val content = StringBuilder()
 
     override fun getBlock() = details
-    override fun tryContinue(state: ParserState): BlockContinue = if (tracker.active) BlockContinue.atIndex(state.index) else BlockContinue.none()
+    override fun tryContinue(state: ParserState): BlockContinue? = if (tracker.active) BlockContinue.atIndex(state.index) else null
 
     override fun addLine(line: SourceLine) {
         val text = line.content.toString()
