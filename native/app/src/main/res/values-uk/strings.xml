@@ -506,4 +506,5 @@
     <string name="checklist_working">У роботі</string>
     <string name="checklist_pending">Очікує</string>
     <string name="queue_resume">Продовжити чергу</string>
+    <string name="profile_voice_hint">Необов’язковий голос для провайдера озвучення з налаштувань.</string>
 </resources>

@@ -85,6 +85,7 @@ data class AssistantProfile(
     val maxOutputTokens: Int? = null,
     val badgeShape: String? = null,
     val badgeTone: String? = null,
+    val speechVoice: String? = null,
 ) {
     fun allows(tool: ProfileTool): Boolean = toolMask and tool.bit != 0
 }
@@ -427,7 +428,7 @@ interface ConversationDao {
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class, ChatFolder::class, SavedQueuedMessage::class], version = 17, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class, ChatFolder::class, SavedQueuedMessage::class], version = 18, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -565,8 +566,13 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_queued_messages_chatId ON queued_messages(chatId)")
             }
         }
+        private val migration17To18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE assistant_profiles ADD COLUMN speechVoice TEXT")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14, migration14To15, migration15To16, migration16To17).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14, migration14To15, migration15To16, migration16To17, migration17To18).build()
     }
 }

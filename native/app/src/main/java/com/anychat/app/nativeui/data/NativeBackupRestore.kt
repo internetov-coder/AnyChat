@@ -59,7 +59,8 @@ internal class NativeBackupRestore(private val db: ConversationDatabase, private
                     val preferred = existingProvider(profile.preferredProviderId)
                     dao.saveProfile(profile.copy(id = profiles.getValue(profile.id), preferredProviderId = preferred,
                         toolMask = profile.toolMask and 127,
-                        temperature = profile.temperature?.takeIf { it.isFinite() && it in 0.0..1.0 },
+                         temperature = profile.temperature?.takeIf { it.isFinite() && it in 0.0..1.0 },
+                         speechVoice = profile.speechVoice?.trim()?.takeIf { it.length in 1..100 },
                         maxOutputTokens = profile.maxOutputTokens?.takeIf { it in 1..262144 }))
                 }
                 for (record in archive.usage) dao.insertUsage(record)

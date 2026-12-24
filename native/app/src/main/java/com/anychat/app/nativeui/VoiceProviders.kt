@@ -66,9 +66,9 @@ internal class VoiceProviders(context: Context) {
         return api.transcribe(config(endpoint), key, file, language.substringBefore('-').takeIf { it.length == 2 })
     }
 
-    suspend fun synthesize(input: String): ByteArray {
+    suspend fun synthesize(input: String, preferredVoice: String?): ByteArray {
         val (endpoint, key) = credentials(VoiceDirection.OUTPUT)
-        return api.speak(config(endpoint), key, input, endpoint.voice)
+        return api.speak(config(endpoint), key, input, preferredVoice?.trim()?.takeIf { it.length in 1..100 } ?: endpoint.voice)
     }
 
     private suspend fun credentials(direction: VoiceDirection) = withContext(Dispatchers.IO) {

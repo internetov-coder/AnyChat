@@ -537,7 +537,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                  )
              }
     }
-    if (voicePanel) VoiceConversation(model, speech, turns) { voicePanel = false }
+    if (voicePanel) VoiceConversation(model, speech, turns, profiles.firstOrNull { it.id == profileId }) { voicePanel = false }
     if (folderMoveIds.isNotEmpty()) FolderDestinationDialog(folders, onDismiss = { folderMoveIds = emptySet() }, onMove = { id ->
         model.moveToFolder(folderMoveIds, id)
         folderMoveIds = emptySet()
@@ -1045,7 +1045,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                 Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     if (text.isNotBlank()) IconButton(onClick = {
                         if (speech.playing == turn.id) speech.stop()
-                        else if (!speech.speak(turn.id, text)) Toast.makeText(context, speechUnavailable, Toast.LENGTH_SHORT).show()
+                         else if (!speech.speak(turn.id, text, voice = profile?.speechVoice)) Toast.makeText(context, speechUnavailable, Toast.LENGTH_SHORT).show()
                     }, modifier = Modifier.size(40.dp)) {
                         Icon(if (speech.playing == turn.id) Icons.Default.Close else Icons.Default.PlayArrow,
                             stringResource(if (speech.playing == turn.id) R.string.stop_speaking else R.string.speak_message), Modifier.size(19.dp))

@@ -29,11 +29,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anychat.app.nativeui.data.Turn
+import com.anychat.app.nativeui.data.AssistantProfile
 import com.anychat.app.nativeui.agent.AgentQuestionCard
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
-internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutput, turns: List<Turn>, onDismiss: () -> Unit) {
+internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutput, turns: List<Turn>, profile: AssistantProfile?, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -73,7 +74,7 @@ internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutpu
             if (turn.status != "complete" || turn.content.isBlank()) pendingSpeech = false
             else if (tts != null || speech.available != null) {
                 pendingSpeech = false
-                playbackFailed = !speech.speak(turn.id, turn.content, locale)
+                 playbackFailed = !speech.speak(turn.id, turn.content, locale, profile?.speechVoice)
             }
         }
     }
@@ -96,7 +97,7 @@ internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutpu
                 })
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    AnyChatMark(72.dp)
+                     AnyChatMark(72.dp, profile = profile, working = busy)
                     Text(provider?.model.orEmpty(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(stringResource(status), style = MaterialTheme.typography.titleLarge,
                         color = if (permissionDenied || input.status == VoiceInputStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
@@ -143,7 +144,7 @@ internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutpu
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(answer, style = MaterialTheme.typography.bodyMedium, maxLines = 14)
                             if (!busy && latest != null) FilledTonalButton(onClick = {
-                                if (speech.playing == latest.id) speech.stop() else playbackFailed = !speech.speak(latest.id, answer, locale)
+                                 if (speech.playing == latest.id) speech.stop() else playbackFailed = !speech.speak(latest.id, answer, locale, profile?.speechVoice)
                             }) {
                                 Icon(if (speech.playing == latest.id) Icons.Default.Close else Icons.Default.PlayArrow, null, Modifier.size(19.dp))
                                 Spacer(Modifier.width(6.dp)); Text(stringResource(if (speech.playing == latest.id) R.string.stop_speaking else R.string.speak_message))

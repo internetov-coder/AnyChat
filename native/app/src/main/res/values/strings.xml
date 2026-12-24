@@ -504,4 +504,5 @@
     <string name="checklist_working">In progress</string>
     <string name="checklist_pending">Pending</string>
     <string name="queue_resume">Resume queue</string>
+    <string name="profile_voice_hint">Optional override for the speech endpoint in Voice settings.</string>
 </resources>

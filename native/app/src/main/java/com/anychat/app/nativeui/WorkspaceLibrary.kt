@@ -201,6 +201,7 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
         BackHandler { closeEditor() }
         var name by rememberSaveable(profile.id) { mutableStateOf(profile.name) }
         var instructions by rememberSaveable(profile.id) { mutableStateOf(profile.instructions) }
+        var speechVoice by rememberSaveable(profile.id) { mutableStateOf(profile.speechVoice.orEmpty()) }
         var memory by rememberSaveable(profile.id) { mutableStateOf(profile.memory) }
         var memoryEnabled by rememberSaveable(profile.id) { mutableStateOf(profile.memoryEnabled) }
         var shape by rememberSaveable(profile.id) { mutableStateOf(profile.badgeShape) }
@@ -227,7 +228,8 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
                 Button(onClick = {
                     model.saveProfile(profile.copy(name = name, instructions = instructions, memory = memory, memoryEnabled = memoryEnabled,
                         preferredProviderId = preferredProvider, preferredModel = preferredModel.trim(), toolMask = tools,
-                        temperature = parsedTemperature, maxOutputTokens = parsedMaxOutput, badgeShape = shape, badgeTone = tone))
+                         temperature = parsedTemperature, maxOutputTokens = parsedMaxOutput, badgeShape = shape, badgeTone = tone,
+                         speechVoice = speechVoice.trim().ifBlank { null }))
                     closeEditor()
                 }, enabled = valid && enabled, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text(stringResource(R.string.save)) }
             },
@@ -258,6 +260,8 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
                      OutlinedTextField(instructions, { instructions = it }, label = { Text(stringResource(R.string.profile_instructions)) },
                          modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8)
                      Text(stringResource(R.string.profile_prompt_variables), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                     OutlinedTextField(speechVoice, { speechVoice = it.take(100) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                         label = { Text(stringResource(R.string.voice_voice_id)) }, supportingText = { Text(stringResource(R.string.profile_voice_hint)) })
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.profile_memory_enabled), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         Switch(memoryEnabled, { memoryEnabled = it })
