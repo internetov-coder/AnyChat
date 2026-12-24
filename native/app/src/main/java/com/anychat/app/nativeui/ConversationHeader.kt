@@ -46,11 +46,15 @@ import java.text.NumberFormat
 private enum class HeaderSlot { CHROME, BODY }
 
 @Composable
-internal fun displayedChatModel(provider: ProviderConfig?, images: Boolean): String {
+internal fun displayedChatModel(provider: ProviderConfig?, images: Boolean, videos: Boolean = false): String {
     val model = provider?.let {
-        if (images) it.imageModel.ifBlank {
-            if (it.wireFormat == ProviderFormat.GEMINI) it.model else stringResource(R.string.image_model_default)
-        } else it.model
+        when {
+            videos -> it.videoModel.ifBlank { it.model }
+            images -> it.imageModel.ifBlank {
+                if (it.wireFormat == ProviderFormat.GEMINI) it.model else stringResource(R.string.image_model_default)
+            }
+            else -> it.model
+        }
     }
     return model?.takeIf { it.isNotBlank() } ?: stringResource(R.string.select_model)
 }
@@ -91,6 +95,7 @@ internal fun ConversationHeader(
     live: StateFlow<LiveTurn?>?,
     draft: String,
     privateChat: Boolean,
+    videoInput: Boolean = false,
     canSwitchModel: Boolean,
     onBack: () -> Unit,
     onPickModel: () -> Unit,

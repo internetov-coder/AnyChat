@@ -29,6 +29,7 @@ internal class PreparedAgent(
 )
 
 internal data class AgentImageTool(val destination: String, val availableReference: Boolean, val run: suspend (String, String, Boolean) -> String)
+internal data class AgentVideoTool(val destination: String, val run: suspend (String, Int, String, String) -> String)
 internal data class AgentRevisionContext(val conversationId: String, val turnId: Long)
 
 internal class AgentCoordinator(private val context: Context) {
@@ -123,7 +124,7 @@ internal class AgentCoordinator(private val context: Context) {
 
     suspend fun prepare(prompt: String, toolsAllowed: Boolean, profile: AssistantProfile? = null,
                         memory: ProfileMemoryRepository? = null, imageTool: AgentImageTool? = null,
-                        revisionContext: AgentRevisionContext? = null): PreparedAgent {
+                        videoTool: AgentVideoTool? = null, revisionContext: AgentRevisionContext? = null): PreparedAgent {
         fun allows(tool: ProfileTool) = profile?.allows(tool) != false
         val skills = if (allows(ProfileTool.SKILLS)) dao.activeSkills().take(24) else emptyList()
         val settings = dao.preferences() ?: AgentPreferences()
@@ -164,6 +165,19 @@ internal class AgentCoordinator(private val context: Context) {
                 val edit = args.get("edit_latest")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: false
                 if (!confirm(imageTool.destination, call, description)) ToolOutcome(call.id, call.name, "User declined image generation", failed = true)
                 else ToolOutcome(call.id, call.name, imageTool.run(description, size, edit))
+            }
+        }
+        if (toolsAllowed && videoTool != null) {
+            register(ToolDefinition("generate_video", "Generate a short video using the configured video model. Supports text-to-video and optional image-to-video with one attached image. Video generation can take several minutes and incur a charge; it requires user approval. The video is shown in this chat; do not print a file path or a fake link.",
+                JsonParser.parseString("""{"type":"object","properties":{"prompt":{"type":"string","maxLength":8000},"duration":{"type":"integer","minimum":1,"maximum":15},"aspect_ratio":{"type":"string","enum":["16:9","9:16","1:1","4:3","3:4","3:2","2:3","21:9","5:2"]},"resolution":{"type":"string","enum":["480p","720p","1080p"]}},"required":["prompt"]}""").asJsonObject)) { call, args ->
+                val description = args.str("prompt").orEmpty().trim()
+                require(description.length in 1..8000)
+                val duration = (args.get("duration")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: 8).coerceIn(1, 15)
+                val aspect = args.str("aspect_ratio")?.takeIf { it in setOf("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2") } ?: "16:9"
+                val resolution = args.str("resolution")?.takeIf { it in setOf("480p", "720p", "1080p") } ?: "480p"
+                if (!confirm(videoTool.destination, call, "${description.take(600)}\n\n${duration}s · $aspect · $resolution")) {
+                    ToolOutcome(call.id, call.name, "User declined video generation", failed = true)
+                } else ToolOutcome(call.id, call.name, videoTool.run(description, duration, aspect, resolution))
             }
         }
         if (toolsAllowed) register(ToolDefinition("ask_user", "Pause the reply to ask the user a short clarifying question with 2–6 choices. Continue only after receiving the selected answer or a skip.",

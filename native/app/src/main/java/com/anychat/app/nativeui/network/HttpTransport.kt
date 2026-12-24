@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 internal enum class HttpProfile(val nativeId: Int, val connect: Long, val read: Long, val total: Long = 0, val write: Long = 30) {
     CHAT(0, 20, 90), CATALOG(1, 20, 30, 35), IMAGE(2, 20, 210, 240, 90), AGENT(3, 15, 20, 25), EVENTS(4, 15, 0), GALLERY(5, 12, 20, 35),
+    VIDEO(6, 20, 60, 600),
 }
 
 internal object HttpTransport {

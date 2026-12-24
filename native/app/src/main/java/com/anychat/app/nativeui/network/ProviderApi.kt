@@ -3,6 +3,7 @@ package com.anychat.app.nativeui.network
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.toByteString
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
@@ -27,10 +28,12 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 data class GeneratedImage(val bytes: ByteArray, val model: String?, val usage: TokenUsage, val text: String = "")
+data class GeneratedVideo(val bytes: ByteArray, val model: String?, val duration: Double? = null, val mime: String = "video/mp4")
 
 class ProviderApi {
     private val catalogClient = HttpProfile.CATALOG
     private val imageClient = HttpProfile.IMAGE
+    private val videoClient = HttpProfile.VIDEO
 
     suspend fun models(provider: ProviderConfig, key: String): List<CatalogModel> {
         val request = request(provider, key, endpoint(provider, "models"))
@@ -254,6 +257,64 @@ class ProviderApi {
         return GeneratedImage(bytes, envelope.str("model"), tokens)
     }
 
+    suspend fun generateVideo(provider: ProviderConfig, key: String, prompt: String, durationSeconds: Int,
+                             aspectRatio: String, resolution: String, image: Pair<File, String>? = null): GeneratedVideo {
+        require(prompt.isNotBlank())
+        val model = provider.videoModel.trim().ifBlank { throw ProviderFailure(detail = "Choose a video model") }
+        val duration = durationSeconds.coerceIn(1, 15)
+        val payload = withContext(Dispatchers.Default) {
+            jsonObject {
+                addProperty("model", model)
+                addProperty("prompt", prompt.trim())
+                addProperty("duration", duration)
+                if (image == null) {
+                    if (aspectRatio in listOf("1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2")) addProperty("aspect_ratio", aspectRatio)
+                }
+                if (resolution in listOf("480p", "720p", "1080p")) addProperty("resolution", resolution)
+                if (image != null) {
+                    val (file, mime) = image
+                    require(file.isFile && file.length() <= 20L * 1024 * 1024 && mime.startsWith("image/"))
+                    add("image", jsonObject { addProperty("url", "data:$mime;base64," + file.readBytes().toByteString().base64()) })
+                }
+            }
+        }
+        val start = request(provider, key, endpoint(provider, "videos/generations"), payload)
+        val requestId = execute(start, key, videoClient) { response ->
+            val envelope = JsonParser.parseString(response.bodyRequired().boundedBytes(256 * 1024).toString(Charsets.UTF_8)).obj()
+                ?: throw ProviderFailure(detail = "Invalid video response")
+            envelope.str("request_id") ?: throw ProviderFailure(detail = "Video response has no request id")
+        }
+        var result: JsonObject? = null
+        for (attempt in 0 until MAX_VIDEO_POLLS) {
+            delay(if (attempt == 0) 2_000L else 4_000L)
+            val poll = execute(request(provider, key, endpoint(provider, "videos/$requestId")), key, catalogClient) { response ->
+                JsonParser.parseString(response.bodyRequired().boundedBytes(256 * 1024).toString(Charsets.UTF_8)).obj()
+                    ?: throw ProviderFailure(detail = "Invalid video status response")
+            }
+            when (poll.str("status")?.lowercase()) {
+                "done", "completed", "succeeded" -> { result = poll; break }
+                "failed", "error", "expired" -> {
+                    val error = poll.field("error").obj()
+                    throw ProviderFailure(detail = error.str("message") ?: error.str("code") ?: poll.str("error") ?: "Video generation failed")
+                }
+                "pending", "queued", "running", "in_progress", "processing" -> Unit
+                else -> throw ProviderFailure(detail = poll.str("status") ?: "Unknown video status")
+            }
+        }
+        val done = result ?: throw ProviderFailure(detail = "Video generation timed out")
+        val video = done.field("video").obj()
+        val url = video.str("url")?.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isEmpty() && it.password.isEmpty() }
+            ?: throw ProviderFailure(detail = "Invalid video URL")
+        val bytes = execute(Request.Builder().url(url).header("User-Agent", "AnyChat/2.0").get().build(), "", videoClient) { response ->
+            response.bodyRequired().boundedBytes(MAX_VIDEO_BYTES)
+        }
+        if (bytes.size > MAX_VIDEO_BYTES) throw ProviderFailure(detail = "Video exceeds size limit")
+        val videoDuration = runCatching { video.field("duration")?.asDouble }.getOrNull()
+        return GeneratedVideo(bytes, done.str("model") ?: model, videoDuration, responseMime(video.str("mime_type")))
+    }
+
+    private fun responseMime(value: String?): String = value?.takeIf { it.startsWith("video/") } ?: "video/mp4"
+
     private fun request(provider: ProviderConfig, key: String, url: HttpUrl, body: JsonObject? = null): Request =
         requestBody(provider, key, url, body?.toString()?.toRequestBody(JSON))
 
@@ -311,6 +372,8 @@ class ProviderApi {
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
         private const val MAX_IMAGE_BYTES = 16 * 1024 * 1024
+        private const val MAX_VIDEO_BYTES = 128 * 1024 * 1024
+        private const val MAX_VIDEO_POLLS = 225
 
         private fun geminiPath(model: String, action: String): String {
             val id = model.trim()
@@ -324,7 +387,7 @@ class ProviderApi {
                 ?: throw ProviderFailure(detail = "Invalid provider URL")
             require(url.username.isEmpty() && url.password.isEmpty() && url.fragment == null)
             var base = url.encodedPath.trimEnd('/')
-            listOf("/chat/completions", "/images/generations", "/images/edits", "/audio/transcriptions", "/audio/speech", "/embeddings", "/responses", "/messages", "/models").firstOrNull {
+            listOf("/chat/completions", "/images/generations", "/images/edits", "/videos/generations", "/videos", "/audio/transcriptions", "/audio/speech", "/embeddings", "/responses", "/messages", "/models").firstOrNull {
                 base.endsWith(it)
             }?.let { base = base.removeSuffix(it) }
             return url.newBuilder().encodedPath("$base/$path").build()

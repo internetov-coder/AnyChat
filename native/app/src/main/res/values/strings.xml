@@ -675,4 +675,23 @@
     <string name="files_folders_section">Folders</string>
     <string name="files_all_files">All files</string>
     <string name="files_media_empty">No generated images yet</string>
+    <string name="video_model">Video model</string>
+    <string name="video_model_hint">Grok Imagine or another OpenAI-compatible video model.</string>
+    <string name="video_models">Video</string>
+    <string name="video_mode">Video generation</string>
+    <string name="video_mode_error">Enable video mode, choose a video model and add at most one image. A prompt is required.</string>
+    <string name="video_prompt">Describe the video…</string>
+    <string name="video_image_prompt">Describe how to animate this image…</string>
+    <string name="select_video_model">Choose video model</string>
+    <string name="video_duration">Duration: %1$d s</string>
+    <string name="video_aspect">Aspect ratio: %1$s</string>
+    <string name="video_resolution">Resolution: %1$s</string>
+    <string name="video_duration_label">Duration</string>
+    <string name="video_aspect_label">Aspect ratio</string>
+    <string name="video_resolution_label">Resolution</string>
+    <string name="save_video">Save video</string>
+    <string name="play_video">Play video</string>
+    <string name="video_generating">Generating video…</string>
+    <string name="video_failed">Video generation failed</string>
+    <string name="model_video_output_filter">Video</string>
 </resources>

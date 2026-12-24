@@ -67,6 +67,7 @@ internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, S
     var url by rememberSaveable { mutableStateOf(initial?.baseUrl.orEmpty()) }
     var model by rememberSaveable { mutableStateOf(initial?.model.orEmpty()) }
     var imageModel by rememberSaveable { mutableStateOf(initial?.imageModel.orEmpty()) }
+    var videoModel by rememberSaveable { mutableStateOf(initial?.videoModel.orEmpty()) }
     var contextLimit by rememberSaveable { mutableStateOf(initial?.contextLimit?.toString().orEmpty()) }
     var key by remember { mutableStateOf("") }
     var agent by rememberSaveable { mutableStateOf(initial?.userAgent.orEmpty()) }
@@ -119,13 +120,18 @@ internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, S
                         supportingText = { Text(stringResource(if (format == ProviderFormat.GEMINI) R.string.image_model_gemini_hint else R.string.image_model_hint)) }, singleLine = true,
                         modifier = Modifier.fillMaxWidth())
                 }
+                if (format.supportsVideoGeneration) {
+                    OutlinedTextField(videoModel, { videoModel = it }, label = { Text(stringResource(R.string.video_model)) },
+                        supportingText = { Text(stringResource(R.string.video_model_hint)) }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                }
                 OutlinedTextField(agent, { agent = it }, label = { Text(stringResource(R.string.user_agent)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         }
         Button(
             onClick = {
                 val base = initial ?: ProviderConfig(name = "", baseUrl = "", model = "")
-                onSave(base.copy(name = name, baseUrl = url, model = model, imageModel = imageModel, userAgent = agent, format = format.name,
+                onSave(base.copy(name = name, baseUrl = url, model = model, imageModel = imageModel, videoModel = videoModel, userAgent = agent, format = format.name,
                     apiKeyHeader = header, encryptedKey = if (clearKey) null else base.encryptedKey,
                     reasoningSupported = if (base.model == model && base.wireFormat == format && base.baseUrl == url) base.reasoningSupported else null,
                     toolCallsSupported = if (base.model == model && base.wireFormat == format && base.baseUrl == url) base.toolCallsSupported else null,
@@ -153,7 +159,8 @@ internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, S
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, onAddProvider: () -> Unit, applyToConversation: Boolean = true, initialImageSelection: Boolean = false) {
+internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, onAddProvider: () -> Unit, applyToConversation: Boolean = true,
+                         initialImageSelection: Boolean = false, initialVideoSelection: Boolean = false) {
     val providers by model.providers.collectAsStateWithLifecycle()
     val current by model.provider.collectAsStateWithLifecycle()
     val catalog by model.catalog.collectAsStateWithLifecycle()
@@ -161,21 +168,29 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
     val activeProfile by model.activeProfileId.collectAsStateWithLifecycle()
     var pickerTab by rememberSaveable { mutableStateOf(0) }
     var search by rememberSaveable { mutableStateOf("") }
-    var imageSelection by rememberSaveable { mutableStateOf(initialImageSelection) }
-    var showAll by rememberSaveable(current?.id, imageSelection) { mutableStateOf(false) }
-    var visionOnly by rememberSaveable(current?.id, imageSelection) { mutableStateOf(false) }
-    var reasoningOnly by rememberSaveable(current?.id, imageSelection) { mutableStateOf(false) }
-    var imageOutputOnly by rememberSaveable(current?.id, imageSelection) { mutableStateOf(false) }
-    var manual by rememberSaveable(current?.id, imageSelection) { mutableStateOf(if (imageSelection) current?.imageModel.orEmpty() else current?.model.orEmpty()) }
-    val chosen = if (imageSelection) current?.imageModel else current?.model
+    var mediaSelection by rememberSaveable { mutableStateOf(if (initialVideoSelection) 2 else if (initialImageSelection) 1 else 0) }
+    val imageSelection = mediaSelection == 1
+    val videoSelection = mediaSelection == 2
+    var showAll by rememberSaveable(current?.id, mediaSelection) { mutableStateOf(false) }
+    var visionOnly by rememberSaveable(current?.id, mediaSelection) { mutableStateOf(false) }
+    var reasoningOnly by rememberSaveable(current?.id, mediaSelection) { mutableStateOf(false) }
+    var imageOutputOnly by rememberSaveable(current?.id, mediaSelection) { mutableStateOf(false) }
+    var manual by rememberSaveable(current?.id, mediaSelection) {
+        mutableStateOf(when (mediaSelection) { 2 -> current?.videoModel.orEmpty(); 1 -> current?.imageModel.orEmpty(); else -> current?.model.orEmpty() })
+    }
+    val chosen = when (mediaSelection) { 2 -> current?.videoModel; 1 -> current?.imageModel; else -> current?.model }
     LaunchedEffect(current?.id) {
         current?.let { config ->
-            if (!config.wireFormat.supportsImageGeneration) imageSelection = false
+            if (!config.wireFormat.supportsImageGeneration && mediaSelection == 1) mediaSelection = 0
+            if (!config.wireFormat.supportsVideoGeneration && mediaSelection == 2) mediaSelection = 0
             model.loadModels()
         }
     }
-    val matches = remember(catalog.models, search, imageSelection, showAll, visionOnly, reasoningOnly, imageOutputOnly) {
-        val candidates = if (showAll) catalog.models else if (imageSelection) {
+    val matches = remember(catalog.models, search, mediaSelection, showAll, visionOnly, reasoningOnly, imageOutputOnly) {
+        val candidates = if (showAll) catalog.models else if (videoSelection) {
+            val known = catalog.models.filter { it.videoGeneration == true }
+            if (known.isNotEmpty()) known else catalog.models.filter { it.id.contains("video", true) }
+        } else if (imageSelection) {
             val known = catalog.models.filter { it.imageGeneration == true }
             if (known.isNotEmpty()) known else catalog.models.filter { it.imageGeneration != false }
         } else catalog.models.filter { it.chatSupported != false }
@@ -240,11 +255,19 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 }
                 AssistChip(onClick = onAddProvider, label = { Text(stringResource(R.string.add_provider)) }, leadingIcon = { Icon(Icons.Default.Add, null) })
             }
-            if (current?.wireFormat?.supportsImageGeneration == true) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SegmentedButton(selected = !imageSelection, onClick = { imageSelection = false; search = "" }, shape = SegmentedButtonDefaults.itemShape(0, 2),
-                    label = { Text(stringResource(R.string.chat_models), maxLines = 1, overflow = TextOverflow.Ellipsis) })
-                SegmentedButton(selected = imageSelection, onClick = { imageSelection = true; search = "" }, shape = SegmentedButtonDefaults.itemShape(1, 2),
-                    label = { Text(stringResource(R.string.image_models), maxLines = 1, overflow = TextOverflow.Ellipsis) })
+            val supportsImage = current?.wireFormat?.supportsImageGeneration == true
+            val supportsVideo = current?.wireFormat?.supportsVideoGeneration == true
+            val mediaOptions = buildList {
+                add(0 to R.string.chat_models)
+                if (supportsImage) add(1 to R.string.image_models)
+                if (supportsVideo) add(2 to R.string.video_models)
+            }
+            if (mediaOptions.size > 1) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                mediaOptions.forEachIndexed { index, (value, label) ->
+                    SegmentedButton(selected = mediaSelection == value, onClick = { mediaSelection = value; search = "" },
+                        shape = SegmentedButtonDefaults.itemShape(index, mediaOptions.size),
+                        label = { Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                }
             }
             OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.search_models)) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
@@ -254,7 +277,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 FilterChip(selected = showAll, onClick = { showAll = !showAll }, label = { Text(stringResource(R.string.all_models)) })
                 FilterChip(selected = visionOnly, onClick = { visionOnly = !visionOnly }, label = { Text(stringResource(R.string.model_vision_supported)) })
                 FilterChip(selected = reasoningOnly, onClick = { reasoningOnly = !reasoningOnly }, label = { Text(stringResource(R.string.model_reasoning_filter)) })
-                if (current?.wireFormat?.supportsImageGeneration == true) {
+                if (current?.wireFormat?.supportsImageGeneration == true && !videoSelection) {
                     FilterChip(selected = imageOutputOnly, onClick = { imageOutputOnly = !imageOutputOnly },
                         label = { Text(stringResource(R.string.model_image_output_filter)) })
                 }
@@ -285,7 +308,14 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 items(matches, key = { it.id }) { entry ->
                     val selected = entry.id == chosen
                     Surface(
-                        onClick = { if (imageSelection) model.setImageModel(entry.id) else model.setModel(entry.id, applyToConversation); onDismiss() },
+                        onClick = {
+                            when (mediaSelection) {
+                                1 -> model.setImageModel(entry.id)
+                                2 -> model.setVideoModel(entry.id)
+                                else -> model.setModel(entry.id, applyToConversation)
+                            }
+                            onDismiss()
+                        },
                         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = if (selected) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth(),
@@ -299,6 +329,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                                     if (entry.reasoning) stringResource(R.string.model_reasoning_filter) else null,
                                     if (entry.acceptsImages()) stringResource(R.string.model_vision_supported) else null,
                                     if (entry.imageGeneration == true) stringResource(R.string.model_image_output_filter) else null,
+                                    if (entry.videoGeneration == true) stringResource(R.string.model_video_output_filter) else null,
                                     if (entry.toolCalls == true) stringResource(R.string.model_tools_supported) else null,
                                     entry.contextLimit?.let { stringResource(R.string.context_limit_value, it.toString()) },
                                 )
@@ -312,7 +343,14 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(manual, { manual = it }, label = { Text(stringResource(R.string.model_id)) },
                     modifier = Modifier.weight(1f), singleLine = true)
-                Button(onClick = { if (imageSelection) model.setImageModel(manual) else model.setModel(manual, applyToConversation); onDismiss() }, enabled = current != null && (imageSelection || manual.isNotBlank())) {
+                Button(onClick = {
+                    when (mediaSelection) {
+                        1 -> model.setImageModel(manual)
+                        2 -> model.setVideoModel(manual)
+                        else -> model.setModel(manual, applyToConversation)
+                    }
+                    onDismiss()
+                }, enabled = current != null && (mediaSelection != 0 || manual.isNotBlank())) {
                     Text(stringResource(R.string.save))
                 }
             }

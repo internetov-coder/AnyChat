@@ -44,6 +44,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import android.widget.VideoView
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -229,12 +231,18 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     var settingsParent by rememberSaveable { mutableStateOf(false) }
     var providerParent by rememberSaveable { mutableStateOf("chat") }
     var imageMode by rememberSaveable { mutableStateOf(false) }
+    var videoMode by rememberSaveable { mutableStateOf(false) }
+    var videoSeconds by rememberSaveable { mutableStateOf(8) }
+    var videoAspect by rememberSaveable { mutableStateOf("16:9") }
+    var videoResolution by rememberSaveable { mutableStateOf("480p") }
     var freshImage by rememberSaveable(selected) { mutableStateOf(false) }
     var textAfterImage by rememberSaveable(selected) { mutableStateOf(false) }
     val lastAssistant = turns.firstOrNull { it.role == "assistant" }
     val continuingImage = lastAssistant?.imageRequest == true
     val previousImage = turns.firstOrNull { it.role == "assistant" && it.status == "complete" && it.imagePath != null }
-    val imageInput = provider?.wireFormat?.supportsImageGeneration == true && (imageMode || continuingImage && !textAfterImage)
+    val videoSupported = provider?.wireFormat?.supportsVideoGeneration == true && provider?.videoModel?.isNotBlank() == true
+    val videoInput = videoMode && videoSupported
+    val imageInput = provider?.wireFormat?.supportsImageGeneration == true && (imageMode || continuingImage && !textAfterImage) && !videoInput
     var imageSize by rememberSaveable { mutableStateOf("") }
     val tab = WorkspaceTab.entries.firstOrNull { it.route == screen }
     val ime = WindowInsets.ime
@@ -284,6 +292,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     var profilePicker by rememberSaveable { mutableStateOf(false) }
     var pickerForDefaultProfile by rememberSaveable { mutableStateOf(false) }
     var pickerForImages by rememberSaveable { mutableStateOf(false) }
+    var pickerForVideo by rememberSaveable { mutableStateOf(false) }
     var voicePanel by rememberSaveable { mutableStateOf(false) }
     var assistPanel by rememberSaveable { mutableStateOf(false) }
     val historyDrawer = rememberDrawerState(DrawerValue.Closed)
@@ -293,7 +302,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         if (!inPrivateFlow && !privateBusy) {
             when {
                 request == "tasks" -> navigate("tasks")
-                request == "new_chat" && !importing -> { model.openChat(null); imageMode = false; navigate("chat") }
+                request == "new_chat" && !importing -> { model.openChat(null); imageMode = false; videoMode = false; navigate("chat") }
                 request == "private_chat" && !busy && !importing -> openPrivateChat()
                 request == "voice_chat" -> { imageMode = false; navigate("chat") }
                 request == "floating_prompt" -> {
@@ -360,8 +369,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             if (reported == null) estimated > estimatedCapacity else
                 recent?.contextTrimmed == true && recent.contextSource == contextSource(currentProvider))
     }
-    LaunchedEffect(provider?.wireFormat) {
+    LaunchedEffect(provider?.wireFormat, provider?.videoModel) {
         if (provider?.wireFormat?.supportsImageGeneration != true) imageMode = false
+        if (provider?.wireFormat?.supportsVideoGeneration != true || provider?.videoModel.isNullOrBlank()) videoMode = false
     }
 
     val noticeText = notice?.let {
@@ -381,6 +391,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             WorkspaceNotice.ROOT_UNAVAILABLE -> R.string.root_unavailable
             WorkspaceNotice.FILE_REVERTED -> R.string.file_reverted
             WorkspaceNotice.FILE_REVERT_CONFLICT -> R.string.file_revert_conflict
+            WorkspaceNotice.VIDEO_MODE_ERROR -> R.string.video_mode_error
         })
     }
     LaunchedEffect(noticeText) {
@@ -393,11 +404,16 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     }
     fun pickModel() {
         if (providers.isEmpty()) configureProvider()
-        else { pickerForImages = imageInput && screen == "chat"; picker = true }
+        else {
+            pickerForImages = imageInput && screen == "chat"
+            pickerForVideo = videoInput && screen == "chat"
+            picker = true
+        }
     }
     fun openNewChat() {
         model.openChat(null)
         imageMode = false
+        videoMode = false
         navigate("chat")
     }
     fun openVoice() {
@@ -539,7 +555,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                           provider, contextMeter = contextEstimate.takeIf { current == null }, onConfigure = ::configureProvider,
                          liveContext = if (busy) model.live else null,
                         attachments = draftFiles, importingAttachments = importing,
-                         onAttach = { attachmentPicker.launch(if (imageInput) arrayOf("image/*") else arrayOf("*/*")) }, onRemoveAttachment = model::removeAttachment,
+                         onAttach = { attachmentPicker.launch(if (imageInput || videoInput) arrayOf("image/*") else arrayOf("*/*")) }, onRemoveAttachment = model::removeAttachment,
                          onPasteAttachments = if (!busy && !importing) ({ uris -> model.addAttachments(uris) }) else null,
                          onVoice = {
                              focus.clearFocus()
@@ -551,20 +567,31 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          dictation = dictation,
                         agentEnabled = agentEnabled, onAgent = model::toggleAgent,
                         onEffort = model::setEffort,
-                          onSelectImageModel = { pickerForImages = true; picker = true },
+                          onSelectImageModel = { pickerForImages = true; pickerForVideo = false; picker = true },
                            onPickProfile = if (current == null) ({ pickerForDefaultProfile = false; profilePicker = true }) else null,
                           onOpenVoiceConversation = if (current == null && provider != null && !busy) ::openVoice else null,
                          autoImageReference = previousImage?.imagePath != null && !freshImage && draftFiles.isEmpty(),
                          freshImage = freshImage, onFreshImage = { freshImage = !freshImage },
-                         availableSkills = if (agentEnabled && !imageInput) skills else emptyList(),
-                         onQueue = if (selected != null && !imageInput && draftFiles.isEmpty() && !importing && queuedMessages.size < 8) ({
+                         availableSkills = if (agentEnabled && !imageInput && !videoInput) skills else emptyList(),
+                         videoMode = videoInput,
+                         videoSupported = videoSupported,
+                         onVideoMode = { enabled ->
+                             videoMode = enabled
+                             if (enabled) { imageMode = false; textAfterImage = true; freshImage = false }
+                         },
+                         videoSeconds = videoSeconds, onVideoSeconds = { videoSeconds = it },
+                         videoAspect = videoAspect, onVideoAspect = { videoAspect = it },
+                         videoResolution = videoResolution, onVideoResolution = { videoResolution = it },
+                         onSelectVideoModel = { pickerForImages = false; pickerForVideo = true; picker = true },
+                         onQueue = if (selected != null && !imageInput && !videoInput && draftFiles.isEmpty() && !importing && queuedMessages.size < 8) ({
                             model.queueMessage(draft)
                         }) else null,
                          onSend = {
                              if (busy) { requestedPlayback = false; model.stop() }
-                             else if (model.send(draft, imageInput, imageSize, freshImage)) {
+                             else if (model.send(draft, imageInput, imageSize, freshImage,
+                                     video = videoInput, videoSeconds = videoSeconds, videoAspect = videoAspect, videoResolution = videoResolution)) {
                                  voiceBaseline = latestSpeechTurn?.id
-                                 requestedPlayback = !imageInput && (autoSpeech == AutoSpeech.ALWAYS || autoSpeech == AutoSpeech.AFTER_DICTATION && dictatedDraft == draft)
+                                 requestedPlayback = !imageInput && !videoInput && (autoSpeech == AutoSpeech.ALWAYS || autoSpeech == AutoSpeech.AFTER_DICTATION && dictatedDraft == draft)
                                  freshImage = false
                                  dictatedDraft = null
                                  model.updateDraft("")
@@ -597,7 +624,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          onToggle = { id -> focus.clearFocus(); markedChats = if (id in markedChats) markedChats - id else markedChats + id },
                          onOpen = { chat, turnId ->
                              if (chat.id == selected || !importing) {
-                                 if (chat.id != selected) imageMode = false
+                                 if (chat.id != selected) { imageMode = false; videoMode = false }
                                  model.openChat(chat.id)
                                   pendingSearchTurn = turnId
                                   navigate("chat")
@@ -670,10 +697,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     "tasks" -> TasksScreen(model)
                      "chat" -> ConversationViewport(overlay = headerStyle == ChatHeaderStyle.COMPACT, header = {
                          val activeProfile = profiles.firstOrNull { it.id == profileId }
-                         val displayedModel = displayedChatModel(provider, imageInput)
+                         val displayedModel = displayedChatModel(provider, imageInput, videoInput)
                          ConversationHeader(
                              style = headerStyle, contextDisplay = contextDisplay, chat = current, modelLabel = displayedModel,
-                             contextEstimate = contextEstimate.takeIf { current != null && !imageInput }, live = model.live.takeIf { busy },
+                             videoInput = videoInput,
+                             contextEstimate = contextEstimate.takeIf { current != null && !imageInput && !videoInput }, live = model.live.takeIf { busy },
                              draft = draft, privateChat = false, canSwitchModel = !busy && !importing,
                              onBack = ::back, onPickModel = ::pickModel,
                              onTogglePrivate = if (selected == null && !busy && !importing) ({ openPrivateChat(returnToChat = true) }) else null,
@@ -763,7 +791,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             dismissButton = { TextButton(onClick = { appearanceModel.dismissShare(share.id) }) { Text(stringResource(R.string.cancel)) } })
     }
     approval?.let { request -> key(request.id) { ToolApprovalDialog(request) { model.approveTool(request.id, it) } } }
-     if (picker) ModelPicker(model, onDismiss = { picker = false }, onAddProvider = { picker = false; configureProvider() }, applyToConversation = screen != "private", initialImageSelection = pickerForImages)
+     if (picker) ModelPicker(model, onDismiss = { picker = false }, onAddProvider = { picker = false; configureProvider() }, applyToConversation = screen != "private",
+         initialImageSelection = pickerForImages, initialVideoSelection = pickerForVideo)
      queuedMessages.firstOrNull { it.id == editingQueuedId && it.chatId == selected }?.let { message ->
          var text by rememberSaveable(message.id) { mutableStateOf(message.text) }
          AlertDialog(onDismissRequest = { editingQueuedId = null }, title = { Text(stringResource(R.string.queue_edit)) },
@@ -960,13 +989,25 @@ internal fun Composer(
     liveContext: kotlinx.coroutines.flow.StateFlow<LiveTurn?>? = null,
     onPickProfile: (() -> Unit)? = null,
     onOpenVoiceConversation: (() -> Unit)? = null,
+    videoMode: Boolean = false,
+    videoSupported: Boolean = false,
+    onVideoMode: ((Boolean) -> Unit)? = null,
+    videoSeconds: Int = 8,
+    onVideoSeconds: ((Int) -> Unit)? = null,
+    videoAspect: String = "16:9",
+    onVideoAspect: ((String) -> Unit)? = null,
+    videoResolution: String = "480p",
+    onVideoResolution: ((String) -> Unit)? = null,
+    onSelectVideoModel: (() -> Unit)? = null,
 ) {
     var settingsMenu by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf<String?>(null) }
     val imageSupported = provider?.wireFormat?.supportsImageGeneration == true
+    val videoCapable = provider != null && provider.wireFormat.supportsVideoGeneration && provider.videoModel.isNotBlank()
     val efforts = remember(provider) { provider?.let { com.anychat.app.nativeui.network.reasoningLevels(it) }.orEmpty() }
-    val canSend = provider != null && (imageMode || provider.model.isNotBlank()) &&
-        (draft.isNotBlank() || (!imageMode && attachments.isNotEmpty())) && (!imageMode || imageSupported) && !importingAttachments
+    val canSend = provider != null && (imageMode || videoMode || provider.model.isNotBlank()) &&
+        (draft.isNotBlank() || (!imageMode && !videoMode && attachments.isNotEmpty())) && (!imageMode || imageSupported) &&
+        (!videoMode || videoCapable && draft.isNotBlank()) && !importingAttachments
     val colors = MaterialTheme.colorScheme
     val hasContent = draft.isNotBlank() || attachments.isNotEmpty()
     val listening = dictation?.status == VoiceInputStatus.LISTENING
@@ -1019,16 +1060,20 @@ internal fun Composer(
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
             }
             if (importingAttachments) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp))
-            if (agentEnabled && provider?.toolCallsSupported == false && !imageMode) Text(
+            if (agentEnabled && provider?.toolCallsSupported == false && !imageMode && !videoMode) Text(
                 stringResource(R.string.agent_tool_unsupported), Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (imageMode || agentEnabled) Text(
-                stringResource(if (imageMode) R.string.image_mode else R.string.agent_mode),
+            if (imageMode || videoMode || agentEnabled) Text(
+                stringResource(when { videoMode -> R.string.video_mode; imageMode -> R.string.image_mode; else -> R.string.agent_mode }),
                 modifier = Modifier.padding(start = 14.dp, top = 4.dp), style = MaterialTheme.typography.labelMedium, color = colors.primary,
             )
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                val hint = stringResource(if (imageMode && (autoImageReference || attachments.any { it.kind == "image" })) R.string.image_edit_prompt
-                    else if (imageMode) R.string.image_prompt else R.string.chat_input_hint)
+                val hint = stringResource(when {
+                    videoMode -> if (attachments.any { it.kind == "image" }) R.string.video_image_prompt else R.string.video_prompt
+                    imageMode && (autoImageReference || attachments.any { it.kind == "image" }) -> R.string.image_edit_prompt
+                    imageMode -> R.string.image_prompt
+                    else -> R.string.chat_input_hint
+                })
                 Box {
                      IconButton(onClick = { if (listening || transcribing) dictation?.cancel() else settingsMenu = true }, modifier = Modifier.size(48.dp)) {
                          if (listening || transcribing) Icon(Icons.Default.Close, stringResource(R.string.cancel))
@@ -1044,11 +1089,18 @@ internal fun Composer(
                              enabled = !busy, onClick = { settingsMenu = false; onPickProfile() })
                          if (onOpenVoiceConversation != null) DropdownMenuItem(text = { Text(stringResource(R.string.voice_conversation)) },
                              onClick = { settingsMenu = false; onOpenVoiceConversation() })
-                        if (agentAvailable) DropdownMenuItem(text = { Text(stringResource(R.string.agent_mode)) }, enabled = !busy && !imageMode,
+                        if (agentAvailable) DropdownMenuItem(text = { Text(stringResource(R.string.agent_mode)) }, enabled = !busy && !imageMode && !videoMode,
                             leadingIcon = { if (agentEnabled) Icon(Icons.Default.Check, null) }, onClick = { settingsMenu = false; onAgent(!agentEnabled) })
-                        if (imageSupported || imageMode) DropdownMenuItem(text = { Text(stringResource(R.string.image_mode)) }, enabled = !busy,
+                        if (imageSupported || imageMode) DropdownMenuItem(text = { Text(stringResource(R.string.image_mode)) }, enabled = !busy && !videoMode,
                             leadingIcon = { if (imageMode) Icon(Icons.Default.Check, null) }, onClick = { settingsMenu = false; onImageMode(!imageMode) })
-                        if (!imageMode && efforts.isNotEmpty()) DropdownMenuItem(text = { Text(effortLabel(provider?.reasoningEffort.orEmpty())) },
+                        if (videoSupported || videoMode) DropdownMenuItem(text = { Text(stringResource(R.string.video_mode)) }, enabled = !busy,
+                            leadingIcon = { if (videoMode) Icon(Icons.Default.Check, null) }, onClick = {
+                                settingsMenu = false
+                                val next = !videoMode
+                                onVideoMode?.invoke(next)
+                                if (next) onImageMode(false)
+                            })
+                        if (!imageMode && !videoMode && efforts.isNotEmpty()) DropdownMenuItem(text = { Text(effortLabel(provider?.reasoningEffort.orEmpty())) },
                             enabled = !busy, leadingIcon = { Icon(painterResource(R.drawable.ic_reasoning), null) },
                             onClick = { settingsMenu = false; choosing = "effort" })
                         if (imageMode) {
@@ -1061,7 +1113,17 @@ internal fun Composer(
                             DropdownMenuItem(text = { Text(stringResource(sizeLabel(imageSize))) }, enabled = !busy,
                                 onClick = { settingsMenu = false; choosing = "size" })
                         }
-                         if (!imageMode && contextMeter != null) Box(Modifier.padding(horizontal = 12.dp)) {
+                        if (videoMode) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.select_video_model)) }, enabled = !busy,
+                                onClick = { settingsMenu = false; onSelectVideoModel?.invoke() })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.video_duration, videoSeconds)) }, enabled = !busy,
+                                onClick = { settingsMenu = false; choosing = "video_seconds" })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.video_aspect, videoAspect)) }, enabled = !busy,
+                                onClick = { settingsMenu = false; choosing = "video_aspect" })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.video_resolution, videoResolution)) }, enabled = !busy,
+                                onClick = { settingsMenu = false; choosing = "video_resolution" })
+                        }
+                         if (!imageMode && !videoMode && contextMeter != null) Box(Modifier.padding(horizontal = 12.dp)) {
                               ContextMeter(currentContextMeter(contextMeter, liveContext, draft))
                          }
                         if (hasContent) DropdownMenuItem(text = { Text(stringResource(R.string.voice_input)) }, enabled = !busy,
@@ -1104,13 +1166,30 @@ internal fun Composer(
     }
     choosing?.let { choice ->
         AlertDialog(onDismissRequest = { choosing = null },
+            title = { Text(stringResource(when (choice) {
+                "effort" -> R.string.reasoning_effort; "video_seconds" -> R.string.video_duration_label
+                "video_aspect" -> R.string.video_aspect_label; "video_resolution" -> R.string.video_resolution_label
+                else -> R.string.image_size
+            })) },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                val options = if (choice == "effort") listOf("") + efforts else listOf("", "1024x1024", "1024x1536", "1536x1024")
-                options.forEach { option ->
-                    TextButton(onClick = { choosing = null; if (choice == "effort") onEffort(option) else onImageSize(option) },
-                        enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (choice == "effort") effortLabel(option) else stringResource(sizeLabel(option)))
-                    }
+                val options = when (choice) {
+                    "effort" -> (listOf("") + efforts).map { it to effortLabel(it) }
+                    "video_seconds" -> (listOf(2, 4, 6, 8, 10, 12, 15)).map { it.toString() to stringResource(R.string.video_duration, it) }
+                    "video_aspect" -> listOf("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2").map { it to it }
+                    "video_resolution" -> listOf("480p", "720p", "1080p").map { it to it }
+                    else -> listOf("", "1024x1024", "1024x1536", "1536x1024").map { it to stringResource(sizeLabel(it)) }
+                }
+                options.forEach { (option, label) ->
+                    TextButton(onClick = {
+                        choosing = null
+                        when (choice) {
+                            "effort" -> onEffort(option)
+                            "video_seconds" -> onVideoSeconds?.invoke(option.toIntOrNull() ?: 8)
+                            "video_aspect" -> onVideoAspect?.invoke(option)
+                            "video_resolution" -> onVideoResolution?.invoke(option)
+                            else -> onImageSize(option)
+                        }
+                    }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(label) }
                 }
             } },
             confirmButton = { TextButton(onClick = { choosing = null }) { Text(stringResource(R.string.close)) } },
@@ -1337,11 +1416,12 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
                 }
             }
             turn.imagePath?.let { ImageResult(it, model, onEdit = { if (!busy) onStageImage(it, true) }, onUse = { if (!busy) onStageImage(it, false) }, enabled = !busy) }
+            turn.videoPath?.let { VideoResult(it, model) }
             if (isStreaming && text.isBlank() && reasoning.isBlank() && steps.lastOrNull()?.resultsJson != "[]") {
                 Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     LoadingIndicator(Modifier.size(32.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(if (turn.imageRequest) R.string.image_loading else R.string.generating), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(when { turn.videoRequest -> R.string.video_generating; turn.imageRequest -> R.string.image_loading; else -> R.string.generating }), style = MaterialTheme.typography.bodyMedium)
                 }
             }
             if (turn.status == "stopped") {
@@ -1358,7 +1438,7 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
                             "network" -> R.string.network_failed
                             "attachment_size" -> R.string.attachment_too_large
                             "attachment_unsupported" -> R.string.attachment_unsupported
-                            else -> if (turn.imageRequest) R.string.image_failed else R.string.request_failed
+                            else -> when { turn.videoRequest -> R.string.video_failed; turn.imageRequest -> R.string.image_failed; else -> R.string.request_failed }
                         }), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.titleSmall)
                         turn.error?.substringAfter('|', "")?.takeIf { it.isNotBlank() }?.let {
                             Text(it, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
@@ -1372,7 +1452,7 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
             val thinking = usage?.reasoning ?: turn.reasoningTokens
             val cached = usage?.cached ?: turn.cachedTokens
             val hasUsage = input > 0 || output > 0 || thinking > 0 || cached > 0
-            if (!busy && turn.status != "streaming" && (latest || text.isNotBlank() || turn.status == "failed" || turn.imagePath != null)) {
+            if (!busy && turn.status != "streaming" && (latest || text.isNotBlank() || turn.status == "failed" || turn.imagePath != null || turn.videoPath != null)) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     if (text.isNotBlank()) IconButton(onClick = {
                         if (speech.playing == turn.id) speech.stop()
@@ -1432,6 +1512,49 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
             Text(stringResource(R.string.rewind_chat), color = MaterialTheme.colorScheme.error)
         } }, dismissButton = { TextButton(onClick = { rewinding = false }) { Text(stringResource(R.string.cancel)) } })
 
+}
+
+@Composable
+private fun VideoResult(path: String, model: ConversationViewModel) {
+    val context = LocalContext.current
+    val shareFailed = stringResource(R.string.open_file_failed)
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
+        if (uri != null) model.saveImage(path, uri)
+    }
+    var player by remember(path) { mutableStateOf<VideoView?>(null) }
+    var playing by remember(path) { mutableStateOf(false) }
+    DisposableEffect(path) { onDispose { player?.stopPlayback() } }
+    Card(Modifier.fillMaxWidth().padding(top = 8.dp), shape = MaterialTheme.shapes.large) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentAlignment = Alignment.Center) {
+            AndroidView(factory = { ctx ->
+                VideoView(ctx).apply {
+                    setVideoPath(path)
+                    setOnPreparedListener { media -> media.isLooping = true; media.setVolume(1f, 1f) }
+                    setOnErrorListener { _, _, _ -> playing = false; true }
+                    player = this
+                }
+            }, modifier = Modifier.fillMaxSize())
+            FilledIconButton(onClick = {
+                val view = player ?: return@FilledIconButton
+                if (view.isPlaying) { view.pause(); playing = false } else { view.start(); playing = true }
+            }, modifier = Modifier.size(56.dp)) {
+                Icon(if (playing) Icons.Default.Close else Icons.Default.PlayArrow, stringResource(if (playing) R.string.stop else R.string.play_video))
+            }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = { saver.launch("AnyChat-${File(path).name}") }) { Text(stringResource(R.string.save_video)) }
+            IconButton(onClick = {
+                runCatching {
+                    val file = File(path)
+                    val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
+                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                        type = "video/mp4"; putExtra(Intent.EXTRA_STREAM, uri); clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }, null))
+                }.onFailure { Toast.makeText(context, shareFailed, Toast.LENGTH_SHORT).show() }
+            }) { Icon(Icons.Default.Share, stringResource(R.string.share_message), Modifier.size(20.dp)) }
+        }
+    }
 }
 
 @Composable

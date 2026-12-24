@@ -20,6 +20,7 @@ data class CatalogModel(
     val modalityHints: Set<String> = emptySet(),
     val imageGeneration: Boolean? = null,
     val chatSupported: Boolean? = null,
+    val videoGeneration: Boolean? = null,
 )
 
 data class GenerationOptions(val temperature: Double? = null, val maxOutputTokens: Int? = null) {
@@ -228,13 +229,16 @@ object ProviderProtocol {
             val lower = id.lowercase()
             val knownImage = Regex("(^|[/_-])(gpt-image|dall-e|imagen|flux|stable-diffusion|sdxl|nano-banana)([-/. _]|$)").containsMatchIn(lower) ||
                 lower.contains("gemini") && (lower.contains("-image") || lower.contains("nano-banana"))
-            val imageGeneration = listOf(row.bool("image_generation"), row.bool("supports_image_generation"), capabilities.bool("image_generation"))
+            val imageGeneration = listOf(row.bool("image_generation"), row.bool("supports_image_generation"), capabilities.bool("image_generation"), capabilities.bool("image_output"))
                 .let { flags -> when { false in flags -> false; true in flags -> true; outputs != null -> "image" in outputs; knownImage -> true; else -> null } }
+            val knownVideo = Regex("(^|[/_-])(grok-imagine-video|sora|veo|video|kling|runway)([-/. _]|$)").containsMatchIn(lower)
+            val videoGeneration = listOf(row.bool("video_generation"), row.bool("supports_video_generation"), capabilities.bool("video_generation"), capabilities.bool("video_output"))
+                .let { flags -> when { false in flags -> false; true in flags -> true; outputs != null -> "video" in outputs; knownVideo -> true; else -> null } }
             val knownOther = Regex("(^|[/_-])(embedding|embed|rerank|whisper|tts|text-embedding)([-/. _]|$)").containsMatchIn(lower)
-            val chatSupported = when { outputs != null -> "text" in outputs; row.str("type") in setOf("embedding", "rerank", "image", "audio") -> false
-                knownOther || knownImage -> false; row.str("type") == "chat" -> true; else -> null }
+            val chatSupported = when { outputs != null -> "text" in outputs; row.str("type") in setOf("embedding", "rerank", "image", "audio", "video") -> false
+                knownOther || knownImage || knownVideo -> false; row.str("type") == "chat" -> true; else -> null }
             CatalogModel(id, row.str("display_name") ?: row.str("displayName") ?: id, reasoningSupport == true, tools, reasoningSupport, contextLimit,
-                levels, inputs, hints, imageGeneration, chatSupported)
+                levels, inputs, hints, imageGeneration, chatSupported, videoGeneration)
         }.distinctBy { it.id }
     }
 

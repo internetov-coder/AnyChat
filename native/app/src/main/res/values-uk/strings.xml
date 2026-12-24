@@ -677,4 +677,23 @@
     <string name="files_folders_section">Папки</string>
     <string name="files_all_files">Усі файли</string>
     <string name="files_media_empty">Створених зображень ще немає</string>
+    <string name="video_model">Відеомодель</string>
+    <string name="video_model_hint">Grok Imagine або інша OpenAI-сумісна відеомодель.</string>
+    <string name="video_models">Відео</string>
+    <string name="video_mode">Генерація відео</string>
+    <string name="video_mode_error">Увімкніть режим відео, виберіть відеомодель і додайте не більше одного зображення. Потрібен запит.</string>
+    <string name="video_prompt">Опишіть відео…</string>
+    <string name="video_image_prompt">Опишіть, як оживити зображення…</string>
+    <string name="select_video_model">Вибрати відеомодель</string>
+    <string name="video_duration">Тривалість: %1$d с</string>
+    <string name="video_aspect">Співвідношення сторін: %1$s</string>
+    <string name="video_resolution">Роздільність: %1$s</string>
+    <string name="video_duration_label">Тривалість</string>
+    <string name="video_aspect_label">Співвідношення сторін</string>
+    <string name="video_resolution_label">Роздільність</string>
+    <string name="save_video">Зберегти відео</string>
+    <string name="play_video">Відтворити відео</string>
+    <string name="video_generating">Створюємо відео…</string>
+    <string name="video_failed">Не вдалося створити відео</string>
+    <string name="model_video_output_filter">Відео</string>
 </resources>

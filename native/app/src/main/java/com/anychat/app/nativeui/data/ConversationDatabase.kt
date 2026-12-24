@@ -9,6 +9,7 @@ import java.util.UUID
 
 enum class ProviderFormat { OPENAI, RESPONSES, ANTHROPIC, GEMINI;
     val supportsImageGeneration: Boolean get() = this != ANTHROPIC
+    val supportsVideoGeneration: Boolean get() = this == OPENAI || this == RESPONSES
 }
 
 @Entity(tableName = "providers")
@@ -25,6 +26,7 @@ data class ProviderConfig(
     val reasoningSupported: Boolean? = null,
     val toolCallsSupported: Boolean? = null,
     @ColumnInfo(defaultValue = "''") val imageModel: String = "",
+    @ColumnInfo(defaultValue = "''") val videoModel: String = "",
     val contextLimit: Long? = null,
     @ColumnInfo(defaultValue = "''") val reasoningLevels: String = "",
     val inputModalities: String? = null,
@@ -65,6 +67,10 @@ data class SavedQueuedMessage(@PrimaryKey val id: String, val chatId: String, va
 data class PendingRun(
     @PrimaryKey val chatId: String, val turnId: Long, val prompt: String,
     val imageRequest: Boolean = false, val imageSize: String = "", val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "0") val videoRequest: Boolean = false,
+    @ColumnInfo(defaultValue = "'16:9'") val videoAspect: String = "16:9",
+    @ColumnInfo(defaultValue = "'480p'") val videoResolution: String = "480p",
+    @ColumnInfo(defaultValue = "8") val videoSeconds: Int = 8,
 )
 
 data class HistoryPreview(val conversationId: String, val preview: String?, val matchId: Long?)
@@ -133,6 +139,11 @@ data class Turn(
     val imagePath: String? = null,
     val imageRequest: Boolean = false,
     val imageSize: String = "",
+    val videoPath: String? = null,
+    @ColumnInfo(defaultValue = "0") val videoRequest: Boolean = false,
+    @ColumnInfo(defaultValue = "'16:9'") val videoAspect: String = "16:9",
+    @ColumnInfo(defaultValue = "'480p'") val videoResolution: String = "480p",
+    @ColumnInfo(defaultValue = "8") val videoSeconds: Int = 8,
     val inputTokens: Long = 0,
     val outputTokens: Long = 0,
     val reasoningTokens: Long = 0,
@@ -170,18 +181,25 @@ data class AnswerVariant(
     val contextSource: String? = null,
     val replayJson: String? = null,
     val contextTrimmed: Boolean? = null,
+    val videoPath: String? = null,
+    @ColumnInfo(defaultValue = "0") val videoRequest: Boolean = false,
+    @ColumnInfo(defaultValue = "'16:9'") val videoAspect: String = "16:9",
+    @ColumnInfo(defaultValue = "'480p'") val videoResolution: String = "480p",
+    @ColumnInfo(defaultValue = "8") val videoSeconds: Int = 8,
 ) {
     fun applyTo(turn: Turn) = turn.copy(
         variantIndex = variantIndex, content = content, reasoning = reasoning, status = status,
         model = model, imagePath = imagePath, inputTokens = inputTokens, outputTokens = outputTokens,
         reasoningTokens = reasoningTokens, cachedTokens = cachedTokens, error = error,
         contextTokens = contextTokens, contextSource = contextSource, replayJson = replayJson, contextTrimmed = contextTrimmed,
+        videoPath = videoPath, videoRequest = videoRequest, videoAspect = videoAspect, videoResolution = videoResolution, videoSeconds = videoSeconds,
     )
 
     companion object {
         fun from(turn: Turn) = AnswerVariant(turn.id, turn.variantIndex, turn.content, turn.reasoning, turn.status,
             turn.model, turn.imagePath, turn.inputTokens, turn.outputTokens, turn.reasoningTokens, turn.cachedTokens, turn.error,
-            turn.contextTokens, turn.contextSource, turn.replayJson, turn.contextTrimmed)
+            turn.contextTokens, turn.contextSource, turn.replayJson, turn.contextTrimmed,
+            turn.videoPath, turn.videoRequest, turn.videoAspect, turn.videoResolution, turn.videoSeconds)
     }
 }
 
@@ -460,7 +478,7 @@ interface ConversationDao {
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class, ChatFolder::class, SavedQueuedMessage::class, PendingRun::class], version = 19, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class, ChatFolder::class, SavedQueuedMessage::class, PendingRun::class], version = 20, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -609,8 +627,24 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_pending_runs_chatId ON pending_runs(chatId)")
             }
         }
+        private val migration19To20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE providers ADD COLUMN videoModel TEXT NOT NULL DEFAULT ''")
+                listOf("turns", "answer_variants").forEach { table ->
+                    db.execSQL("ALTER TABLE $table ADD COLUMN videoPath TEXT")
+                    db.execSQL("ALTER TABLE $table ADD COLUMN videoRequest INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("ALTER TABLE $table ADD COLUMN videoAspect TEXT NOT NULL DEFAULT '16:9'")
+                    db.execSQL("ALTER TABLE $table ADD COLUMN videoResolution TEXT NOT NULL DEFAULT '480p'")
+                    db.execSQL("ALTER TABLE $table ADD COLUMN videoSeconds INTEGER NOT NULL DEFAULT 8")
+                }
+                db.execSQL("ALTER TABLE pending_runs ADD COLUMN videoRequest INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE pending_runs ADD COLUMN videoAspect TEXT NOT NULL DEFAULT '16:9'")
+                db.execSQL("ALTER TABLE pending_runs ADD COLUMN videoResolution TEXT NOT NULL DEFAULT '480p'")
+                db.execSQL("ALTER TABLE pending_runs ADD COLUMN videoSeconds INTEGER NOT NULL DEFAULT 8")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14, migration14To15, migration15To16, migration16To17, migration17To18, migration18To19).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14, migration14To15, migration15To16, migration16To17, migration17To18, migration18To19, migration19To20).build()
     }
 }

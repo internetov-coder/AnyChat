@@ -15,6 +15,7 @@ import com.anychat.app.nativeui.agent.SkillMarkdown
 import com.anychat.app.nativeui.agent.McpServer
 import com.anychat.app.nativeui.agent.ToolOutcome
 import com.anychat.app.nativeui.agent.AgentImageTool
+import com.anychat.app.nativeui.agent.AgentVideoTool
 import com.anychat.app.nativeui.agent.AgentRevisionContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -84,7 +85,7 @@ import java.io.File
 import java.util.UUID
 
 data class CatalogState(val loading: Boolean = false, val models: List<CatalogModel> = emptyList(), val failed: Boolean = false, val providerId: String? = null)
-enum class WorkspaceNotice { PROVIDER_SAVED, INVALID_PROVIDER, PROVIDER_DELETED, IMAGE_SAVED, SAVE_FAILED, PROJECT_SAVED, PROFILE_SAVED, CHAT_EXPORTED, ATTACHMENT_FAILED, ATTACHMENT_TOO_LARGE, ATTACHMENT_UNSUPPORTED, IMAGE_MODE_ATTACHMENT_ERROR, ROOT_UNAVAILABLE, FILE_REVERTED, FILE_REVERT_CONFLICT }
+enum class WorkspaceNotice { PROVIDER_SAVED, INVALID_PROVIDER, PROVIDER_DELETED, IMAGE_SAVED, SAVE_FAILED, PROJECT_SAVED, PROFILE_SAVED, CHAT_EXPORTED, ATTACHMENT_FAILED, ATTACHMENT_TOO_LARGE, ATTACHMENT_UNSUPPORTED, IMAGE_MODE_ATTACHMENT_ERROR, ROOT_UNAVAILABLE, FILE_REVERTED, FILE_REVERT_CONFLICT, VIDEO_MODE_ERROR }
 internal data class LegacyImportUiState(val state: ImportState = ImportState.IDLE, val result: LegacyMigrationResult? = null)
 data class LinuxUiState(val installed: Boolean = false, val size: Long? = null, val working: Boolean = false, val output: String = "")
 data class LiveTurn(val id: Long, val text: String = "", val reasoning: String = "", val usage: TokenUsage = TokenUsage(),
@@ -1026,7 +1027,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     val secret = if (newKey.isNotBlank()) vault.encrypt(newKey.trim()) else config.encryptedKey
                     config.copy(
                         name = config.name.trim(), baseUrl = config.baseUrl.trim(),
-                        model = config.model.trim(), userAgent = config.userAgent.trim(), encryptedKey = secret, imageModel = config.imageModel.trim(),
+                        model = config.model.trim(), userAgent = config.userAgent.trim(), encryptedKey = secret, imageModel = config.imageModel.trim(), videoModel = config.videoModel.trim(),
                     ).also { dao.saveProvider(it) }
                 }
                 catalogJob?.cancel()
@@ -1099,6 +1100,11 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun setImageModel(id: String) {
         val providerId = provider.value?.id ?: return
         viewModelScope.launch { dao.provider(providerId)?.let { dao.saveProvider(it.copy(imageModel = id.trim())) } }
+    }
+
+    fun setVideoModel(id: String) {
+        val providerId = provider.value?.id ?: return
+        viewModelScope.launch { dao.provider(providerId)?.let { dao.saveProvider(it.copy(videoModel = id.trim())) } }
     }
 
     fun setEffort(effort: String) {
@@ -1174,25 +1180,32 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         return true
     }
 
-    fun send(input: String, image: Boolean, size: String, freshImage: Boolean = false): Boolean {
-        val sent = startSend(input, image, size, freshImage = freshImage)
+    fun send(input: String, image: Boolean, size: String, freshImage: Boolean = false, video: Boolean = false,
+             videoSeconds: Int = 8, videoAspect: String = "16:9", videoResolution: String = "480p"): Boolean {
+        val sent = startSend(input, image, size, freshImage = freshImage, video = video, videoSeconds = videoSeconds,
+            videoAspect = videoAspect, videoResolution = videoResolution)
         if (sent) queuePaused = false
         return sent
     }
 
-    private fun startSend(input: String, image: Boolean, size: String, queued: SavedQueuedMessage? = null, freshImage: Boolean = false): Boolean {
+    private fun startSend(input: String, image: Boolean, size: String, queued: SavedQueuedMessage? = null, freshImage: Boolean = false,
+                          video: Boolean = false, videoSeconds: Int = 8, videoAspect: String = "16:9", videoResolution: String = "480p"): Boolean {
         val fromQueue = queued != null
         val config = provider.value ?: return false
         val prompt = input.trim()
         val owner = session(selected.value)
         val key = draftKey(selected.value)
         val files = if (fromQueue) emptyList() else stagedAttachments.value.filter { it.draftKey == key }
-        if ((prompt.isBlank() && files.isEmpty()) || (!image && config.model.isBlank()) || owner.busy.value || mutableImporting.value) return false
+        if ((prompt.isBlank() && files.isEmpty()) || (!image && !video && config.model.isBlank()) || owner.busy.value || mutableImporting.value) return false
         if (image && (files.any { it.kind != "image" } || files.size > 4 || prompt.isBlank())) {
             mutableNotice.value = WorkspaceNotice.IMAGE_MODE_ATTACHMENT_ERROR
             return false
         }
-        if (files.sumOf { if (image) it.size else attachmentStore.requestCost(it, config) } > AttachmentStore.MAX_REQUEST_BYTES) {
+        if (video && (prompt.isBlank() || files.size > 1 || files.any { it.kind != "image" } || !config.wireFormat.supportsVideoGeneration || config.videoModel.isBlank())) {
+            mutableNotice.value = WorkspaceNotice.VIDEO_MODE_ERROR
+            return false
+        }
+        if (files.sumOf { if (image || video) it.size else attachmentStore.requestCost(it, config) } > AttachmentStore.MAX_REQUEST_BYTES) {
             mutableNotice.value = WorkspaceNotice.ATTACHMENT_TOO_LARGE
             return false
         }
@@ -1227,11 +1240,13 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     }
                     dao.saveConversation(latest.copy(updatedAt = System.currentTimeMillis(), providerId = config.id, model = config.model,
                          profileId = mutableProfileId.value, draft = if (fromQueue) latest.draft else ""))
-                    val userTurnId = dao.insertTurn(Turn(conversationId = conversation.id, role = "user", content = actualPrompt, imageRequest = image, imageSize = size))
+                    val userTurnId = dao.insertTurn(Turn(conversationId = conversation.id, role = "user", content = actualPrompt, imageRequest = image, imageSize = size,
+                        videoRequest = video, videoAspect = videoAspect, videoResolution = videoResolution, videoSeconds = videoSeconds))
                     if (!fromQueue) dao.attachDraft(key, userTurnId)
                     inheritedImage?.let { dao.insertAttachment(it.copy(draftKey = null, turnId = userTurnId)) }
                     val pending = Turn(conversationId = conversation.id, role = "assistant", status = "streaming",
-                        model = if (image) config.imageModel.ifBlank { null } else config.model, imageRequest = image, imageSize = size)
+                        model = when { video -> config.videoModel.ifBlank { null }; image -> config.imageModel.ifBlank { null }; else -> config.model },
+                        imageRequest = image, imageSize = size, videoRequest = video, videoAspect = videoAspect, videoResolution = videoResolution, videoSeconds = videoSeconds)
                     pending.copy(id = dao.insertTurn(pending)) to actualPrompt
                 } ?: return@launch
                 val (assistant, sentPrompt) = prepared
@@ -1239,7 +1254,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 selected.value = conversation.id
                 moveSession(previousId, conversation.id)
                 prefs.edit().putString("conversation", conversation.id).putBoolean(agentKey(conversation.id), mutableAgentEnabled.value).remove("new_draft").apply()
-                dao.savePendingRun(PendingRun(conversation.id, assistant.id, sentPrompt, image, size))
+                dao.savePendingRun(PendingRun(conversation.id, assistant.id, sentPrompt, image, size, videoRequest = video,
+                    videoAspect = videoAspect, videoResolution = videoResolution, videoSeconds = videoSeconds))
                 markActive(owner)
                 generate(owner, assistant, config, sentPrompt)
             } catch (cancelled: CancellationException) {
@@ -1278,17 +1294,20 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     generateFork(source, config, prompt, owner)
                     return@launch
                 }
+                if (old.videoRequest && (!config.wireFormat.supportsVideoGeneration || config.videoModel.isBlank())) return@launch
                 if (old.imageRequest && !config.wireFormat.supportsImageGeneration) return@launch
-                if (!old.imageRequest && config.model.isBlank()) return@launch
+                if (!old.imageRequest && !old.videoRequest && config.model.isBlank()) return@launch
                 val pending = db.withTransaction {
                     dao.saveVariant(AnswerVariant.from(old))
-                    val next = old.copy(content = "", reasoning = "", imagePath = null, status = "streaming", model = if (old.imageRequest) config.imageModel.ifBlank { null } else config.model,
+                    val next = old.copy(content = "", reasoning = "", imagePath = null, videoPath = null, status = "streaming",
+                        model = when { old.videoRequest -> config.videoModel.ifBlank { null }; old.imageRequest -> config.imageModel.ifBlank { null }; else -> config.model },
                         inputTokens = 0, outputTokens = 0, reasoningTokens = 0, cachedTokens = 0, error = null,
                         variantIndex = old.variantCount, variantCount = old.variantCount + 1, contextTokens = null, contextSource = null, replayJson = null, contextTrimmed = null)
                     dao.updateTurn(next)
                     next
                 }
-                dao.savePendingRun(PendingRun(id, pending.id, prompt, pending.imageRequest, pending.imageSize))
+                dao.savePendingRun(PendingRun(id, pending.id, prompt, pending.imageRequest, pending.imageSize, videoRequest = pending.videoRequest,
+                    videoAspect = pending.videoAspect, videoResolution = pending.videoResolution, videoSeconds = pending.videoSeconds))
                 generate(owner, pending, config, prompt)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1323,8 +1342,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private suspend fun generateFork(source: Turn, config: ProviderConfig, prompt: String, owner: ChatSession) {
+        if (source.videoRequest && (!config.wireFormat.supportsVideoGeneration || config.videoModel.isBlank())) return
         if (source.imageRequest && !config.wireFormat.supportsImageGeneration) return
-        if (!source.imageRequest && config.model.isBlank()) return
+        if (!source.imageRequest && !source.videoRequest && config.model.isBlank()) return
         val original = dao.conversation(source.conversationId) ?: return
         val history = dao.turns(original.id).filter { it.id < source.id }
         val attachments = dao.chatAttachments(original.id).groupBy { it.turnId }
@@ -1343,11 +1363,13 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 for (file in attachments[turn.id].orEmpty()) dao.insertAttachment(file.copy(id = UUID.randomUUID().toString(), turnId = newId))
             }
             val userId = dao.insertTurn(Turn(conversationId = branch.id, role = "user", content = prompt,
-                imageRequest = source.imageRequest, imageSize = source.imageSize))
+                imageRequest = source.imageRequest, imageSize = source.imageSize, videoRequest = source.videoRequest,
+                videoAspect = source.videoAspect, videoResolution = source.videoResolution, videoSeconds = source.videoSeconds))
             for (file in attachments[source.id].orEmpty()) dao.insertAttachment(file.copy(id = UUID.randomUUID().toString(), turnId = userId))
             val answer = Turn(conversationId = branch.id, role = "assistant", status = "streaming",
-                model = if (source.imageRequest) config.imageModel.ifBlank { null } else config.model,
-                imageRequest = source.imageRequest, imageSize = source.imageSize)
+                model = when { source.videoRequest -> config.videoModel.ifBlank { null }; source.imageRequest -> config.imageModel.ifBlank { null }; else -> config.model },
+                imageRequest = source.imageRequest, imageSize = source.imageSize, videoRequest = source.videoRequest,
+                videoAspect = source.videoAspect, videoResolution = source.videoResolution, videoSeconds = source.videoSeconds)
             answer.copy(id = dao.insertTurn(answer))
         }
         try {
@@ -1368,7 +1390,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         moveSession(previousId, branch.id)
         mutableDraft.value = ""
         prefs.edit().putString("conversation", branch.id).putBoolean(agentKey(branch.id), mutableAgentEnabled.value).apply()
-        dao.savePendingRun(PendingRun(branch.id, pending.id, prompt, pending.imageRequest, pending.imageSize))
+        dao.savePendingRun(PendingRun(branch.id, pending.id, prompt, pending.imageRequest, pending.imageSize, videoRequest = pending.videoRequest,
+            videoAspect = pending.videoAspect, videoResolution = pending.videoResolution, videoSeconds = pending.videoSeconds))
         markActive(owner)
         generate(owner, pending, config, prompt)
     }
@@ -1387,9 +1410,18 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         var status = "complete"
         var contextTrimmed = false
         var imageDelivered = false
+        var videoDelivered = false
         try {
             val key = withContext(Dispatchers.IO) { vault.decrypt(config.encryptedKey) }
-            if (pending.imageRequest) {
+            if (pending.videoRequest) {
+                val user = dao.lastUserBefore(pending.conversationId, pending.id)
+                val reference = dao.chatAttachments(pending.conversationId).firstOrNull { it.turnId == user?.id && it.kind == "image" }
+                    ?.let { File(it.path) to it.mime }
+                val generated = api.generateVideo(config, key, prompt, pending.videoSeconds, pending.videoAspect, pending.videoResolution, reference)
+                withContext(NonCancellable + Dispatchers.IO) {
+                    result = result.copy(videoPath = persistVideo(generated.bytes, generated.mime), model = generated.model ?: pending.model)
+                }
+            } else if (pending.imageRequest) {
                 val user = dao.lastUserBefore(pending.conversationId, pending.id)
                 val files = dao.chatAttachments(pending.conversationId).filter { it.turnId == user?.id }
                 val generated = if (files.isEmpty()) api.generateImage(config, key, prompt, pending.imageSize)
@@ -1433,7 +1465,23 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         }
                     }
                 }
-                val prepared = if (enabled) agent.prepare(prompt, config.toolCallsSupported != false, profile, memoryRepository, imageTool,
+                val videoProvider = if (enabled && config.toolCallsSupported != false) {
+                    val available = providers.value.filter { it.wireFormat.supportsVideoGeneration && it.videoModel.isNotBlank() }
+                    available.firstOrNull { it.id == config.id } ?: available.singleOrNull()
+                } else null
+                val videoTool = videoProvider?.let { destination ->
+                    AgentVideoTool("${destination.name} · ${destination.videoModel}") { description, duration, aspect, resolution ->
+                        check(!videoDelivered) { "A video was already created for this reply" }
+                        val secret = if (destination.id == config.id) key else withContext(Dispatchers.IO) { vault.decrypt(destination.encryptedKey) }
+                        val generated = api.generateVideo(destination, secret, description, duration, aspect, resolution)
+                        withContext(NonCancellable) {
+                            result = result.copy(videoPath = withContext(Dispatchers.IO) { persistVideo(generated.bytes, generated.mime) })
+                            videoDelivered = true
+                        }
+                        "Video created and displayed in this chat."
+                    }
+                }
+                val prepared = if (enabled) agent.prepare(prompt, config.toolCallsSupported != false, profile, memoryRepository, imageTool, videoTool,
                     AgentRevisionContext(pending.conversationId, pending.id)) else null
                 activeAgent = prepared
                 val instructions = listOfNotNull(
@@ -1577,7 +1625,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     }
                     if (step == 14) throw ProviderFailure(detail = "Agent step limit reached")
                 }
-                if (collector.snapshot().text.isBlank() && collector.snapshot().reasoning.isBlank() && !imageDelivered) throw ProviderFailure(detail = "Empty response")
+                if (collector.snapshot().text.isBlank() && collector.snapshot().reasoning.isBlank() && !imageDelivered && !videoDelivered) throw ProviderFailure(detail = "Empty response")
             }
         } catch (cancelled: CancellationException) {
             status = "stopped"
@@ -1601,17 +1649,17 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 content = snapshot.text, reasoning = snapshot.reasoning, status = status,
                 inputTokens = snapshot.usage.input ?: 0, outputTokens = snapshot.usage.output ?: 0,
                 reasoningTokens = snapshot.usage.reasoning ?: 0, cachedTokens = snapshot.usage.cached ?: 0,
-                contextTokens = if (!pending.imageRequest) snapshot.requestUsage.input?.let { input -> safeTokenSum(input, snapshot.requestUsage.output ?: 0) } else null,
-                contextSource = if (!pending.imageRequest) contextSource(config) else null,
-                replayJson = if (!pending.imageRequest && status == "complete") encodeReplay(collector.replayItems()) else null,
-                contextTrimmed = if (!pending.imageRequest) contextTrimmed else null,
+                contextTokens = if (!pending.imageRequest && !pending.videoRequest) snapshot.requestUsage.input?.let { input -> safeTokenSum(input, snapshot.requestUsage.output ?: 0) } else null,
+                contextSource = if (!pending.imageRequest && !pending.videoRequest) contextSource(config) else null,
+                replayJson = if (!pending.imageRequest && !pending.videoRequest && status == "complete") encodeReplay(collector.replayItems()) else null,
+                contextTrimmed = if (!pending.imageRequest && !pending.videoRequest) contextTrimmed else null,
             )
             withContext(NonCancellable) {
                 runCatching { dao.deletePendingRun(pending.conversationId) }
                 db.withTransaction {
                     dao.updateTurn(result)
                     if (result.variantCount > 1) dao.saveVariant(AnswerVariant.from(result))
-                    UsageRecord.from(config, if (pending.imageRequest) result.model ?: config.imageModel else config.model, snapshot.usage)?.let { dao.insertUsage(it) }
+                    UsageRecord.from(config, when { pending.videoRequest -> result.model ?: config.videoModel; pending.imageRequest -> result.model ?: config.imageModel; else -> config.model }, snapshot.usage)?.let { dao.insertUsage(it) }
                 }
                 if (!foreground && mutableResponseNotifications.value && status != "stopped") {
                     runCatching { ResponseNotifications.post(getApplication<Application>(), pending.conversationId, status == "complete") }
@@ -1876,6 +1924,20 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun dismissNotice() { mutableNotice.value = null }
+
+    private fun persistVideo(bytes: ByteArray, mime: String): String {
+        require(bytes.isNotEmpty() && bytes.size <= 128 * 1024 * 1024) { "Invalid video size" }
+        val extension = if (mime.contains("webm", true)) "webm" else "mp4"
+        val directory = File(getApplication<Application>().filesDir, "generated").apply { mkdirs() }
+        val file = File(directory, "${UUID.randomUUID()}.$extension")
+        try {
+            file.writeBytes(bytes)
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
+        return file.absolutePath
+    }
 
     private fun persistImage(bytes: ByteArray): String {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }

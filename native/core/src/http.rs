@@ -42,10 +42,11 @@ static IMAGE: LazyLock<Result<Client, reqwest::Error>> = LazyLock::new(|| client
 static AGENT: LazyLock<Result<Client, reqwest::Error>> = LazyLock::new(|| client(15, 20, 25));
 static EVENTS: LazyLock<Result<Client, reqwest::Error>> = LazyLock::new(|| client(15, 0, 0));
 static GALLERY: LazyLock<Result<Client, reqwest::Error>> = LazyLock::new(|| client(12, 20, 35));
+static VIDEO: LazyLock<Result<Client, reqwest::Error>> = LazyLock::new(|| client(20, 60, 600));
 
 fn client_for(profile: i32) -> Result<&'static Client, ()> {
     let selected = match profile {
-        0 => &*CHAT, 1 => &*CATALOG, 2 => &*IMAGE, 3 => &*AGENT, 4 => &*EVENTS, 5 => &*GALLERY,
+        0 => &*CHAT, 1 => &*CATALOG, 2 => &*IMAGE, 3 => &*AGENT, 4 => &*EVENTS, 5 => &*GALLERY, 6 => &*VIDEO,
         _ => return Err(()),
     };
     selected.as_ref().map_err(|_| ())
