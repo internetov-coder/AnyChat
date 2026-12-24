@@ -936,6 +936,11 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
     val speechUnavailable = stringResource(R.string.speech_unavailable)
     val isStreaming = turn.status == "streaming" && busy
     val text = if (turn.status == "streaming") live?.text ?: turn.content else turn.content
+    val quoteMessage = {
+        val source = text.trim().take(4000).lineSequence().joinToString("\n") { "> $it" }
+        val draft = model.draft.value
+        model.updateDraft(if (draft.isBlank()) "$source\n\n" else "${draft.trimEnd()}\n\n$source\n\n")
+    }
     val reasoning = if (turn.status == "streaming") live?.reasoning ?: turn.reasoning else turn.reasoning
     var expanded by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -951,8 +956,11 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                     if (text.isNotBlank()) SelectionContainer { Text(text, style = MaterialTheme.typography.bodyLarge) }
                 }
             }
-            if (!busy) IconButton(onClick = { editing = true }, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.Edit, stringResource(R.string.edit_message), Modifier.size(16.dp))
+            if (!busy) Row {
+                if (text.isNotBlank()) QuoteMessageButton(quoteMessage)
+                IconButton(onClick = { editing = true }, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Default.Edit, stringResource(R.string.edit_message), Modifier.size(16.dp))
+                }
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -1040,6 +1048,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                             stringResource(if (speech.playing == turn.id) R.string.stop_speaking else R.string.speak_message), Modifier.size(19.dp))
                     }
                     if (text.isNotBlank()) {
+                        QuoteMessageButton(quoteMessage)
                         IconButton(onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             clipboard.setPrimaryClip(ClipData.newPlainText("AnyChat", text))
@@ -1074,6 +1083,13 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
             dismissButton = { TextButton(onClick = { editing = false }) { Text(stringResource(R.string.cancel)) } })
     }
 
+}
+
+@Composable
+private fun QuoteMessageButton(onQuote: () -> Unit) {
+    IconButton(onClick = onQuote, modifier = Modifier.size(40.dp)) {
+        Icon(painterResource(R.drawable.ic_quote), stringResource(R.string.quote_message), Modifier.size(18.dp))
+    }
 }
 
 @Composable

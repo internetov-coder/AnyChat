@@ -499,4 +499,5 @@
         <item quantity="many">%d дій</item>
         <item quantity="other">%d дій</item>
     </plurals>
+    <string name="quote_message">Цитувати в чернетці</string>
 </resources>

@@ -497,4 +497,5 @@
         <item quantity="one">%d action</item>
         <item quantity="other">%d actions</item>
     </plurals>
+    <string name="quote_message">Quote in draft</string>
 </resources>
