@@ -130,6 +130,7 @@ internal fun PrivateChatScreen(model: PrivateChatViewModel, provider: ProviderCo
                 }) }.onFailure { scope.launch { snackbar.showSnackbar(unavailable) } }
              }, agentEnabled = false, onAgent = {}, onEffort = onEffort, onSend = { if (busy) model.stop() else if (model.send(provider, imageMode, imageSize, freshImage)) freshImage = false },
              agentAvailable = false, onSelectImageModel = onSelectImageModel, freshImage = freshImage,
+             onPasteAttachments = if (!busy && !importing) model::addAttachments else null,
              autoImageReference = previousImage != null && !freshImage && files.isEmpty(), onFreshImage = { freshImage = !freshImage })
     }
 }

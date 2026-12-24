@@ -12,6 +12,10 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.content.ReceiveContentListener
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -514,6 +518,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          provider, contextMeter = contextMeter, onConfigure = ::configureProvider,
                         attachments = draftFiles, importingAttachments = importing,
                          onAttach = { attachmentPicker.launch(if (imageInput) arrayOf("image/*") else arrayOf("*/*")) }, onRemoveAttachment = model::removeAttachment,
+                         onPasteAttachments = if (!busy && !importing) ({ uris -> model.addAttachments(uris) }) else null,
                          onVoice = {
                              if (model.voiceProviders.input.value != null) { focus.clearFocus(); voicePanel = true }
                              else runCatching { voiceInput.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -822,7 +827,7 @@ private fun ChatWelcome(title: String?, noProvider: Boolean, typedCharacters: In
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun Composer(
     draft: String, onDraft: (String) -> Unit, busy: Boolean,
@@ -837,6 +842,7 @@ internal fun Composer(
     freshImage: Boolean = false,
     onFreshImage: (() -> Unit)? = null,
     availableSkills: List<Skill> = emptyList(),
+    onPasteAttachments: ((List<android.net.Uri>) -> Unit)? = null,
 ) {
     var settingsMenu by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf<String?>(null) }
@@ -848,6 +854,19 @@ internal fun Composer(
     val hasContent = draft.isNotBlank() || attachments.isNotEmpty()
     val action = when { busy -> ComposerAction.STOP; hasContent -> ComposerAction.SEND; else -> ComposerAction.VOICE }
     val suggestions = remember(draft, availableSkills) { SkillMarkdown.suggestedCommands(draft, availableSkills) }
+    val pasteHandler by rememberUpdatedState(onPasteAttachments)
+    val paste = remember {
+        ReceiveContentListener { transferred ->
+            val handler = pasteHandler ?: return@ReceiveContentListener transferred
+            val images = mutableListOf<android.net.Uri>()
+            val remainder = transferred.consume { item ->
+                val uri = item.uri?.takeIf { it.scheme == "content" && item.text == null && images.size < 4 }
+                if (uri != null) { images.add(uri); true } else false
+            }
+            if (images.isNotEmpty()) handler(images)
+            remainder
+        }
+    }
     val skillHaptics = workspaceHaptic()
     val toolsAngle by animateFloatAsState(if (settingsMenu) 18f else 0f, spring(dampingRatio = .67f, stiffness = 520f), label = "Attachment button")
     Surface(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -911,7 +930,7 @@ internal fun Composer(
                             onClick = { settingsMenu = false; onVoice() })
                     }
                 }
-                BasicTextField(draft, onDraft, modifier = Modifier.weight(1f), maxLines = 5,
+                 BasicTextField(draft, onDraft, modifier = Modifier.weight(1f).contentReceiver(paste), maxLines = 5,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
                     decorationBox = { input ->
                         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
