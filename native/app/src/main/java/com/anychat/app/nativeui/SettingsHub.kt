@@ -25,6 +25,7 @@ internal fun SettingsHub(bottomSpace: Dp, onOpen: (String) -> Unit) {
     val items = listOf(
         SettingDestination("providers", R.string.provider_settings, R.string.settings_providers_summary, Icons.Default.Settings),
         SettingDestination("chat_settings", R.string.chat_settings, R.string.chat_settings_summary, Icons.Default.Notifications),
+        SettingDestination("voice_settings", R.string.voice_settings, R.string.voice_provider_detail, Icons.Default.PlayArrow),
         SettingDestination("appearance", R.string.appearance, R.string.settings_appearance_summary, Icons.Default.FavoriteBorder),
         SettingDestination("agent", R.string.agent_tools, R.string.settings_agent_summary, Icons.Default.Settings),
         SettingDestination("usage", R.string.usage_title, R.string.usage_settings_summary, Icons.Default.Info),

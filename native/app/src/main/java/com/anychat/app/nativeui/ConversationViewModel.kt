@@ -90,6 +90,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     private val agent = AgentCoordinator(application)
     private val taskScheduler = TaskScheduler(application)
     private val prefs = application.getSharedPreferences("native_workspace", Application.MODE_PRIVATE)
+    internal val voiceProviders = VoiceProviders(application)
     private var foreground = true
     private val mutableResponseNotifications = MutableStateFlow(prefs.getBoolean("response_notifications", false))
     val responseNotifications = mutableResponseNotifications.asStateFlow()

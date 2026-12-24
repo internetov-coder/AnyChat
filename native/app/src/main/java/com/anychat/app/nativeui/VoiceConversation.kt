@@ -43,8 +43,10 @@ internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutpu
     val attachments by model.stagedAttachments.collectAsStateWithLifecycle()
     val selected by model.conversationId.collectAsStateWithLifecycle()
     val importing by model.importingAttachments.collectAsStateWithLifecycle()
+    val tts by model.voiceProviders.output.collectAsStateWithLifecycle()
     val draftFiles = attachments.filter { it.draftKey == (selected ?: "new") }
-    val input = remember(context, model) { NativeSpeechInput(context) { spoken ->
+    val recordingScope = rememberCoroutineScope()
+    val input = remember(context, model, recordingScope) { NativeSpeechInput(context, recordingScope, model.voiceProviders) { spoken ->
         model.updateDraft(listOf(model.draft.value, spoken).filter(String::isNotBlank).joinToString(" "))
     } }
     var permissionDenied by remember { mutableStateOf(false) }
@@ -63,11 +65,11 @@ internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutpu
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); input.cancel(); speech.stop() }
     }
-    LaunchedEffect(busy, latest?.id, latest?.status, pendingSpeech, speech.available) {
+    LaunchedEffect(busy, latest?.id, latest?.status, pendingSpeech, speech.available, tts) {
         val turn = latest
         if (!busy && pendingSpeech && turn != null && turn.id != previousAnswer && turn.status != "streaming") {
             if (turn.status != "complete" || turn.content.isBlank()) pendingSpeech = false
-            else if (speech.available != null) {
+            else if (tts != null || speech.available != null) {
                 pendingSpeech = false
                 playbackFailed = !speech.speak(turn.id, turn.content, locale)
             }
@@ -145,7 +147,7 @@ internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutpu
                             }
                         }
                     }
-                    if (playbackFailed) Text(stringResource(R.string.speech_unavailable), color = MaterialTheme.colorScheme.error)
+                     if (playbackFailed || speech.networkFailed) Text(stringResource(R.string.speech_unavailable), color = MaterialTheme.colorScheme.error)
                 }
             }
         }

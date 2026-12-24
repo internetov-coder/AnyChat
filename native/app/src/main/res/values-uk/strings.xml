@@ -480,4 +480,14 @@
     <string name="queue_message">Додати повідомлення до черги</string>
     <string name="queued_messages">У черзі</string>
     <string name="queue_remove">Вилучити з черги</string>
+    <string name="voice_settings">Голос</string>
+    <string name="voice_provider_detail">Виберіть окремі OpenAI-сумісні адреси розпізнавання й озвучення. Аудіо або текст надсилаються лише під час використання цієї функції.</string>
+    <string name="voice_configure">Налаштувати адресу</string>
+    <string name="voice_use_android">Використовувати Android</string>
+    <string name="voice_base_url">Базова URL-адреса</string>
+    <string name="voice_model_id">Ідентифікатор моделі</string>
+    <string name="voice_voice_id">Ідентифікатор голосу</string>
+    <string name="voice_api_key">Ключ API (необов’язково)</string>
+    <string name="voice_preview">Послухати голос</string>
+    <string name="voice_preview_text">Привіт! Ось як звучить AnyChat.</string>
 </resources>

@@ -36,17 +36,8 @@ internal fun AgentTimeline(steps: List<AgentStep>, active: Boolean) {
             calls.forEach { call ->
                 key(call.id) {
                     val outcome = results[call.id]
-                    if (call.name == "ask_user") {
-                        if (outcome != null && !outcome.failed) {
-                            val options = remember(call.arguments) { runCatching { QuestionOptions.parse(com.google.gson.JsonParser.parseString(call.arguments).asJsonObject) }.getOrNull() }
-                            val answer = remember(outcome.output) { runCatching { com.google.gson.JsonParser.parseString(outcome.output).asJsonObject.get("answer")?.asString }.getOrNull() }
-                            if (options != null) Column(Modifier.padding(vertical = 6.dp)) {
-                                Text(options.question, style = MaterialTheme.typography.labelLarge)
-                                Text(answer ?: stringResource(R.string.agent_question_skip), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        return@key
-                    }
+                    if (call.name == "ask_user") SavedQuestion(call.arguments, outcome)
+                    else {
                     val pending = outcome == null && active && step.step == steps.lastOrNull()?.step
                     var details by rememberSaveable { mutableStateOf(false) }
                     Surface(onClick = { details = !details },
@@ -85,11 +76,31 @@ internal fun AgentTimeline(steps: List<AgentStep>, active: Boolean) {
                             }
                         }
                     }
+                    }
                 }
             }
         } }
     }
 }
+
+@Composable
+private fun SavedQuestion(arguments: String, outcome: ToolOutcome?) {
+    if (outcome == null || outcome.failed) return
+    val options = remember(arguments) { parseSavedQuestion(arguments) } ?: return
+    val answer = remember(outcome.output) { parseSavedAnswer(outcome.output) }
+    Column(Modifier.padding(vertical = 6.dp)) {
+        Text(options.question, style = MaterialTheme.typography.labelLarge)
+        Text(answer ?: stringResource(R.string.agent_question_skip), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun parseSavedQuestion(arguments: String) = runCatching {
+    QuestionOptions.parse(com.google.gson.JsonParser.parseString(arguments).asJsonObject)
+}.getOrNull()
+
+private fun parseSavedAnswer(output: String) = runCatching {
+    com.google.gson.JsonParser.parseString(output).asJsonObject.get("answer")?.asString
+}.getOrNull()
 
 @Composable
 internal fun AgentQuestionCard(question: AgentQuestion, onAnswer: (Int?) -> Unit) {

@@ -49,6 +49,32 @@ class ProviderApi {
         }
     }
 
+    internal suspend fun transcribe(provider: ProviderConfig, key: String, recording: File, language: String?): String {
+        require(recording.length() in 1..8_000_000)
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("model", provider.model)
+            .addFormDataPart("file", "recording.m4a", recording.asRequestBody("audio/mp4".toMediaType()))
+            .apply { language?.takeIf { it.isNotBlank() }?.let { addFormDataPart("language", it) } }.build()
+        return execute(requestBody(provider, key, endpoint(provider, "audio/transcriptions"), body), key) { response ->
+            JsonParser.parseString(response.bodyRequired().boundedBytes(256 * 1024).toString(Charsets.UTF_8))
+                .obj().str("text")?.trim()?.takeIf { it.isNotEmpty() }?.take(32_000) ?: throw ProviderFailure(detail = "Empty transcript")
+        }
+    }
+
+    internal suspend fun speak(provider: ProviderConfig, key: String, input: String, voice: String): ByteArray {
+        val body = jsonObject {
+            addProperty("model", provider.model)
+            addProperty("input", input)
+            addProperty("voice", voice)
+            addProperty("response_format", "mp3")
+        }
+        val request = request(provider, key, endpoint(provider, "audio/speech"), body).newBuilder().header("Accept", "audio/mpeg").build()
+        return execute(request, key) { response ->
+            if (response.body?.contentType()?.subtype?.contains("json", ignoreCase = true) == true) throw ProviderFailure(detail = "Expected speech audio")
+            response.bodyRequired().boundedBytes(8 * 1024 * 1024).takeIf { it.isNotEmpty() } ?: throw ProviderFailure(detail = "Empty speech audio")
+        }
+    }
+
     suspend fun chat(provider: ProviderConfig, key: String, messages: List<PromptMessage>, onUpdate: (StreamUpdate) -> Unit): List<ModelToolCall> =
         chat(provider, key, messages, emptyList(), onUpdate)
 
@@ -284,7 +310,7 @@ class ProviderApi {
                 ?: throw ProviderFailure(detail = "Invalid provider URL")
             require(url.username.isEmpty() && url.password.isEmpty() && url.fragment == null)
             var base = url.encodedPath.trimEnd('/')
-            listOf("/chat/completions", "/images/generations", "/images/edits", "/responses", "/messages", "/models").firstOrNull {
+            listOf("/chat/completions", "/images/generations", "/images/edits", "/audio/transcriptions", "/audio/speech", "/responses", "/messages", "/models").firstOrNull {
                 base.endsWith(it)
             }?.let { base = base.removeSuffix(it) }
             return url.newBuilder().encodedPath("$base/$path").build()

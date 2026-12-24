@@ -15,10 +15,34 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.TimeUnit
+import java.io.File
 
 class ProviderApiTest {
     private fun MockWebServer.config(format: ProviderFormat = ProviderFormat.OPENAI) =
         ProviderConfig(name = "Fixture", baseUrl = url("/v1").toString(), model = "sample", format = format.name, userAgent = "AnyChat-test")
+
+    @Test fun voiceUsesSeparateRoutesAndPayloads() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"text":"Bonjour"}"""))
+            server.enqueue(MockResponse().setHeader("Content-Type", "audio/mpeg").setBody("fixture-audio"))
+            val recording = File.createTempFile("voice-fixture-", ".m4a")
+            try {
+                recording.writeText("fixture-recording")
+                val api = ProviderApi()
+                val config = server.config().copy(baseUrl = server.url("/v1/audio/transcriptions").toString())
+                assertEquals("Bonjour", api.transcribe(config, "stt-key", recording, "fr"))
+                assertEquals("fixture-audio", api.speak(config, "tts-key", "Bonjour", "alloy").toString(Charsets.UTF_8))
+                val stt = server.takeRequest(2, TimeUnit.SECONDS)!!
+                assertEquals("/v1/audio/transcriptions", stt.path)
+                assertEquals("Bearer stt-key", stt.getHeader("Authorization"))
+                assertTrue(stt.body.readUtf8().contains("fixture-recording"))
+                val tts = server.takeRequest(2, TimeUnit.SECONDS)!!
+                assertEquals("/v1/audio/speech", tts.path)
+                assertEquals("Bearer tts-key", tts.getHeader("Authorization"))
+                assertEquals("alloy", JsonParser.parseString(tts.body.readUtf8()).asJsonObject.get("voice").asString)
+            } finally { recording.delete() }
+        }
+    }
 
     @Test fun catalogSendsAuthorizationAndCustomUserAgent() = runBlocking {
         MockWebServer().use { server ->

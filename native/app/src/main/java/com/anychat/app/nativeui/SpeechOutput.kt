@@ -1,6 +1,8 @@
 package com.anychat.app.nativeui
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -9,8 +11,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.Locale
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-internal class SpeechOutput(context: Context) {
+internal class SpeechOutput(private val context: Context, private val scope: CoroutineScope, private val providers: VoiceProviders) {
     private val main = Handler(Looper.getMainLooper())
     private var engine: TextToSpeech? = null
     var available by mutableStateOf<Boolean?>(null)
@@ -20,6 +29,12 @@ internal class SpeechOutput(context: Context) {
     var playing by mutableStateOf<Long?>(null)
         private set
     private var lastUtterance = ""
+    private var remoteJob: Job? = null
+    private var player: MediaPlayer? = null
+    private var remoteFile: File? = null
+    private var revision = 0L
+    var networkFailed by mutableStateOf(false)
+        private set
 
     init {
         engine = TextToSpeech(context.applicationContext) { status ->
@@ -42,6 +57,34 @@ internal class SpeechOutput(context: Context) {
     }
 
     fun speak(id: Long, text: String, language: Locale = defaultLocale): Boolean {
+        if (text.isBlank() || closed) return false
+        if (providers.output.value != null) {
+            stop()
+            networkFailed = false
+            val current = revision
+            playing = id
+            remoteJob = scope.launch {
+                try {
+                    for (piece in splitText(text, 3000)) {
+                        val bytes = providers.synthesize(piece)
+                        val file = File.createTempFile("voice-output-", ".mp3", context.cacheDir)
+                        remoteFile = file
+                        try {
+                            withContext(Dispatchers.IO) { file.writeBytes(bytes) }
+                            if (current != revision) break
+                            playRemoteChunk(file)
+                        } finally {
+                            file.delete()
+                            if (remoteFile === file) remoteFile = null
+                        }
+                    }
+                } catch (_: kotlinx.coroutines.TimeoutCancellationException) { if (current == revision) networkFailed = true }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { if (current == revision) networkFailed = true }
+                finally { if (current == revision) { releaseRemote(); playing = null } }
+            }
+            return true
+        }
         val tts = engine ?: return false
         if (available != true || text.isBlank()) return false
         stop()
@@ -58,6 +101,30 @@ internal class SpeechOutput(context: Context) {
             }
         }
         return true
+    }
+
+    private suspend fun playRemoteChunk(file: File) {
+        val completion = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val audio = MediaPlayer()
+        player = audio
+        try {
+            audio.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            audio.setDataSource(file.absolutePath)
+            audio.setOnPreparedListener { it.start() }
+            audio.setOnCompletionListener { completion.complete(Unit) }
+            audio.setOnErrorListener { _, _, _ -> completion.completeExceptionally(IllegalStateException("Audio playback failed")); true }
+            audio.prepareAsync()
+            kotlinx.coroutines.withTimeout(240_000) { completion.await() }
+        } finally {
+            if (player === audio) { player = null; audio.release() }
+        }
+    }
+
+    private fun releaseRemote() {
+        player?.let { runCatching { it.release() } }
+        player = null
+        remoteFile?.delete()
+        remoteFile = null
     }
 
     private fun splitText(text: String, limit: Int): List<String> {
@@ -78,6 +145,11 @@ internal class SpeechOutput(context: Context) {
     }
 
     fun stop() {
+        revision++
+        remoteJob?.cancel()
+        remoteJob = null
+        releaseRemote()
+        networkFailed = false
         engine?.stop()
         lastUtterance = ""
         playing = null

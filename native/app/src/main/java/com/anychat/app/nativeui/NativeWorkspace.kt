@@ -103,7 +103,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val appLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-    val speech = remember(context) { SpeechOutput(context) }
+    val speechScope = rememberCoroutineScope()
+    val speech = remember(context, model, speechScope) { SpeechOutput(context, speechScope, model.voiceProviders) }
     DisposableEffect(speech) { onDispose { speech.close() } }
     val incomingShare by appearanceModel.incomingShare.collectAsStateWithLifecycle()
     val navigationRequest by appearanceModel.navigationRequest.collectAsStateWithLifecycle()
@@ -287,7 +288,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         navigate(when {
             screen == "providers" -> providerParent
             screen == "edit" -> "providers"
-            settingsParent && screen in listOf("appearance", "agent", "backup", "usage", "chat_settings", "projects", "profiles", "tasks") -> "settings"
+            settingsParent && screen in listOf("appearance", "agent", "backup", "usage", "chat_settings", "voice_settings", "projects", "profiles", "tasks") -> "settings"
             else -> "home"
         })
         if (screen == "home") settingsParent = false
@@ -358,7 +359,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                             "tasks" -> R.string.tasks
                             "settings" -> R.string.settings
                             "usage" -> R.string.usage_title
-                            "chat_settings" -> R.string.chat_settings
+                             "chat_settings" -> R.string.chat_settings
+                             "voice_settings" -> R.string.voice_settings
                             "backup" -> R.string.backup_migration
                             else -> R.string.appearance
                          }), fontSize = if (tab != null) MaterialTheme.typography.headlineSmall.fontSize else MaterialTheme.typography.titleLarge.fontSize)
@@ -425,8 +427,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          provider, contextMeter = contextMeter, onConfigure = ::configureProvider,
                         attachments = draftFiles, importingAttachments = importing,
                         onAttach = { attachmentPicker.launch(if (imageMode) arrayOf("image/*") else arrayOf("*/*")) }, onRemoveAttachment = model::removeAttachment,
-                        onVoice = {
-                            runCatching { voiceInput.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                         onVoice = {
+                             if (model.voiceProviders.input.value != null) { focus.clearFocus(); voicePanel = true }
+                             else runCatching { voiceInput.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, appLocale.toLanguageTag())
                             }) }.onFailure { Toast.makeText(context, unavailableVoice, Toast.LENGTH_SHORT).show() }
@@ -495,7 +498,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                      }
                     "backup" -> BackupMigrationScreen(model, onHistory)
                     "usage" -> UsageScreen(model)
-                    "chat_settings" -> ChatSettingsScreen(model)
+                     "chat_settings" -> ChatSettingsScreen(model)
+                     "voice_settings" -> VoiceSettingsScreen(model.voiceProviders, speech)
                     "private" -> CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
                          PrivateChatScreen(privateModel, provider, speech, onConfigure = ::configureProvider, onEffort = model::setEffort,
                             onSelectImageModel = { pickerForImages = true; picker = true })
