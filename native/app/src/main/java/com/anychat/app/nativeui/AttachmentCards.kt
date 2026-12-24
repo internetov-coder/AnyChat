@@ -1,5 +1,7 @@
 package com.anychat.app.nativeui
 
+import androidx.compose.foundation.combinedClickable
+
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.widget.Toast
@@ -39,7 +41,7 @@ internal fun AttachmentStrip(files: List<StoredAttachment>, onRemove: ((String) 
 
 @Composable
 internal fun AttachmentCard(file: StoredAttachment, onRemove: ((String) -> Unit)? = null,
-    modifier: Modifier = Modifier.widthIn(min = 126.dp, max = 224.dp)) {
+     modifier: Modifier = Modifier.widthIn(min = 126.dp, max = 224.dp), onLongClick: (() -> Unit)? = null) {
     val context = LocalContext.current
     val failed = stringResource(R.string.open_file_failed)
     val bitmap by produceState<android.graphics.Bitmap?>(null, file.path, file.kind) {
@@ -53,8 +55,7 @@ internal fun AttachmentCard(file: StoredAttachment, onRemove: ((String) -> Unit)
             }.getOrNull()
         }
     }
-    Surface(
-        onClick = {
+    val open = {
             runCatching {
                 val uri = FileProvider.getUriForFile(context, context.packageName + ".files", File(file.path))
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).apply {
@@ -62,12 +63,15 @@ internal fun AttachmentCard(file: StoredAttachment, onRemove: ((String) -> Unit)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }, null))
             }.onFailure { Toast.makeText(context, failed, Toast.LENGTH_SHORT).show() }
-        },
+            Unit
+    }
+    Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         modifier = modifier,
     ) {
-        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.combinedClickable(onClick = open, onLongClick = onLongClick,
+            onLongClickLabel = if (onLongClick != null) stringResource(R.string.history_select) else null).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val image = bitmap
             if (image != null) Image(image.asImageBitmap(), null, Modifier.size(36.dp).clip(MaterialTheme.shapes.small), contentScale = ContentScale.Crop)
             else Icon(Icons.Default.List, stringResource(R.string.file_reference), Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)

@@ -546,8 +546,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                      "folders" -> ChatFoldersScreen(folders, onSave = model::saveFolder, onDelete = model::deleteFolder)
                      "profiles" -> ProfileManager(profiles, profileId, model, !busy, onBack = ::back)
                      "files" -> FileLibraryScreen(model, !busy && !importing,
-                         bottomSpace = if (showNavigation) WorkspaceNavigationClearance else 12.dp) { id ->
-                         model.stageLibraryFile(id); imageMode = false; navigate("chat")
+                          bottomSpace = if (showNavigation) WorkspaceNavigationClearance else 12.dp) { ids ->
+                          model.stageLibraryFiles(ids); imageMode = false; navigate("chat")
                      }
                     "agent" -> AgentSettingsScreen(model)
                     "tasks" -> TasksScreen(model)

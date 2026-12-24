@@ -700,17 +700,18 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun profileMemories(id: String) = dao.observeMemories(id)
     fun fileLibrary() = dao.observeFileLibrary()
 
-    fun stageLibraryFile(id: String) {
-        if (mutableBusy.value || mutableImporting.value) return
+    fun stageLibraryFiles(ids: Set<String>) {
+        if (ids.isEmpty() || mutableBusy.value || mutableImporting.value) return
         val key = draftKey(selected.value)
         mutableImporting.value = true
         viewModelScope.launch {
             try {
                 db.withTransaction {
-                    val file = dao.attachment(id) ?: return@withTransaction
-                    if (file.draftKey != null || (file.turnId == null && file.projectId == null)) return@withTransaction
-                    if (dao.draftAttachments(key).none { it.path == file.path }) {
-                        dao.insertAttachment(file.copy(id = UUID.randomUUID().toString(), turnId = null, projectId = null, draftKey = key))
+                    val paths = dao.draftAttachments(key).mapTo(hashSetOf()) { it.path }
+                    for (id in ids.take(32)) {
+                        val file = dao.attachment(id) ?: continue
+                        if (file.draftKey != null || (file.turnId == null && file.projectId == null)) continue
+                        if (paths.add(file.path)) dao.insertAttachment(file.copy(id = UUID.randomUUID().toString(), turnId = null, projectId = null, draftKey = key))
                     }
                 }
             } catch (cancelled: CancellationException) {
