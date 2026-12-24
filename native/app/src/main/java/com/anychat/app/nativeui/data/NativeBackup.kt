@@ -51,6 +51,7 @@ internal data class NativeArchive(
     val attachments: List<BackupAttachment>,
     val skills: List<Skill>,
     val usage: List<UsageRecord> = emptyList(),
+    val folders: List<ChatFolder> = emptyList(),
 )
 
 /** A portable native workspace archive. Provider and MCP secrets are excluded by construction. */
@@ -93,6 +94,7 @@ internal class NativeBackupWriter(private val db: ConversationDatabase, private 
                 val conversations = dao.backupConversations()
                 val profiles = dao.backupProfiles()
                 array("projects", dao.backupProjects())
+                array("folders", dao.backupFolders())
                 array("profiles", profiles)
                 writer.name("memories").beginArray()
                 var memoryCount = 0
@@ -157,6 +159,7 @@ internal object NativeBackupReader {
     fun read(input: InputStream, sink: LegacyPayloadSink): NativeArchive {
         val digest = MessageDigest.getInstance("SHA-256")
         val projects = arrayListOf<ChatProject>()
+        val folders = arrayListOf<ChatFolder>()
         val profiles = arrayListOf<AssistantProfile>()
         val memories = arrayListOf<ProfileMemoryEntry>()
         val conversations = arrayListOf<Conversation>()
@@ -187,6 +190,7 @@ internal object NativeBackupReader {
                     "format" -> format = json.nextString()
                     "version" -> version = json.nextInt()
                     "projects" -> rows(ChatProject::class.java, projects)
+                    "folders" -> rows(ChatFolder::class.java, folders)
                     "profiles" -> rows(AssistantProfile::class.java, profiles)
                     "memories" -> rows(ProfileMemoryEntry::class.java, memories)
                     "conversations" -> rows(Conversation::class.java, conversations)
@@ -207,7 +211,7 @@ internal object NativeBackupReader {
             requireBackupNative(json.peek() == JsonToken.END_DOCUMENT, "Trailing archive data")
         }
         requireBackupNative(format == NATIVE_BACKUP_FORMAT && version == 1 && sections.containsAll(required), "Unsupported native backup")
-        val archive = NativeArchive(digest.digest().toByteString().hex(), projects, profiles, memories, conversations, turns, attachments, skills, usage)
+        val archive = NativeArchive(digest.digest().toByteString().hex(), projects, profiles, memories, conversations, turns, attachments, skills, usage, folders)
         validate(archive, hashes)
         return archive
     }
@@ -231,6 +235,9 @@ internal object NativeBackupReader {
     private fun validate(archive: NativeArchive, hashes: Set<String>) {
         fun <T> unique(values: List<T>, label: String): Set<T> = values.toHashSet().also { requireBackupNative(it.size == values.size, "Duplicate $label") }
         val projects = unique(archive.projects.map { it.id }, "project")
+        val folders = unique(archive.folders.map { it.id }, "folder")
+        requireBackupNative(archive.folders.all { !it.id.isNullOrBlank() && it.id.length <= 200 && !it.name.isNullOrBlank() && it.name.length <= 80 } &&
+            archive.conversations.all { it.folderId == null || it.folderId in folders }, "Invalid folder")
         val profiles = unique(archive.profiles.map { it.id }, "profile")
         val conversations = unique(archive.conversations.map { it.id }, "conversation")
         unique(archive.memories.map { it.id }, "memory")

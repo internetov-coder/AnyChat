@@ -93,7 +93,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     private var foreground = true
     private val mutableResponseNotifications = MutableStateFlow(prefs.getBoolean("response_notifications", false))
     val responseNotifications = mutableResponseNotifications.asStateFlow()
-    fun setAppForeground(value: Boolean) { foreground = value }
+    fun setAppForeground(value: Boolean) { foreground = value; if (value) maybeEmptyTrash() }
     fun setResponseNotifications(value: Boolean) {
         mutableResponseNotifications.value = value
         prefs.edit().putBoolean("response_notifications", value).apply()
@@ -246,6 +246,39 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun deleteMcpServer(id: String) { viewModelScope.launch { agent.dao.deleteServer(id) } }
     fun inspectMcpServer(server: McpServer) { viewModelScope.launch { agent.inspectServer(server) } }
     val projects = dao.observeProjects().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val folders = dao.observeFolders().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val mutableFolderFilter = MutableStateFlow<String?>(null)
+    val folderFilter = mutableFolderFilter.asStateFlow()
+
+    fun filterFolder(id: String?) { mutableFolderFilter.value = id }
+
+    fun saveFolder(id: String?, name: String) {
+        val trimmed = name.trim().take(80)
+        if (trimmed.isEmpty()) return
+        folderAction {
+            if (id == null) dao.saveFolder(com.anychat.app.nativeui.data.ChatFolder(name = trimmed))
+            else db.withTransaction { if (dao.hasFolder(id)) dao.saveFolder(com.anychat.app.nativeui.data.ChatFolder(id, trimmed)) }
+        }
+    }
+
+    fun deleteFolder(id: String) = folderAction {
+        db.withTransaction { dao.detachFolder(id); dao.deleteFolder(id) }
+        if (mutableFolderFilter.value == id) filterFolder(null)
+    }
+
+    fun moveToFolder(ids: Set<String>, folderId: String?) = folderAction {
+        db.withTransaction {
+            if (folderId == null || dao.hasFolder(folderId)) ids.chunked(400).forEach { dao.moveToFolder(it, folderId) }
+        }
+    }
+
+    private fun folderAction(action: suspend () -> Unit) {
+        viewModelScope.launch {
+            try { action() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { mutableNotice.value = WorkspaceNotice.SAVE_FAILED }
+        }
+    }
     val profiles = dao.observeProfiles().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val mutableProjectFilter = MutableStateFlow(prefs.getString("project_filter", null))
     val projectFilter = mutableProjectFilter.asStateFlow()
@@ -857,14 +890,16 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     projectId = mutableProjectFilter.value, profileId = mutableProfileId.value,
                 )
                 val assistant = db.withTransaction {
-                    dao.saveConversation(conversation.copy(updatedAt = System.currentTimeMillis(), providerId = config.id, model = config.model,
+                    val latest = if (existing != null) dao.conversation(conversation.id)?.takeIf { it.trashedAt == null } ?: return@withTransaction null
+                        else conversation.copy(folderId = mutableFolderFilter.value?.takeIf { dao.hasFolder(it) })
+                    dao.saveConversation(latest.copy(updatedAt = System.currentTimeMillis(), providerId = config.id, model = config.model,
                         profileId = mutableProfileId.value, draft = ""))
                     val userTurnId = dao.insertTurn(Turn(conversationId = conversation.id, role = "user", content = prompt, imageRequest = image, imageSize = size))
                     dao.attachDraft(key, userTurnId)
                     val pending = Turn(conversationId = conversation.id, role = "assistant", status = "streaming",
                         model = if (image) config.imageModel.ifBlank { null } else config.model, imageRequest = image, imageSize = size)
                     pending.copy(id = dao.insertTurn(pending))
-                }
+                } ?: return@launch
                 selected.value = conversation.id
                 prefs.edit().putString("conversation", conversation.id).putBoolean(agentKey(conversation.id), mutableAgentEnabled.value).remove("new_draft").apply()
                 generate(assistant, config, prompt)
@@ -1215,6 +1250,44 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     internal data class HistoryUndo(val ids: Set<String>, val archived: Boolean? = null, val trashedAt: Long? = null)
     private val mutableHistoryUndo = MutableStateFlow<HistoryUndo?>(null)
     internal val historyUndo = mutableHistoryUndo.asStateFlow()
+    private val mutableStartSwipe = MutableStateFlow(readSwipe("swipe_start", HistorySwipe.ARCHIVE))
+    private val mutableEndSwipe = MutableStateFlow(readSwipe("swipe_end", HistorySwipe.TRASH))
+    internal val startSwipe = mutableStartSwipe.asStateFlow()
+    internal val endSwipe = mutableEndSwipe.asStateFlow()
+    private val mutableAutoEmptyTrash = MutableStateFlow(prefs.getBoolean("trash_auto_empty", false))
+    val autoEmptyTrash = mutableAutoEmptyTrash.asStateFlow()
+    private var trashCleanup: Job? = null
+
+    private fun readSwipe(key: String, fallback: HistorySwipe) = HistorySwipe.entries.firstOrNull { it.name == prefs.getString(key, null) } ?: fallback
+
+    internal fun setHistorySwipe(towardEnd: Boolean, action: HistorySwipe) {
+        (if (towardEnd) mutableStartSwipe else mutableEndSwipe).value = action
+        prefs.edit().putString(if (towardEnd) "swipe_start" else "swipe_end", action.name).apply()
+    }
+
+    fun setAutoEmptyTrash(enabled: Boolean) {
+        mutableAutoEmptyTrash.value = enabled
+        prefs.edit().putBoolean("trash_auto_empty", enabled).apply()
+        if (enabled) maybeEmptyTrash() else trashCleanup?.cancel()
+    }
+
+    private fun maybeEmptyTrash() {
+        if (!mutableAutoEmptyTrash.value || trashCleanup?.isActive == true) return
+        trashCleanup = viewModelScope.launch {
+            val cutoff = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+            while (mutableAutoEmptyTrash.value && !mutableBusy.value && !mutableImporting.value) {
+                val batch = try { dao.expiredTrash(cutoff) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { break }
+                if (batch.isEmpty() || mutableBusy.value || mutableImporting.value) break
+                var finished = false
+                changeHistory(batch.toSet(), closeSelected = true, transactional = false, after = { finished = true }) { ids ->
+                    deleteTrashBatch(ids, cutoff)
+                }?.join() ?: break
+                if (!finished) break
+            }
+        }
+    }
 
     fun archiveChats(ids: Set<String>, archived: Boolean) {
         val affected = mutableSetOf<String>()
@@ -1248,9 +1321,14 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     fun restoreChats(ids: Set<String>) = changeHistory(ids) { batch -> dao.restoreConversations(batch) }
 
-    fun deleteTrashedChats(ids: Set<String>) = changeHistory(ids, closeSelected = true, transactional = false) { batch ->
+    fun deleteTrashedChats(ids: Set<String>) {
+        changeHistory(ids, closeSelected = true, transactional = false) { deleteTrashBatch(it, null) }
+    }
+
+    private suspend fun deleteTrashBatch(batch: List<String>, cutoff: Long?) {
         for (id in batch) {
-            if (dao.conversation(id)?.trashedAt == null) continue
+            val trashedAt = dao.conversation(id)?.trashedAt ?: continue
+            if (cutoff != null && (!mutableAutoEmptyTrash.value || trashedAt > cutoff)) continue
             val files = (dao.turnImages(id) + dao.variantImages(id)).distinct()
             val attached = (dao.chatAttachments(id) + dao.draftAttachments(draftKey(id))).map { it.path }
             withContext(NonCancellable) {
@@ -1273,10 +1351,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         ids: Set<String>, closeSelected: Boolean = false, transactional: Boolean = true,
         after: () -> Unit = {},
         change: suspend (List<String>) -> Unit,
-    ) {
-        if (ids.isEmpty() || mutableBusy.value || mutableImporting.value) return
+    ): Job? {
+        if (ids.isEmpty() || mutableBusy.value || mutableImporting.value) return null
         mutableBusy.value = true
-        viewModelScope.launch {
+        return viewModelScope.launch {
             val current = selected.value?.takeIf { closeSelected && it in ids }
             try {
                 if (current != null) {

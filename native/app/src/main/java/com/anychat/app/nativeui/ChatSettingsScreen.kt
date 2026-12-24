@@ -25,9 +25,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
 
+internal enum class HistorySwipe(val label: Int) {
+    NONE(R.string.swipe_none), ARCHIVE(R.string.swipe_archive), TRASH(R.string.history_move_to_trash);
+}
+
 @Composable
 internal fun ChatSettingsScreen(model: ConversationViewModel) {
     val enabled by model.responseNotifications.collectAsStateWithLifecycle()
+    val startSwipe by model.startSwipe.collectAsStateWithLifecycle()
+    val endSwipe by model.endSwipe.collectAsStateWithLifecycle()
+    val autoEmpty by model.autoEmptyTrash.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var permissionDenied by rememberSaveable { mutableStateOf(false) }
     var systemAllowed by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
@@ -41,6 +48,20 @@ internal fun ChatSettingsScreen(model: ConversationViewModel) {
         permissionDenied = !granted
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                SwipePreference(R.string.swipe_start, startSwipe) { model.setHistorySwipe(true, it) }
+                SwipePreference(R.string.swipe_end, endSwipe) { model.setHistorySwipe(false, it) }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.trash_auto_empty), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.trash_auto_empty_detail), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = autoEmpty, onCheckedChange = model::setAutoEmptyTrash)
+                }
+            }
+        }
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -67,6 +88,22 @@ internal fun ChatSettingsScreen(model: ConversationViewModel) {
                             else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
                         runCatching { context.startActivity(intent) }
                     }) { Text(stringResource(R.string.response_notification_system_settings)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwipePreference(label: Int, action: HistorySwipe, onChange: (HistorySwipe) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Box {
+            TextButton(onClick = { expanded = true }) { Text(stringResource(action.label)) }
+            DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                HistorySwipe.entries.forEach { option ->
+                    DropdownMenuItem(text = { Text(stringResource(option.label)) }, onClick = { expanded = false; onChange(option) })
                 }
             }
         }

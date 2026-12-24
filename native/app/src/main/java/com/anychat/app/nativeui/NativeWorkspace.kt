@@ -91,6 +91,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val provider by model.provider.collectAsStateWithLifecycle()
     val conversations by model.conversations.collectAsStateWithLifecycle()
     val projects by model.projects.collectAsStateWithLifecycle()
+    val folders by model.folders.collectAsStateWithLifecycle()
+    val folderFilter by model.folderFilter.collectAsStateWithLifecycle()
     val profiles by model.profiles.collectAsStateWithLifecycle()
     val defaultProfileId by model.defaultProfileId.collectAsStateWithLifecycle()
     val projectFilter by model.projectFilter.collectAsStateWithLifecycle()
@@ -203,6 +205,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     var deleteChats by remember { mutableStateOf(emptySet<String>()) }
     var renameChat by remember { mutableStateOf<Conversation?>(null) }
     var badgeChatId by rememberSaveable { mutableStateOf<String?>(null) }
+    var folderMoveIds by remember { mutableStateOf(emptySet<String>()) }
     var assignChat by remember { mutableStateOf<Conversation?>(null) }
     var exportId by rememberSaveable { mutableStateOf<String?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -290,14 +293,15 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         historySection = section
         markedChats = emptySet()
         model.filterProject(null)
+        model.filterFolder(null)
         scope.launch { historyListState.scrollToItem(0) }
     }
-    BackHandler(screen != "home" || markedChats.isNotEmpty() || historySection != HistorySection.CHATS || historySearch.isNotEmpty()) {
+    BackHandler(screen != "home" || markedChats.isNotEmpty() || historySection != HistorySection.CHATS || historySearch.isNotEmpty() || folderFilter != null) {
         when {
             screen != "home" -> back()
             markedChats.isNotEmpty() -> markedChats = emptySet()
             historySearch.isNotEmpty() -> { focus.clearFocus(); model.searchHistory("") }
-            else -> changeHistorySection(HistorySection.CHATS)
+             else -> changeHistorySection(HistorySection.CHATS)
         }
     }
     fun export(chat: Conversation, markdown: Boolean) {
@@ -344,7 +348,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                              "home" -> historySection.label
                             "providers" -> R.string.provider_settings
                             "edit" -> if (editingProvider == null) R.string.add_provider else R.string.edit_provider
-                            "projects" -> R.string.projects
+                             "projects" -> R.string.projects
+                             "folders" -> R.string.chat_folders
                             "files" -> R.string.file_library
                             "agent" -> R.string.agent_tools
                             "tasks" -> R.string.tasks
@@ -368,7 +373,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                   profile = profiles.firstOrNull { it.id == defaultProfileId },
                                   onSection = ::changeHistorySection,
                                   onProfiles = { settingsParent = false; navigate("profiles") },
-                                 onProjects = { settingsParent = false; navigate("projects") },
+                                   onProjects = { settingsParent = false; navigate("projects") },
+                                   onFolders = { settingsParent = false; navigate("folders") },
                                  onPrivate = { privateModel.start(); navigate("private") },
                                  canOpenPrivate = !busy && !importing,
                              )
@@ -383,8 +389,10 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                      onClick = { menu = false; imageMode = false; focus.clearFocus(); speech.stop(); voicePanel = true })
                                  if (current != null) {
                                       HorizontalDivider()
-                                      DropdownMenuItem(text = { Text(stringResource(R.string.chat_badge_title)) }, enabled = !busy,
-                                          onClick = { menu = false; badgeChatId = current.id })
+                                       DropdownMenuItem(text = { Text(stringResource(R.string.chat_badge_title)) }, enabled = !busy,
+                                           onClick = { menu = false; badgeChatId = current.id })
+                                       DropdownMenuItem(text = { Text(stringResource(R.string.folder_move)) }, enabled = !busy,
+                                           onClick = { menu = false; folderMoveIds = setOf(current.id) })
                                      ChatManagementItems(
                                          onRename = { menu = false; renameChat = current },
                                          onAssign = { menu = false; assignChat = current },
@@ -429,7 +437,10 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
              Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                  when (screen) {
                      "home" -> ChatHistoryScreen(
-                         model = model, section = historySection, chats = conversations, projects = projects, projectFilter = projectFilter,
+                          model = model, section = historySection, chats = conversations, projects = projects, projectFilter = projectFilter,
+                          folders = folders, folderFilter = folderFilter,
+                          onFolder = { markedChats = emptySet(); model.filterFolder(it); scope.launch { historyListState.scrollToItem(0) } },
+                          onManageFolders = { settingsParent = false; navigate("folders") }, onMoveToFolder = { folderMoveIds = it },
                          query = historySearch, state = historyListState, marks = markedChats, busy = busy || importing,
                          bottomSpace = if (showNavigation) WorkspaceNavigationClearance else 12.dp,
                          onQuery = { next ->
@@ -478,7 +489,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                             onSelectImageModel = { pickerForImages = true; picker = true })
                     }
                     "appearance" -> AppearanceScreen(appearance, appearanceModel)
-                    "projects" -> ProjectManager(projects, model)
+                     "projects" -> ProjectManager(projects, model)
+                     "folders" -> ChatFoldersScreen(folders, onSave = model::saveFolder, onDelete = model::deleteFolder)
                      "profiles" -> ProfileManager(profiles, profileId, model, !busy, onBack = ::back)
                      "files" -> FileLibraryScreen(model, !busy && !importing,
                          bottomSpace = if (showNavigation) WorkspaceNavigationClearance else 12.dp) { id ->
@@ -504,6 +516,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
              }
     }
     if (voicePanel) VoiceConversation(model, speech, turns) { voicePanel = false }
+    if (folderMoveIds.isNotEmpty()) FolderDestinationDialog(folders, onDismiss = { folderMoveIds = emptySet() }, onMove = { id ->
+        model.moveToFolder(folderMoveIds, id)
+        folderMoveIds = emptySet()
+        markedChats = emptySet()
+    })
     if (confirmPrivateExit) AlertDialog(onDismissRequest = { confirmPrivateExit = false }, title = { Text(stringResource(R.string.private_exit_title)) },
         text = { Text(stringResource(R.string.private_exit_message)) },
          confirmButton = { Button(onClick = { confirmPrivateExit = false; speech.stop(); privateModel.end(); model.restoreCurrentChatSelection(); navigate("home") }) { Text(stringResource(R.string.private_exit)) } },

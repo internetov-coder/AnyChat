@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anychat.app.nativeui.data.AssistantProfile
 import com.anychat.app.nativeui.data.ChatProject
+import com.anychat.app.nativeui.data.ChatFolder
 import com.anychat.app.nativeui.data.Conversation
 import java.time.Instant
 import java.time.LocalDate
@@ -88,7 +89,7 @@ internal fun WorkspaceNavigation(
 @Composable
 internal fun HomeHistoryMenu(
     profile: AssistantProfile?, onSection: (HistorySection) -> Unit, onProfiles: () -> Unit,
-    onProjects: () -> Unit, onPrivate: () -> Unit, canOpenPrivate: Boolean,
+    onProjects: () -> Unit, onFolders: () -> Unit, onPrivate: () -> Unit, canOpenPrivate: Boolean,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -103,6 +104,7 @@ internal fun HomeHistoryMenu(
             HorizontalDivider()
             DropdownMenuItem(text = { Text(stringResource(R.string.assistant_profiles)) }, onClick = { expanded = false; onProfiles() })
             DropdownMenuItem(text = { Text(stringResource(R.string.projects)) }, onClick = { expanded = false; onProjects() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.chat_folders)) }, onClick = { expanded = false; onFolders() })
             DropdownMenuItem(text = { Text(stringResource(R.string.private_chat)) }, enabled = canOpenPrivate,
                 onClick = { expanded = false; onPrivate() })
         }
@@ -112,18 +114,22 @@ internal fun HomeHistoryMenu(
 @Composable
 internal fun ChatHistoryScreen(
     model: ConversationViewModel, section: HistorySection, chats: List<Conversation>, projects: List<ChatProject>,
-    projectFilter: String?, query: String, state: LazyListState, marks: Set<String>, busy: Boolean, activeChat: String?,
+    folders: List<ChatFolder>, folderFilter: String?, projectFilter: String?, query: String, state: LazyListState, marks: Set<String>, busy: Boolean, activeChat: String?,
     bottomSpace: Dp, onQuery: (String) -> Unit, onFilter: (String?) -> Unit, onClear: () -> Unit,
     onSelectAll: (Set<String>) -> Unit, onToggle: (String) -> Unit, onOpen: (Conversation, Long?) -> Unit,
     onRename: (Conversation) -> Unit, onAssign: (Conversation) -> Unit, onExport: (Conversation, Boolean) -> Unit,
+    onFolder: (String?) -> Unit, onManageFolders: () -> Unit, onMoveToFolder: (Set<String>) -> Unit,
     onArchive: (Set<String>) -> Unit, onTrash: (Set<String>) -> Unit, onRestore: (Set<String>) -> Unit, onDelete: (Set<String>) -> Unit,
 ) {
     val (resolvedQuery, previews) = model.historyPreviews.collectAsStateWithLifecycle().value
+    val startSwipe by model.startSwipe.collectAsStateWithLifecycle()
+    val endSwipe by model.endSwipe.collectAsStateWithLifecycle()
     val term = query.trim()
     val pendingSearch = term.isNotEmpty() && term != resolvedQuery
     val visibleQuery = if (term.isEmpty()) "" else resolvedQuery
-    val included = remember(chats, section, projectFilter, visibleQuery, if (visibleQuery.isBlank()) null else previews.keys) {
+    val included = remember(chats, section, projectFilter, folderFilter, visibleQuery, if (visibleQuery.isBlank()) null else previews.keys) {
         chats.filter { section.contains(it) && (projectFilter == null || it.projectId == projectFilter) &&
+            (folderFilter == null || it.folderId == folderFilter) &&
             (visibleQuery.isEmpty() || previews.containsKey(it.id)) }
     }
     val zone = ZoneId.systemDefault()
@@ -154,6 +160,19 @@ internal fun ChatHistoryScreen(
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
         if (section == HistorySection.CHATS) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = folderFilter == null, onClick = { onFolder(null) }, shape = CircleShape,
+                    label = { Text(stringResource(R.string.all_models)) })
+                folders.forEach { folder ->
+                    FilterChip(selected = folderFilter == folder.id, onClick = { onFolder(folder.id) }, shape = CircleShape,
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_folder_outline), null, Modifier.size(18.dp)) },
+                        label = { Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp)) })
+                }
+                AssistChip(onClick = onManageFolders, shape = CircleShape, leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(18.dp)) },
+                    label = { Text(stringResource(R.string.chat_folders)) })
+            }
+        }
+        if (section == HistorySection.CHATS && projects.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = projectFilter == null, onClick = { onFilter(null) }, shape = CircleShape,
                     label = { Text(stringResource(R.string.all_models)) })
                 projects.forEach { project ->
@@ -167,15 +186,16 @@ internal fun ChatHistoryScreen(
         if (marks.isNotEmpty()) HistorySelectionBar(section, marks.size, !busy,
             onClear = onClear, onSelectAll = { onSelectAll(included.mapTo(mutableSetOf()) { it.id }) },
             onArchive = { onArchive(marks) }, onTrash = { onTrash(marks) }, onRestore = { onRestore(marks) }, onDelete = { onDelete(marks) },
-            singleActions = if (single != null && section != HistorySection.TRASH) ({ close ->
-                ChatManagementItems(onRename = { close(); onRename(single) }, onAssign = { close(); onAssign(single) },
+            singleActions = if (section != HistorySection.TRASH) ({ close ->
+                DropdownMenuItem(text = { Text(stringResource(R.string.folder_move)) }, onClick = { close(); onMoveToFolder(marks) })
+                if (single != null) ChatManagementItems(onRename = { close(); onRename(single) }, onAssign = { close(); onAssign(single) },
                     onExport = { close(); onExport(single, false) }, onExportMarkdown = { close(); onExport(single, true) })
             }) else null)
         LazyColumn(state = state, modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomSpace), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (included.isEmpty() && !pendingSearch) item {
                 Text(stringResource(when {
-                    term.isNotEmpty() || projectFilter != null -> R.string.no_results
+                    term.isNotEmpty() || projectFilter != null || folderFilter != null -> R.string.no_results
                     section == HistorySection.ARCHIVE -> R.string.history_archive_empty
                     section == HistorySection.TRASH -> R.string.history_trash_empty
                     else -> R.string.history_empty
@@ -202,7 +222,7 @@ internal fun ChatHistoryScreen(
                     val archive = { onArchive(setOf(chat.id)) }
                     val trash = { onTrash(setOf(chat.id)) }
                     val restore = { onRestore(setOf(chat.id)) }
-                    SwipeHistoryRow(section, shape, enabled = !busy && marks.isEmpty(), onArchive = archive, onTrash = trash, onRestore = restore) {
+                    SwipeHistoryRow(section, shape, startSwipe, endSwipe, enabled = !busy && marks.isEmpty(), onArchive = archive, onTrash = trash, onRestore = restore) {
                         HistoryChatRow(chat, enabled = !busy || chat.id == activeChat, actionsEnabled = !busy, section = section,
                             title = remember(chat.title, visibleQuery, colors.primary) { highlighted(chat.title, visibleQuery, colors.primary) },
                             preview = remember(preview, visibleQuery, colors.primary) { preview?.let { highlighted(it, visibleQuery, colors.primary) } },
@@ -219,15 +239,22 @@ internal fun ChatHistoryScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SwipeHistoryRow(
-    section: HistorySection, shape: RoundedCornerShape, enabled: Boolean,
+    section: HistorySection, shape: RoundedCornerShape, startSwipe: HistorySwipe, endSwipe: HistorySwipe, enabled: Boolean,
     onArchive: () -> Unit, onTrash: () -> Unit, onRestore: () -> Unit, content: @Composable () -> Unit,
 ) {
     val state = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, positionalThreshold = { it * .35f }) }
+    val startAction = if (section == HistorySection.TRASH) HistorySwipe.ARCHIVE else startSwipe
+    val endAction = if (section == HistorySection.TRASH) HistorySwipe.NONE else endSwipe
     val handleSwipe by rememberUpdatedState<(SwipeToDismissBoxValue) -> Unit> { direction ->
-        if (enabled) when (direction) {
-            SwipeToDismissBoxValue.StartToEnd -> if (section == HistorySection.TRASH) onRestore() else onArchive()
-            SwipeToDismissBoxValue.EndToStart -> if (section != HistorySection.TRASH) onTrash()
-            SwipeToDismissBoxValue.Settled -> Unit
+        val action = when (direction) {
+            SwipeToDismissBoxValue.StartToEnd -> startAction
+            SwipeToDismissBoxValue.EndToStart -> endAction
+            SwipeToDismissBoxValue.Settled -> HistorySwipe.NONE
+        }
+        if (enabled) when (action) {
+            HistorySwipe.ARCHIVE -> if (section == HistorySection.TRASH) onRestore() else onArchive()
+            HistorySwipe.TRASH -> onTrash()
+            HistorySwipe.NONE -> Unit
         }
     }
     LaunchedEffect(state.settledValue) {
@@ -238,11 +265,13 @@ private fun SwipeHistoryRow(
     }
     val colors = MaterialTheme.colorScheme
     SwipeToDismissBox(state, modifier = Modifier.clip(shape), gesturesEnabled = enabled,
-        enableDismissFromEndToStart = section != HistorySection.TRASH,
+        enableDismissFromStartToEnd = startAction != HistorySwipe.NONE,
+        enableDismissFromEndToStart = endAction != HistorySwipe.NONE,
         backgroundContent = {
-            val toTrash = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            val towardStart = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            val toTrash = (if (towardStart) endAction else startAction) == HistorySwipe.TRASH
             Box(Modifier.fillMaxSize().background(if (toTrash) colors.errorContainer else colors.tertiaryContainer)
-                .padding(horizontal = 24.dp), contentAlignment = if (toTrash) Alignment.CenterEnd else Alignment.CenterStart) {
+                .padding(horizontal = 24.dp), contentAlignment = if (towardStart) Alignment.CenterEnd else Alignment.CenterStart) {
                 Icon(if (toTrash) Icons.Default.Delete else Icons.Default.Check, null,
                     tint = if (toTrash) colors.onErrorContainer else colors.onTertiaryContainer)
             }

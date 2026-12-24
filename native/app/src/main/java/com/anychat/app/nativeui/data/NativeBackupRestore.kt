@@ -49,10 +49,12 @@ internal class NativeBackupRestore(private val db: ConversationDatabase, private
             val result = db.withTransaction {
                 dao.importedArchive(archive.digest)?.let { return@withTransaction LegacyMigrationResult(it.conversations, duplicate = true) }
                 val projects = archive.projects.associate { it.id to id("project", it.id) }
+                val folders = archive.folders.associate { it.id to id("folder", it.id) }
                 val profiles = archive.profiles.associate { it.id to id("profile", it.id) }
                 val conversations = archive.conversations.associate { it.id to id("chat", it.id) }
                 val turns = hashMapOf<Long, Long>()
                 for (project in archive.projects) dao.saveProject(project.copy(id = projects.getValue(project.id), preferredProviderId = existingProvider(project.preferredProviderId)))
+                for (folder in archive.folders) dao.saveFolder(folder.copy(id = folders.getValue(folder.id)))
                 for (profile in archive.profiles) {
                     val preferred = existingProvider(profile.preferredProviderId)
                     dao.saveProfile(profile.copy(id = profiles.getValue(profile.id), preferredProviderId = preferred,
@@ -66,7 +68,7 @@ internal class NativeBackupRestore(private val db: ConversationDatabase, private
                     val destination = conversations.getValue(chat.id)
                     dao.saveConversation(chat.copy(id = destination, providerId = existingProvider(chat.providerId),
                         projectId = chat.projectId?.let(projects::get), profileId = chat.profileId?.let(profiles::get),
-                        parentId = chat.parentId?.let(conversations::get), forkedFromTurnId = null))
+                         parentId = chat.parentId?.let(conversations::get), forkedFromTurnId = null, folderId = chat.folderId?.let(folders::get)))
                     insertedConversations.add(destination)
                 }
                 for (entry in archive.turns.sortedBy { it.value.id }) {

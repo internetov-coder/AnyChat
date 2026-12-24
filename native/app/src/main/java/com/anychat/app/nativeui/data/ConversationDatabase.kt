@@ -50,7 +50,11 @@ data class Conversation(
     @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
     val trashedAt: Long? = null,
     val badge: String? = null,
+    val folderId: String? = null,
 )
+
+@Entity(tableName = "chat_folders")
+data class ChatFolder(@PrimaryKey val id: String = UUID.randomUUID().toString(), val name: String)
 
 data class HistoryPreview(val conversationId: String, val preview: String?, val matchId: Long?)
 
@@ -244,6 +248,8 @@ interface ConversationDao {
     suspend fun activeHistoryIds(ids: List<String>): List<String>
     @Query("UPDATE conversations SET trashedAt = NULL WHERE id IN (:ids) AND trashedAt = :timestamp")
     suspend fun undoTrash(ids: List<String>, timestamp: Long)
+    @Query("SELECT id FROM conversations WHERE trashedAt <= :cutoff ORDER BY trashedAt, id LIMIT 100")
+    suspend fun expiredTrash(cutoff: Long): List<String>
     @Query("UPDATE conversations SET parentId = NULL, forkedFromTurnId = NULL WHERE parentId = :id")
     suspend fun detachConversationBranches(id: String)
     @Query("UPDATE conversations SET draft = :draft WHERE id = :id")
@@ -252,6 +258,19 @@ interface ConversationDao {
     suspend fun renameConversation(id: String, title: String)
     @Query("UPDATE conversations SET badge = :badge WHERE id = :id AND trashedAt IS NULL")
     suspend fun updateConversationBadge(id: String, badge: String?)
+    @Query("SELECT * FROM chat_folders ORDER BY name COLLATE NOCASE, id")
+    fun observeFolders(): Flow<List<ChatFolder>>
+    @Query("SELECT * FROM chat_folders ORDER BY name COLLATE NOCASE, id")
+    suspend fun backupFolders(): List<ChatFolder>
+    @Query("SELECT EXISTS(SELECT 1 FROM chat_folders WHERE id = :id)")
+    suspend fun hasFolder(id: String): Boolean
+    @Upsert suspend fun saveFolder(folder: ChatFolder)
+    @Query("UPDATE conversations SET folderId = :folderId WHERE id IN (:ids) AND trashedAt IS NULL")
+    suspend fun moveToFolder(ids: List<String>, folderId: String?)
+    @Query("UPDATE conversations SET folderId = NULL WHERE folderId = :id")
+    suspend fun detachFolder(id: String)
+    @Query("DELETE FROM chat_folders WHERE id = :id")
+    suspend fun deleteFolder(id: String)
     @Query("UPDATE conversations SET projectId = :project WHERE id = :id")
     suspend fun assignProject(id: String, project: String?)
     @Query("UPDATE conversations SET providerId = :providerId, model = :model WHERE id = :id")
@@ -389,7 +408,7 @@ interface ConversationDao {
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class], version = 14, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class, ChatFolder::class], version = 15, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -510,8 +529,14 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE conversations ADD COLUMN badge TEXT")
             }
         }
+        private val migration14To15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS chat_folders (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL)")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN folderId TEXT")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14, migration14To15).build()
     }
 }

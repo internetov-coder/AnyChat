@@ -459,4 +459,18 @@
     <string name="chat_badge_color">Color</string>
     <string name="chat_badge_option">%1$s %2$d</string>
     <string name="chat_badge_reset">Reset</string>
+    <string name="chat_folders">Folders</string>
+    <string name="folder_new">New folder</string>
+    <string name="folder_rename">Rename folder</string>
+    <string name="folder_name">Folder name</string>
+    <string name="folder_delete">Delete folder</string>
+    <string name="folder_delete_detail">Chats will stay in your history.</string>
+    <string name="folder_move">Move to folder</string>
+    <string name="folder_none">No folder</string>
+    <string name="swipe_none">Do nothing</string>
+    <string name="swipe_archive">Archive or unarchive</string>
+    <string name="swipe_start">Swipe from the start</string>
+    <string name="swipe_end">Swipe from the end</string>
+    <string name="trash_auto_empty">Empty old trash</string>
+    <string name="trash_auto_empty_detail">Permanently delete chats that have been in the trash for 30 days when you open the app.</string>
 </resources>
