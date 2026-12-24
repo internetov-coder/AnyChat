@@ -490,4 +490,6 @@
     <string name="voice_api_key">Ключ API (необязательно)</string>
     <string name="voice_preview">Послушать голос</string>
     <string name="voice_preview_text">Привет! Вот как звучит AnyChat.</string>
+    <string name="memory_pinned">Всегда в контексте</string>
+    <string name="memory_pin_detail">Добавлять эту заметку в каждый запрос профиля, когда включена память.</string>
 </resources>

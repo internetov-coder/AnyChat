@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProfileMemoryTest {
+    @Test fun pinnedNotesAreIncludedWithoutAKeywordMatchAndDoNotDuplicateMatches() {
+        val pinned = ProfileMemoryEntry(profileId = "profile", title = "Routine", normalizedTitle = "routine", content = "Compose", pinned = true)
+        val matched = pinned.copy(id = "other", title = "Compose", normalizedTitle = "compose", pinned = false)
+        assertEquals(listOf(pinned), MemoryRecall.forPrompt(listOf(matched, pinned), "unrelated"))
+        assertEquals(listOf(pinned, matched), MemoryRecall.forPrompt(listOf(matched, pinned), "Compose"))
+    }
+
     @Test fun recallRanksTitlesAndSupportsUnicode() {
         val entries = listOf(
             ProfileMemoryEntry(profileId = "profile", title = "Routine", normalizedTitle = "routine", content = "Пишу Kotlin", updatedAt = 1),

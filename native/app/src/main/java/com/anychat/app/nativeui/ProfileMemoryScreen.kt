@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anychat.app.nativeui.data.AssistantProfile
 import com.anychat.app.nativeui.data.ProfileMemoryEntry
+import com.anychat.app.nativeui.data.MemoryRecall
 
 @Composable
 internal fun ProfileMemoryScreen(profile: AssistantProfile, model: ConversationViewModel, onBack: () -> Unit) {
@@ -26,7 +27,8 @@ internal fun ProfileMemoryScreen(profile: AssistantProfile, model: ConversationV
     var editing by remember { mutableStateOf<ProfileMemoryEntry?>(null) }
     var creating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<ProfileMemoryEntry?>(null) }
-    val filtered = remember(memories, search) { memories.filter { it.title.contains(search, true) || it.content.contains(search, true) } }
+    val filtered = remember(memories, search) { memories.filter { it.title.contains(search, true) || it.content.contains(search, true) }.sortedByDescending { it.pinned } }
+    val pinnedCount = remember(memories) { memories.count { it.pinned } }
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, stringResource(R.string.back)) }
@@ -41,7 +43,8 @@ internal fun ProfileMemoryScreen(profile: AssistantProfile, model: ConversationV
             items(filtered, key = { it.id }) { entry ->
                 Card(onClick = { editing = entry }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(entry.title, style = MaterialTheme.typography.titleMedium)
+                         Text(entry.title, style = MaterialTheme.typography.titleMedium)
+                         if (entry.pinned) Text(stringResource(R.string.memory_pinned), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         Text(entry.content, style = MaterialTheme.typography.bodyMedium, maxLines = 5)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { editing = entry }) { Text(stringResource(R.string.memory_edit)) }
@@ -56,14 +59,22 @@ internal fun ProfileMemoryScreen(profile: AssistantProfile, model: ConversationV
         val previous = editing
         var title by rememberSaveable(previous?.id) { mutableStateOf(previous?.title.orEmpty()) }
         var content by rememberSaveable(previous?.id) { mutableStateOf(previous?.content.orEmpty()) }
+        var pinned by rememberSaveable(previous?.id) { mutableStateOf(previous?.pinned == true) }
         fun close() { creating = false; editing = null }
         AlertDialog(onDismissRequest = { close() }, title = { Text(stringResource(if (creating) R.string.memory_add else R.string.memory_edit)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(title, { title = it.take(100) }, label = { Text(stringResource(R.string.memory_title)) }, singleLine = true)
-                    OutlinedTextField(content, { content = it.take(4000) }, label = { Text(stringResource(R.string.memory_content)) }, minLines = 4, maxLines = 10)
+                     OutlinedTextField(content, { content = it.take(4000) }, label = { Text(stringResource(R.string.memory_content)) }, minLines = 4, maxLines = 10)
+                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                         Column(Modifier.weight(1f)) {
+                             Text(stringResource(R.string.memory_pinned))
+                             Text(stringResource(R.string.memory_pin_detail), style = MaterialTheme.typography.bodySmall)
+                         }
+                         Switch(pinned, { pinned = it }, enabled = pinned || previous?.pinned == true || pinnedCount < MemoryRecall.PIN_LIMIT)
+                     }
                 }
-            }, confirmButton = { Button(onClick = { model.saveProfileMemory(profile.id, title, content, previous); close() }, enabled = title.isNotBlank() && content.isNotBlank()) {
+             }, confirmButton = { Button(onClick = { model.saveProfileMemory(profile.id, title, content, previous, pinned); close() }, enabled = title.isNotBlank() && content.isNotBlank()) {
                 Text(stringResource(R.string.save))
             } }, dismissButton = { TextButton(onClick = { close() }) { Text(stringResource(R.string.cancel)) } })
     }

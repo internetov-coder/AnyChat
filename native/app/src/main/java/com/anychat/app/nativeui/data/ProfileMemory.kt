@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import java.util.Locale
 
 internal object MemoryRecall {
+    const val PIN_LIMIT = 8
     private val word = Regex("[\\p{L}\\p{N}]{3,}")
     fun titleKey(title: String) = title.trim().lowercase(Locale.ROOT)
     fun select(entries: List<ProfileMemoryEntry>, query: String, limit: Int, includeRecent: Boolean = false): List<ProfileMemoryEntry> {
@@ -17,6 +18,11 @@ internal object MemoryRecall {
             .sortedWith(compareByDescending<Pair<ProfileMemoryEntry, Int>> { it.second }.thenByDescending { it.first.updatedAt })
         return ranked.take(limit.coerceIn(1, 20)).map { it.first }
     }
+
+    fun forPrompt(entries: List<ProfileMemoryEntry>, query: String): List<ProfileMemoryEntry> {
+        val pinned = entries.filter { it.pinned }.take(PIN_LIMIT)
+        return pinned + select(entries.filterNot { it.pinned }, query, 4)
+    }
 }
 
 internal class ProfileMemoryRepository(private val database: ConversationDatabase) {
@@ -27,8 +33,8 @@ internal class ProfileMemoryRepository(private val database: ConversationDatabas
     }
 
     suspend fun recall(profile: AssistantProfile, prompt: String): List<ProfileMemoryEntry> {
-        if (!profile.memoryEnabled) return emptyList()
-        return MemoryRecall.select(dao.memories(profile.id), prompt, 4)
+        if (!profile.memoryEnabled || !profile.allows(ProfileTool.MEMORY)) return emptyList()
+        return MemoryRecall.forPrompt(dao.memories(profile.id), prompt)
     }
 
     suspend fun search(profileId: String, query: String): List<ProfileMemoryEntry> {
@@ -50,16 +56,16 @@ internal class ProfileMemoryRepository(private val database: ConversationDatabas
         requireEnabled(profileId)
         val current = dao.memoryByTitle(profileId, MemoryRecall.titleKey(title))
         require(current == previous) { "Memory changed during approval" }
-        save(profileId, title, content, previous)
+        save(profileId, title, content, previous, previous?.pinned == true)
     }
 
-    suspend fun saveManual(profileId: String, title: String, content: String, previous: ProfileMemoryEntry?) = database.withTransaction {
+    suspend fun saveManual(profileId: String, title: String, content: String, previous: ProfileMemoryEntry?, pinned: Boolean) = database.withTransaction {
         require(dao.profile(profileId) != null)
         if (previous != null) require(dao.memory(profileId, previous.id) == previous) { "Memory changed" }
-        save(profileId, title, content, previous)
+        save(profileId, title, content, previous, pinned)
     }
 
-    private suspend fun save(profileId: String, title: String, content: String, previous: ProfileMemoryEntry?): ProfileMemoryEntry {
+    private suspend fun save(profileId: String, title: String, content: String, previous: ProfileMemoryEntry?, pinned: Boolean): ProfileMemoryEntry {
         val cleanTitle = title.trim()
         val cleanContent = content.trim()
         require(cleanTitle.length in 1..100 && cleanContent.length in 1..4000)
@@ -67,8 +73,9 @@ internal class ProfileMemoryRepository(private val database: ConversationDatabas
         val existing = dao.memoryByTitle(profileId, key)
         require(existing == null || existing.id == previous?.id) { "Memory title already exists" }
         if (previous == null) require(dao.memoryCount(profileId) < 256) { "Memory limit reached" }
-        val entry = if (previous == null) ProfileMemoryEntry(profileId = profileId, title = cleanTitle, normalizedTitle = key, content = cleanContent)
-            else previous.copy(title = cleanTitle, normalizedTitle = key, content = cleanContent, updatedAt = System.currentTimeMillis())
+        if (pinned && previous?.pinned != true) require(dao.pinnedMemoryCount(profileId) < MemoryRecall.PIN_LIMIT)
+        val entry = if (previous == null) ProfileMemoryEntry(profileId = profileId, title = cleanTitle, normalizedTitle = key, content = cleanContent, pinned = pinned)
+            else previous.copy(title = cleanTitle, normalizedTitle = key, content = cleanContent, updatedAt = System.currentTimeMillis(), pinned = pinned)
         dao.saveMemory(entry)
         return entry
     }

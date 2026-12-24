@@ -254,6 +254,7 @@ internal object NativeBackupReader {
         unique(archive.attachments.map { it.value.id }, "attachment")
         requireBackupNative(archive.memories.all { it.profileId in profiles && it.title.length in 1..100 && it.content.length in 1..4000 && it.normalizedTitle == MemoryRecall.titleKey(it.title) }, "Invalid memory")
         requireBackupNative(archive.memories.groupingBy { it.profileId }.eachCount().values.all { it <= 256 }, "Too many profile memories")
+        requireBackupNative(archive.memories.filter { it.pinned }.groupingBy { it.profileId }.eachCount().values.all { it <= MemoryRecall.PIN_LIMIT }, "Too many pinned memories")
         val referenced = hashSetOf<String>()
         fun image(image: BackupImage?) {
             if (image == null) return

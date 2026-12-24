@@ -490,4 +490,6 @@
     <string name="voice_api_key">API key (optional)</string>
     <string name="voice_preview">Preview voice</string>
     <string name="voice_preview_text">Hi, this is how AnyChat sounds.</string>
+    <string name="memory_pinned">Always in context</string>
+    <string name="memory_pin_detail">Include this note in every request for this profile when memory is enabled.</string>
 </resources>

@@ -97,6 +97,7 @@ data class ProfileMemoryEntry(
     val normalizedTitle: String,
     val content: String,
     val updatedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "0") val pinned: Boolean = false,
 )
 
 @Entity(
@@ -331,6 +332,8 @@ interface ConversationDao {
     suspend fun memory(profileId: String, id: String): ProfileMemoryEntry?
     @Query("SELECT COUNT(*) FROM profile_memory WHERE profileId = :profileId")
     suspend fun memoryCount(profileId: String): Int
+    @Query("SELECT COUNT(*) FROM profile_memory WHERE profileId = :profileId AND pinned = 1")
+    suspend fun pinnedMemoryCount(profileId: String): Int
     @Upsert suspend fun saveMemory(entry: ProfileMemoryEntry)
     @Query("DELETE FROM profile_memory WHERE profileId = :profileId AND id = :id")
     suspend fun deleteMemory(profileId: String, id: String)
@@ -408,7 +411,7 @@ interface ConversationDao {
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class, ChatFolder::class], version = 15, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class, ChatFolder::class], version = 16, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -535,8 +538,13 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE conversations ADD COLUMN folderId TEXT")
             }
         }
+        private val migration15To16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE profile_memory ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14, migration14To15).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14, migration14To15, migration15To16).build()
     }
 }

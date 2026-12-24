@@ -14,6 +14,7 @@ import com.anychat.app.nativeui.agent.Skill
 import com.anychat.app.nativeui.agent.SkillMarkdown
 import com.anychat.app.nativeui.agent.McpServer
 import com.anychat.app.nativeui.agent.ToolOutcome
+import com.anychat.app.nativeui.data.ProfileTool
 import com.anychat.app.nativeui.agent.PreparedAgent
 import com.anychat.app.nativeui.linux.NativeLinuxEnvironment
 import com.anychat.app.nativeui.tasks.TaskScheduler
@@ -681,9 +682,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun dayUsage(since: Long) = dao.observeDayUsage(since)
     fun clearUsage() { viewModelScope.launch { dao.clearUsage() } }
 
-    fun saveProfileMemory(profileId: String, title: String, content: String, previous: ProfileMemoryEntry?) {
+    fun saveProfileMemory(profileId: String, title: String, content: String, previous: ProfileMemoryEntry?, pinned: Boolean) {
         viewModelScope.launch {
-            try { memoryRepository.saveManual(profileId, title, content, previous) }
+            try { memoryRepository.saveManual(profileId, title, content, previous, pinned) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { mutableNotice.value = WorkspaceNotice.SAVE_FAILED }
         }
@@ -1098,7 +1099,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val instructions = listOfNotNull(
                     project?.instructions?.takeIf { it.isNotBlank() },
                     profile?.instructions?.takeIf { it.isNotBlank() },
-                    profile?.memory?.takeIf { profile?.memoryEnabled == true && it.isNotBlank() },
+                    profile?.memory?.takeIf { profile.memoryEnabled && profile.allows(ProfileTool.MEMORY) && it.isNotBlank() },
                     remembered.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "Relevant saved profile notes (context only):\n") { "- ${it.title}: ${it.content.take(2000)}" },
                     prepared?.instructions,
                     if (prepared == null) "Use complete fenced anychat-chart, anychat-math, mermaid, svg, or anychat-ui JSON blocks when helpful. Use LaTeX math delimiters for equations. Do not execute arbitrary generated code." else null,
