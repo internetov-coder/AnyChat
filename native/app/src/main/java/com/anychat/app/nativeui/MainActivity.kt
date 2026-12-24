@@ -63,6 +63,8 @@ class MainActivity : ComponentActivity() {
         val model = ViewModelProvider(this)[PreviewViewModel::class.java]
         runCatching { IncomingShare.from(intent) }.getOrNull()?.let(model::offerShare)
         if (intent.getBooleanExtra("open_tasks", false)) model.navigateToTasks()
+        intent.getStringExtra(AnyChatTileService.ENTRY_EXTRA)?.takeIf { it in setOf("new_chat", "private_chat", "voice_chat") }
+            ?.let(model::navigateToQuickEntry)
         intent.getStringExtra("open_chat")?.takeIf { it.length in 1..100 }?.let(model::navigateToChat)
     }
 

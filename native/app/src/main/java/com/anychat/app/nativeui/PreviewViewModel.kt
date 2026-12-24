@@ -41,6 +41,7 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
     internal fun navigateToTasks() { mutableNavigationRequest.value = "tasks" }
     internal fun navigateToChat(id: String) { mutableNavigationRequest.value = "chat:$id" }
     internal fun clearNavigationRequest() { mutableNavigationRequest.value = null }
+    internal fun navigateToQuickEntry(entry: String) { mutableNavigationRequest.value = entry }
 
     fun branches(archive: String, chat: Long) = repository.dao.observeBranches(archive, chat)
     fun messages(archive: String, branch: Long, limit: Int) = repository.dao.observeMessages(archive, branch, limit)

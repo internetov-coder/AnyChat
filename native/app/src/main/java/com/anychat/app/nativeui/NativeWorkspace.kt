@@ -193,6 +193,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         if (!inPrivateFlow && !privateBusy) {
             when {
                 request == "tasks" -> navigate("tasks")
+                request == "new_chat" && !busy && !importing -> { model.openChat(null); imageMode = false; navigate("chat") }
+                request == "private_chat" && !busy && !importing -> { privateModel.start(); navigate("private") }
+                request == "voice_chat" -> { imageMode = false; navigate("chat") }
                 request.startsWith("chat:") -> {
                     pendingSearchTurn = null
                     model.openNotificationChat(request.removePrefix("chat:"))
@@ -201,7 +204,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                 }
             }
             settingsParent = false
-            voicePanel = false
+            voicePanel = request == "voice_chat"
             picker = false
         }
         appearanceModel.clearNavigationRequest()
