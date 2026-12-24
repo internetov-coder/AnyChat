@@ -111,6 +111,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val privateDraft by privateModel.draft.collectAsStateWithLifecycle()
     val privateFiles by privateModel.files.collectAsStateWithLifecycle()
     val providers by model.providers.collectAsStateWithLifecycle()
+    val providerListReady by model.providerListReady.collectAsStateWithLifecycle()
+    val setupFinished by appearanceModel.setupFinished.collectAsStateWithLifecycle()
     val provider by model.provider.collectAsStateWithLifecycle()
     val conversations by model.conversations.collectAsStateWithLifecycle()
     val projects by model.projects.collectAsStateWithLifecycle()
@@ -202,6 +204,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         model.finishHistoryUndo(action, result == SnackbarResult.ActionPerformed)
     }
     var screen by rememberSaveable { mutableStateOf("home") }
+    var setupStage by rememberSaveable { mutableIntStateOf(0) }
+    var setupPreset by rememberSaveable { mutableStateOf(SetupPreset.CHAT) }
+    var providerPreset by rememberSaveable { mutableStateOf<ProviderPreset?>(null) }
     var pendingSearchTurn by rememberSaveable { mutableStateOf<Long?>(null) }
     var settingsParent by rememberSaveable { mutableStateOf(false) }
     var providerParent by rememberSaveable { mutableStateOf("chat") }
@@ -218,6 +223,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val density = LocalDensity.current
     val keyboardVisible by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     val showNavigation = tab != null && !keyboardVisible && markedChats.isEmpty()
+    LaunchedEffect(providerListReady, setupFinished, screen, navigationRequest, incomingShare?.id) {
+        if (providerListReady && !setupFinished && screen == "home" && navigationRequest == null && incomingShare == null) {
+            if (model.providers.value.isEmpty()) screen = "setup" else appearanceModel.finishSetup()
+        }
+    }
     var toolbarExpanded by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(tab) { if (tab != null) toolbarExpanded = true }
     val toolbarScroll = workspaceToolbarScroll { if (tab != null) toolbarExpanded = it }
@@ -346,6 +356,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         navigate("chat")
     }
     fun back() {
+        if (screen == "setup" && setupStage > 0) { setupStage--; return }
+        if (screen == "edit" && providerPreset != null) { providerPreset = null; navigate("setup"); return }
+        if (screen == "setup") appearanceModel.finishSetup()
         if (screen == "private") {
             if (privateEntries.isNotEmpty() || privateDraft.isNotBlank() || privateFiles.isNotEmpty() || privateBusy || privateImporting) confirmPrivateExit = true
             else { privateModel.end(); model.restoreCurrentChatSelection(); navigate("home") }
@@ -354,6 +367,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         navigate(when {
             screen == "providers" -> providerParent
             screen == "edit" -> "providers"
+            screen == "setup" && settingsParent -> "settings"
             screen == "playground" -> "about"
             settingsParent && screen in listOf("appearance", "agent", "backup", "usage", "chat_settings", "voice_settings", "projects", "profiles", "tasks", "about") -> "settings"
             else -> "home"
@@ -400,7 +414,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             modifier = backMotion,
             snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (showNavigation) WorkspaceNavigationClearance else 0.dp)) },
              topBar = {
-                 if (screen != "profiles") TopAppBar(
+                 if (screen != "profiles" && screen != "setup") TopAppBar(
                     title = {
                          if (screen == "chat" && current != null) {
                              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -585,19 +599,30 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          onRestore = { ids -> model.restoreChats(ids); markedChats = emptySet() },
                          onDelete = { deleteChats = it },
                      )
-                    "providers" -> ProvidersScreen(providers, provider?.id, onAdd = { editingProvider = null; screen = "edit" }) {
+                     "providers" -> ProvidersScreen(providers, provider?.id, onAdd = { providerPreset = null; editingProvider = null; screen = "edit" }) {
                         editingProvider = it.id
                         screen = "edit"
                     }
-                    "edit" -> {
-                        val config = providers.firstOrNull { it.id == editingProvider }
-                        key(editingProvider) {
-                            ProviderEditor(config, onSave = { saved, key -> model.saveProvider(saved, key) { screen = "providers" } },
-                                onDelete = { model.deleteProvider(it); screen = "providers" })
-                        }
-                    }
-                     "settings" -> SettingsHub(bottomSpace = WorkspaceNavigationClearance) { target ->
-                         settingsParent = true
+                     "edit" -> {
+                         val seed = if (editingProvider == null) providerPreset else null
+                         val config = providers.firstOrNull { it.id == editingProvider } ?: remember(seed) { seed?.draft() }
+                         key(editingProvider, seed) {
+                             ProviderEditor(config, onSave = { saved, key -> model.saveProvider(saved, key) {
+                                 if (seed != null) { providerPreset = null; screen = "setup" }
+                                 else screen = "providers"
+                             } }, onDelete = { model.deleteProvider(it); screen = "providers" }, canDelete = editingProvider != null)
+                         }
+                     }
+                     "setup" -> SetupScreen(providers.isNotEmpty(), model, setupStage, { setupStage = it }, setupPreset, { setupPreset = it },
+                         onConfigure = { preset -> editingProvider = null; providerPreset = preset; navigate("edit") },
+                         onFinish = { preset ->
+                             appearanceModel.finishSetup()
+                             if (!busy && !importing && selected == null) model.toggleAgent(preset.agentEnabled)
+                             navigate(if (settingsParent) "settings" else "home")
+                         })
+                      "settings" -> SettingsHub(bottomSpace = WorkspaceNavigationClearance) { target ->
+                          settingsParent = true
+                          if (target == "setup") { setupStage = 0; setupPreset = SetupPreset.CHAT; providerPreset = null }
                          if (target == "providers") configureProvider() else navigate(target)
                      }
                     "backup" -> BackupMigrationScreen(model, onHistory)

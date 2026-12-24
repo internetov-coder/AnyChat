@@ -61,7 +61,7 @@ internal fun ProvidersScreen(providers: List<ProviderConfig>, selected: String?,
 }
 
 @Composable
-internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, String) -> Unit, onDelete: (String) -> Unit) {
+internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, String) -> Unit, onDelete: (String) -> Unit, canDelete: Boolean = initial != null) {
     var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
     var url by rememberSaveable { mutableStateOf(initial?.baseUrl.orEmpty()) }
     var model by rememberSaveable { mutableStateOf(initial?.model.orEmpty()) }
@@ -137,7 +137,7 @@ internal fun ProviderEditor(initial: ProviderConfig?, onSave: (ProviderConfig, S
             enabled = name.isNotBlank() && url.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.save)) }
-        if (initial != null) TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+        if (canDelete && initial != null) TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.delete_provider), color = MaterialTheme.colorScheme.error)
         }
     }

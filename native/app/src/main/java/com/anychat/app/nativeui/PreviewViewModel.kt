@@ -26,6 +26,14 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
     private val database = PreviewDatabase.open(application)
     private val repository = PreviewRepository(database)
     private val preferences = AppearancePreferences(application)
+    private val setupPreferences = application.getSharedPreferences("native_onboarding", Application.MODE_PRIVATE)
+    private val mutableSetupFinished = MutableStateFlow(setupPreferences.getBoolean("finished", false))
+    internal val setupFinished = mutableSetupFinished.asStateFlow()
+
+    internal fun finishSetup() {
+        setupPreferences.edit().putBoolean("finished", true).apply()
+        mutableSetupFinished.value = true
+    }
     val chats = repository.dao.observeChats()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val appearance = preferences.appearance

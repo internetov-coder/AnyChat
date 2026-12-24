@@ -542,4 +542,20 @@
     <string name="appearance_haptics">Виброотклик при касании</string>
     <string name="pebble_playground_taps">Осталось касаний: %1$d</string>
     <string name="history_menu">Папки и история</string>
+    <string name="setup_welcome">Добро пожаловать в AnyChat</string>
+    <string name="setup_welcome_detail">Выберите режим общения и подключите модель. Чаты хранятся на устройстве, а запросы отправляются выбранному провайдеру.</string>
+    <string name="setup_mode_title">Как вы будете пользоваться AnyChat?</string>
+    <string name="setup_chat_mode">Обычный чат</string>
+    <string name="setup_chat_detail">Начните с простого общения и включайте инструменты при необходимости.</string>
+    <string name="setup_agent_mode">Помощник</string>
+    <string name="setup_agent_detail">Включить инструменты агента для следующего нового чата.</string>
+    <string name="setup_provider_title">Подключите провайдера</string>
+    <string name="setup_provider_detail">Выберите сервис или укажите адрес своего сервера. Настройку можно закончить позже.</string>
+    <string name="setup_provider_ready">Провайдер подключён. Можно добавить ещё один или продолжить.</string>
+    <string name="setup_provider_custom">Свой провайдер</string>
+    <string name="setup_permissions_title">Ответы в фоне</string>
+    <string name="setup_permissions_detail">Включите уведомления, чтобы узнать о готовом ответе или остановить генерацию из уведомления.</string>
+    <string name="setup_skip">Пропустить настройку</string>
+    <string name="setup_next">Продолжить</string>
+    <string name="setup_finish">Готово</string>
 </resources>

@@ -540,4 +540,20 @@
     <string name="appearance_haptics">Touch feedback</string>
     <string name="pebble_playground_taps">Remaining taps: %1$d</string>
     <string name="history_menu">Folders and history</string>
+    <string name="setup_welcome">Welcome to AnyChat</string>
+    <string name="setup_welcome_detail">Choose how you want to chat and connect a model. Chats stay on this device; requests go to your chosen provider.</string>
+    <string name="setup_mode_title">How will you use AnyChat?</string>
+    <string name="setup_chat_mode">Everyday chat</string>
+    <string name="setup_chat_detail">Start with simple chats and enable tools when needed.</string>
+    <string name="setup_agent_mode">Assistant</string>
+    <string name="setup_agent_detail">Enable agent tools for the next new chat.</string>
+    <string name="setup_provider_title">Connect a provider</string>
+    <string name="setup_provider_detail">Choose a service or enter an address for your own server. You can also finish setup later.</string>
+    <string name="setup_provider_ready">A provider is connected. You can add another one or continue.</string>
+    <string name="setup_provider_custom">Custom provider</string>
+    <string name="setup_permissions_title">Replies in the background</string>
+    <string name="setup_permissions_detail">Enable notifications if you want to see when a reply is ready or stop it from the notification.</string>
+    <string name="setup_skip">Skip setup</string>
+    <string name="setup_next">Continue</string>
+    <string name="setup_finish">Finish</string>
 </resources>

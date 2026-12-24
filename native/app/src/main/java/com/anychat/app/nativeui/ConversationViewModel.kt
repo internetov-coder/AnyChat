@@ -142,7 +142,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             if (dao.conversation(id)?.let { it.trashedAt == null } == true) openChat(id)
         }
     }
-    val providers = dao.observeProviders().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val mutableProviderListReady = MutableStateFlow(false)
+    internal val providerListReady = mutableProviderListReady.asStateFlow()
+    private val mutableProviders = MutableStateFlow<List<ProviderConfig>>(emptyList())
+    val providers = mutableProviders.asStateFlow()
     val conversations = dao.observeConversations().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val selected = MutableStateFlow(prefs.getString("conversation", null))
     val conversationId = selected.asStateFlow()
@@ -596,6 +599,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             current.encryptedKey == previous.encryptedKey && current.userAgent == previous.userAgent && current.apiKeyHeader == previous.apiKeyHeader
 
     init {
+        viewModelScope.launch {
+            dao.observeProviders().collect { rows ->
+                mutableProviders.value = rows
+                mutableProviderListReady.value = true
+            }
+        }
         viewModelScope.launch { agentQuestion.collect { refreshActiveResponseNotification() } }
         viewModelScope.launch { importingAttachments.collect { if (!it && !queuePaused) drainQueuedMessages() } }
         viewModelScope.launch {
