@@ -1,6 +1,7 @@
 package com.anychat.app.nativeui.agent
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Info
@@ -123,6 +124,30 @@ private fun ToolActionDetails(call: ModelToolCall, outcome: ToolOutcome?, pendin
                     Text(stringResource(R.string.tool_output), style = MaterialTheme.typography.labelSmall)
                     SelectionContainer { Text(outcome.output.take(12_000), style = MaterialTheme.typography.bodySmall) }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AnswerSources(steps: List<AgentStep>) {
+    val sources = remember(steps) {
+        steps.flatMap { it.results() }.flatMap { it.search?.hits.orEmpty() }.mapNotNull { hit ->
+            val uri = runCatching { java.net.URI(hit.url) }.getOrNull() ?: return@mapNotNull null
+            val host = uri.host?.takeIf { uri.scheme.equals("https", true) || uri.scheme.equals("http", true) }
+            host?.let { Triple(hit.url, hit.title, it.removePrefix("www.")) }
+        }.distinctBy { it.first }.take(12)
+    }
+    if (sources.isEmpty()) return
+    val uriHandler = LocalUriHandler.current
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Text(stringResource(R.string.answer_sources), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            sources.forEachIndexed { index, (url, title, host) ->
+                val label = stringResource(R.string.answer_source_title, title, host)
+                AssistChip(onClick = { runCatching { uriHandler.openUri(url) } },
+                    modifier = Modifier.semantics { contentDescription = label },
+                    label = { Text("${index + 1} · $host", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp)) })
             }
         }
     }

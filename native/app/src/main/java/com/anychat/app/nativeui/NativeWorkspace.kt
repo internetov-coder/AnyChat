@@ -57,6 +57,7 @@ import com.anychat.app.nativeui.agent.AgentSettingsScreen
 import com.anychat.app.nativeui.agent.AgentStep
 import com.anychat.app.nativeui.agent.AgentTimeline
 import com.anychat.app.nativeui.agent.AgentQuestionCard
+import com.anychat.app.nativeui.agent.AnswerSources
 import com.anychat.app.nativeui.agent.suggestedReplies
 import com.anychat.app.nativeui.agent.ToolApprovalDialog
 import com.anychat.app.nativeui.tasks.TasksScreen
@@ -1046,6 +1047,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
             }
             AttachmentStrip(attachments)
             if (text.isNotBlank()) RichMarkdown(text, isStreaming, Modifier.padding(horizontal = 2.dp))
+            if (!isStreaming && steps.isNotEmpty()) AnswerSources(steps)
             if (latest && !busy && turn.status == "complete") {
                 val suggestions = remember(steps) { suggestedReplies(steps) }
                 if (suggestions.isNotEmpty()) ReplySuggestions(suggestions) { choice ->

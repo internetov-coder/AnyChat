@@ -531,4 +531,6 @@
     <string name="assist_open_chat">Відкрити повний чат</string>
     <string name="memory_semantic">Пошук за змістом</string>
     <string name="memory_semantic_detail">Необов’язково. Повідомлення й до 32 незакріплених нотаток надсилаються на embeddings поточного OpenAI-сумісного провайдера. Порожній ID моделі вмикає локальний пошук за словами.</string>
+    <string name="answer_sources">Джерела</string>
+    <string name="answer_source_title">%1$s · %2$s</string>
 </resources>
