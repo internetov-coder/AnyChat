@@ -26,7 +26,7 @@ import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-data class GeneratedImage(val bytes: ByteArray, val model: String?, val usage: TokenUsage)
+data class GeneratedImage(val bytes: ByteArray, val model: String?, val usage: TokenUsage, val text: String = "")
 
 class ProviderApi {
     private val catalogClient = HttpProfile.CATALOG
@@ -228,7 +228,9 @@ class ProviderApi {
         if (bytes.size > MAX_IMAGE_BYTES) throw ProviderFailure(detail = "Image exceeds size limit")
         val usage = envelope.field("usageMetadata").obj()
         return GeneratedImage(bytes, envelope.str("modelVersion") ?: model, TokenUsage(usage.long("promptTokenCount"), usage.long("candidatesTokenCount"),
-            usage.long("thoughtsTokenCount"), usage.long("cachedContentTokenCount")))
+            usage.long("thoughtsTokenCount"), usage.long("cachedContentTokenCount")),
+            resultParts.filter { it.obj().field("thought")?.let { flag -> flag.isJsonPrimitive && flag.asJsonPrimitive.isBoolean && flag.asBoolean } != true }
+                .mapNotNull { it.obj().str("text") }.joinToString("\n").take(32_000))
     }
 
     private suspend fun decodeImage(request: Request, key: String): GeneratedImage {

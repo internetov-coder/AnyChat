@@ -1244,7 +1244,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val files = dao.chatAttachments(pending.conversationId).filter { it.turnId == user?.id }
                 val generated = if (files.isEmpty()) api.generateImage(config, key, prompt, pending.imageSize)
                     else api.editImage(config, key, prompt, pending.imageSize, files.map { File(it.path) to it.mime })
-                collector.accept(StreamUpdate(usage = generated.usage))
+                collector.accept(StreamUpdate(text = generated.text, usage = generated.usage))
                 withContext(NonCancellable + Dispatchers.IO) {
                     result = result.copy(imagePath = persistImage(generated.bytes), model = generated.model ?: pending.model)
                 }

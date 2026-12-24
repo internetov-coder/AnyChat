@@ -7,6 +7,11 @@ on:
       - "native/**"
       - ".github/workflows/native-preview.yml"
   workflow_dispatch:
+    inputs:
+      standalone:
+        description: Build the signed, non-debuggable AnyChat 2 APK
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -74,6 +79,19 @@ jobs:
         run: gradle -p native :app:assembleDebug --no-daemon
       - name: Verify APK signature
         run: python3 scripts/verify_apk_signature.py native/app/build/outputs/apk/debug/app-debug.apk "$HOME/.config/.android/debug.keystore"
+      - name: Build and verify signed standalone APK
+        if: inputs.standalone
+        run: |
+          gradle -p native :app:lintStandalone :app:assembleStandalone --no-daemon
+          python3 scripts/verify_apk_signature.py native/app/build/outputs/apk/standalone/app-standalone.apk "$HOME/.config/.android/debug.keystore"
+          cp native/app/build/outputs/apk/standalone/app-standalone.apk native/app/build/outputs/apk/standalone/AnyChat-2-v1.apk
+      - name: Upload signed standalone APK
+        if: inputs.standalone
+        uses: actions/upload-artifact@v4
+        with:
+          name: AnyChat-2-v1
+          path: native/app/build/outputs/apk/standalone/AnyChat-2-v1.apk
+          if-no-files-found: error
       - name: Upload preview APK
         uses: actions/upload-artifact@v4
         with:
@@ -88,6 +106,7 @@ jobs:
           path: |
             native/app/build/reports/tests/
             native/app/build/reports/lint-results-debug.*
+            native/app/build/reports/lint-results-standalone.*
             native/app/schemas/
             native/core/Cargo.lock
           if-no-files-found: ignore

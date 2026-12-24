@@ -172,6 +172,7 @@ class ProviderApiTest {
             val generated = ProviderApi().generateImage(config, "fixture-key", "Picture", "1024x1536")
             assertArrayEquals("ABC".toByteArray(), generated.bytes)
             assertEquals("gemini-image-actual", generated.model)
+            assertEquals("done", generated.text)
             assertEquals(7L, generated.usage.input)
             val first = server.takeRequest(2, TimeUnit.SECONDS)!!
             assertTrue(first.path!!.contains("/v1/models/gemini-image:generateContent"))

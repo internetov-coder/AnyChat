@@ -20,6 +20,12 @@ android {
         debug {
             applicationIdSuffix = ".nativepreview"
         }
+        create("standalone") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".nativepreview"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 
     buildFeatures {

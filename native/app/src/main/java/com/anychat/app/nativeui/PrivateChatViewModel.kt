@@ -233,6 +233,7 @@ internal class PrivateChatViewModel(application: Application) : AndroidViewModel
                         result.copy(image = persistImage(folder, generated.bytes), model = generated.model ?: result.model)
                     }
                     usage = generated.usage
+                    text.append(generated.text)
                 } else {
                     val messages = withContext(Dispatchers.IO) {
                         val prepared = mutableMapOf<String, com.anychat.app.nativeui.network.PromptAttachment>()
