@@ -85,17 +85,24 @@ jobs:
       - name: Verify APK signature
         run: python3 scripts/verify_apk_signature.py native/app/build/outputs/apk/debug/app-debug.apk "$HOME/.config/.android/debug.keystore"
       - name: Build and verify signed standalone APK
+        id: standalone-apk
         if: inputs.standalone || github.ref == 'refs/heads/native/migration'
         run: |
           gradle -p native :app:lintStandalone :app:assembleStandalone --no-daemon
           python3 scripts/verify_apk_signature.py native/app/build/outputs/apk/standalone/app-standalone.apk "$HOME/.config/.android/debug.keystore"
-          cp native/app/build/outputs/apk/standalone/app-standalone.apk native/app/build/outputs/apk/standalone/AnyChat-2-v1.apk
+          version=$(python3 -c 'import json; import sys; print(json.load(open(sys.argv[1]))["elements"][0]["versionName"])' native/app/build/outputs/apk/standalone/output-metadata.json)
+          [[ "$version" =~ ^2\.0\.0-v[0-9]+$ ]]
+          name="AnyChat-2-${version##*-}"
+          path="native/app/build/outputs/apk/standalone/$name.apk"
+          cp native/app/build/outputs/apk/standalone/app-standalone.apk "$path"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "path=$path" >> "$GITHUB_OUTPUT"
       - name: Upload signed standalone APK
         if: inputs.standalone || github.ref == 'refs/heads/native/migration'
         uses: actions/upload-artifact@v4
         with:
-          name: AnyChat-2-v1
-          path: native/app/build/outputs/apk/standalone/AnyChat-2-v1.apk
+          name: ${{ steps.standalone-apk.outputs.name }}
+          path: ${{ steps.standalone-apk.outputs.path }}
           if-no-files-found: error
       - name: Upload preview APK
         uses: actions/upload-artifact@v4

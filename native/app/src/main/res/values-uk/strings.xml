@@ -559,4 +559,5 @@
     <string name="setup_next">Продовжити</string>
     <string name="setup_finish">Готово</string>
     <string name="message_actions">Дії з повідомленням</string>
+    <string name="history_empty_trash">Очистити кошик</string>
 </resources>

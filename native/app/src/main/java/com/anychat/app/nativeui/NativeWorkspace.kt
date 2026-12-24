@@ -495,6 +495,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                  AnyChatMark(40.dp, profile = profiles.firstOrNull { it.id == defaultProfileId })
                              }
                          }
+                         if (screen == "home" && historySection == HistorySection.TRASH && markedChats.isEmpty()) {
+                             val trashed = remember(conversations) { conversations.filter { it.trashedAt != null }.mapTo(linkedSetOf()) { it.id } }
+                             TextButton(onClick = { deleteChats = trashed }, enabled = !busy && !importing && trashed.isNotEmpty()) {
+                                 Text(stringResource(R.string.history_empty_trash))
+                             }
+                         }
                          if (screen == "chat") Box {
                              var menu by remember { mutableStateOf(false) }
                              IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.chat_tools)) }
