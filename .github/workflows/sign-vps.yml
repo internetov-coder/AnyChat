@@ -44,12 +44,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/release"
-          cd "$RUNNER_TEMP/release"
-          gh release download "$TAG" --pattern "$ASSET" --clobber
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign \
-            --ks "$HOME/.config/.android/debug.keystore" --ks-pass pass:android \
-            --ks-key-alias AndroidDebugKey --key-pass pass:android \
-            --out signed.apk "$ASSET"
-          python3 "$GITHUB_WORKSPACE/scripts/verify_apk_signature.py" signed.apk "$HOME/.config/.android/debug.keystore"
-          gh release upload "$TAG" "signed.apk#$ASSET" --clobber
-          rm -f "$ASSET" signed.apk
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --dir "$RUNNER_TEMP/release" --clobber
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign             --ks "$HOME/.config/.android/debug.keystore" --ks-pass pass:android             --ks-key-alias AndroidDebugKey --key-pass pass:android             --out "$RUNNER_TEMP/release/re-signed.apk" "$RUNNER_TEMP/release/$ASSET"
+          mv -f "$RUNNER_TEMP/release/re-signed.apk" "$RUNNER_TEMP/release/$ASSET"
+          python3 "$GITHUB_WORKSPACE/scripts/verify_apk_signature.py" "$RUNNER_TEMP/release/$ASSET" "$HOME/.config/.android/debug.keystore"
+          gh release upload "$TAG" "$RUNNER_TEMP/release/$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
+          rm -rf "$RUNNER_TEMP/release"
