@@ -234,9 +234,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     var editingProvider by rememberSaveable { mutableStateOf<String?>(null) }
     var picker by rememberSaveable { mutableStateOf(false) }
     var profilePicker by rememberSaveable { mutableStateOf(false) }
+    var pickerForDefaultProfile by rememberSaveable { mutableStateOf(false) }
     var pickerForImages by rememberSaveable { mutableStateOf(false) }
     var voicePanel by rememberSaveable { mutableStateOf(false) }
     var assistPanel by rememberSaveable { mutableStateOf(false) }
+    val historyDrawer = rememberDrawerState(DrawerValue.Closed)
     LaunchedEffect(navigationRequest) {
         val request = navigationRequest ?: return@LaunchedEffect
         val inPrivateFlow = screen == "private" || (screen in listOf("providers", "edit") && providerParent == "private")
@@ -361,7 +363,10 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         model.filterFolder(null)
         scope.launch { historyListState.scrollToItem(0) }
     }
-    val backMotion = workspaceBackMotion(screen != "home" || markedChats.isNotEmpty() || historySection != HistorySection.CHATS || historySearch.isNotEmpty() || folderFilter != null) {
+    fun fromHistoryDrawer(action: () -> Unit) {
+        scope.launch { historyDrawer.close(); action() }
+    }
+    val backMotion = workspaceBackMotion(!historyDrawer.isOpen && (screen != "home" || markedChats.isNotEmpty() || historySection != HistorySection.CHATS || historySearch.isNotEmpty() || folderFilter != null)) {
         when {
             screen != "home" -> back()
             markedChats.isNotEmpty() -> markedChats = emptySet()
@@ -374,6 +379,19 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         if (markdown) { markdownExportId = chat.id; markdownLauncher.launch("$filename.md") }
         else { exportId = chat.id; exportLauncher.launch("$filename.json") }
     }
+    ModalNavigationDrawer(drawerState = historyDrawer, gesturesEnabled = historyDrawer.isOpen, drawerContent = {
+        ModalDrawerSheet(historyDrawer, Modifier.widthIn(max = 300.dp)) {
+            HomeHistoryDrawer(folders, folderFilter,
+                onFolder = { folder -> fromHistoryDrawer { changeHistorySection(HistorySection.CHATS); model.filterFolder(folder) } },
+                onSection = { fromHistoryDrawer { changeHistorySection(it) } },
+                onProfiles = { fromHistoryDrawer { settingsParent = false; navigate("profiles") } },
+                onProjects = { fromHistoryDrawer { settingsParent = false; navigate("projects") } },
+                onFolders = { fromHistoryDrawer { settingsParent = false; navigate("folders") } },
+                onPrivate = { fromHistoryDrawer { privateModel.start(); navigate("private") } },
+                canOpenPrivate = !busy && !importing,
+            )
+        }
+    }) {
     Scaffold(
             modifier = backMotion,
             snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (showNavigation) WorkspaceNavigationClearance else 0.dp)) },
@@ -410,7 +428,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                     Icon(Icons.Default.ArrowDropDown, stringResource(R.string.select_model), Modifier.size(20.dp))
                                 }
                             }
-                         } else Text(stringResource(when (screen) {
+                         } else Text(if (screen == "home" && historySection == HistorySection.CHATS && folderFilter != null) {
+                             folders.firstOrNull { it.id == folderFilter }?.name ?: stringResource(R.string.history_chats)
+                         } else stringResource(when (screen) {
                              "home" -> historySection.label
                             "providers" -> R.string.provider_settings
                             "edit" -> if (editingProvider == null) R.string.add_provider else R.string.edit_provider
@@ -430,23 +450,23 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          }), fontSize = if (tab != null) MaterialTheme.typography.headlineSmall.fontSize else MaterialTheme.typography.titleLarge.fontSize)
                      },
                      navigationIcon = {
-                         if (tab == null || (screen == "home" && historySection != HistorySection.CHATS)) {
-                             IconButton(onClick = { if (screen == "home") changeHistorySection(HistorySection.CHATS) else back() }) {
-                                 Icon(Icons.Default.ArrowBack, stringResource(R.string.back))
+                          if (screen == "home" && historySection == HistorySection.CHATS && folderFilter == null) {
+                              IconButton(onClick = { focus.clearFocus(); scope.launch { historyDrawer.open() } }) {
+                                  Icon(Icons.Default.Menu, stringResource(R.string.history_menu))
+                              }
+                          } else if (tab == null || screen == "home") {
+                              IconButton(onClick = { if (screen == "home") changeHistorySection(HistorySection.CHATS) else back() }) {
+                                  Icon(Icons.Default.ArrowBack, stringResource(R.string.back))
                              }
                          }
                      },
                      actions = {
-                         if (screen == "home") {
-                              HomeHistoryMenu(
-                                  profile = profiles.firstOrNull { it.id == defaultProfileId },
-                                  onSection = ::changeHistorySection,
-                                  onProfiles = { settingsParent = false; navigate("profiles") },
-                                   onProjects = { settingsParent = false; navigate("projects") },
-                                   onFolders = { settingsParent = false; navigate("folders") },
-                                 onPrivate = { privateModel.start(); navigate("private") },
-                                 canOpenPrivate = !busy && !importing,
-                             )
+                         if (screen == "home" && historySection == HistorySection.CHATS) {
+                             val defaultLabel = stringResource(R.string.profile_default_new_chat)
+                             IconButton(onClick = { pickerForDefaultProfile = true; profilePicker = true }, enabled = !busy,
+                                 modifier = Modifier.semantics { contentDescription = defaultLabel }) {
+                                 AnyChatMark(40.dp, profile = profiles.firstOrNull { it.id == defaultProfileId })
+                             }
                          }
                          if (screen == "chat") Box {
                              var menu by remember { mutableStateOf(false) }
@@ -455,7 +475,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                   DropdownMenuItem(text = { Text(stringResource(R.string.select_model)) }, enabled = !busy,
                                       onClick = { menu = false; pickModel() })
                                   DropdownMenuItem(text = { Text(stringResource(R.string.choose_profile)) }, enabled = !busy,
-                                      onClick = { menu = false; profilePicker = true })
+                                      onClick = { menu = false; pickerForDefaultProfile = false; profilePicker = true })
                                  DropdownMenuItem(text = { Text(stringResource(R.string.voice_conversation)) }, enabled = provider != null && !busy,
                                       onClick = { menu = false; imageMode = false; textAfterImage = true; focus.clearFocus(); speech.stop(); voicePanel = true })
                                  if (current != null) {
@@ -615,6 +635,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                    }
              }
     }
+    }
     if (voicePanel) VoiceConversation(model, speech, turns, profiles.firstOrNull { it.id == profileId }) { voicePanel = false }
     if (assistPanel) AssistantQuickSheet(
         provider = provider, profile = profiles.firstOrNull { it.id == profileId }, draft = draft,
@@ -624,9 +645,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             if (model.send(draft, false, "")) { model.updateDraft(""); assistPanel = false; navigate("chat") }
         },
     )
-    if (profilePicker) ChatProfilePicker(profiles, profileId, onDismiss = { profilePicker = false }, onChoose = { id ->
+    if (profilePicker) ChatProfilePicker(profiles, if (pickerForDefaultProfile) defaultProfileId else profileId, onDismiss = { profilePicker = false }, onChoose = { id ->
         profilePicker = false
-        model.chooseProfile(id)
+        if (pickerForDefaultProfile) model.setDefaultProfile(id) else model.chooseProfile(id)
     })
     if (folderMoveIds.isNotEmpty()) FolderDestinationDialog(folders, onDismiss = { folderMoveIds = emptySet() }, onMove = { id ->
         model.moveToFolder(folderMoveIds, id)

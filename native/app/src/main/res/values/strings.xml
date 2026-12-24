@@ -539,4 +539,5 @@
     <string name="pebble_playground_hint">Tilt your phone or give a pebble a flick</string>
     <string name="appearance_haptics">Touch feedback</string>
     <string name="pebble_playground_taps">Remaining taps: %1$d</string>
+    <string name="history_menu">Folders and history</string>
 </resources>

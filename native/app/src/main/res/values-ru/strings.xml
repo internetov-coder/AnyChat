@@ -541,4 +541,5 @@
     <string name="pebble_playground_hint">Наклоните телефон или подбросьте Pebble пальцем</string>
     <string name="appearance_haptics">Виброотклик при касании</string>
     <string name="pebble_playground_taps">Осталось касаний: %1$d</string>
+    <string name="history_menu">Папки и история</string>
 </resources>

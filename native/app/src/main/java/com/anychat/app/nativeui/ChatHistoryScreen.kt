@@ -105,26 +105,32 @@ internal fun WorkspaceNavigation(
 }
 
 @Composable
-internal fun HomeHistoryMenu(
-    profile: AssistantProfile?, onSection: (HistorySection) -> Unit, onProfiles: () -> Unit,
+internal fun HomeHistoryDrawer(
+    folders: List<ChatFolder>, selected: String?, onFolder: (String?) -> Unit,
+    onSection: (HistorySection) -> Unit, onProfiles: () -> Unit,
     onProjects: () -> Unit, onFolders: () -> Unit, onPrivate: () -> Unit, canOpenPrivate: Boolean,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        val label = stringResource(R.string.chat_tools)
-        IconButton(onClick = { expanded = true }, modifier = Modifier.semantics { contentDescription = label }) {
-            AnyChatMark(38.dp, profile = profile)
+    LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        item {
+            Text(stringResource(R.string.chat_folders), Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.titleMedium)
+            NavigationDrawerItem(label = { Text(stringResource(R.string.history_chats)) }, selected = selected == null, onClick = { onFolder(null) },
+                icon = { Icon(painterResource(R.drawable.ic_chat_outline), null) })
         }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            HistorySection.entries.forEach { section ->
-                DropdownMenuItem(text = { Text(stringResource(section.label)) }, onClick = { expanded = false; onSection(section) })
+        itemsIndexed(folders, key = { _, folder -> folder.id }) { _, folder ->
+            NavigationDrawerItem(label = { Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, selected = selected == folder.id,
+                onClick = { onFolder(folder.id) }, icon = { Icon(painterResource(R.drawable.ic_folder_outline), null) })
+        }
+        item {
+            NavigationDrawerItem(label = { Text(stringResource(R.string.chat_folders)) }, selected = false, onClick = onFolders, icon = { Icon(Icons.Default.Add, null) })
+            HorizontalDivider(Modifier.padding(vertical = 10.dp, horizontal = 16.dp))
+            listOf(HistorySection.ARCHIVE to Icons.Default.List, HistorySection.TRASH to Icons.Default.Delete).forEach { (section, icon) ->
+                NavigationDrawerItem(label = { Text(stringResource(section.label)) }, selected = false, onClick = { onSection(section) }, icon = { Icon(icon, null) })
             }
-            HorizontalDivider()
-            DropdownMenuItem(text = { Text(stringResource(R.string.assistant_profiles)) }, onClick = { expanded = false; onProfiles() })
-            DropdownMenuItem(text = { Text(stringResource(R.string.projects)) }, onClick = { expanded = false; onProjects() })
-            DropdownMenuItem(text = { Text(stringResource(R.string.chat_folders)) }, onClick = { expanded = false; onFolders() })
-            DropdownMenuItem(text = { Text(stringResource(R.string.private_chat)) }, enabled = canOpenPrivate,
-                onClick = { expanded = false; onPrivate() })
+            NavigationDrawerItem(label = { Text(stringResource(R.string.projects)) }, selected = false, onClick = onProjects,
+                icon = { Icon(painterResource(R.drawable.ic_folder_outline), null) })
+            NavigationDrawerItem(label = { Text(stringResource(R.string.assistant_profiles)) }, selected = false, onClick = onProfiles, icon = { Icon(Icons.Default.Person, null) })
+            if (canOpenPrivate) NavigationDrawerItem(label = { Text(stringResource(R.string.private_chat)) }, selected = false, onClick = onPrivate,
+                icon = { Icon(painterResource(R.drawable.ic_private_chat), null) })
         }
     }
 }
