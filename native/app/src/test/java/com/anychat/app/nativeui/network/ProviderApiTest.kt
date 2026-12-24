@@ -16,10 +16,42 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.TimeUnit
 import java.io.File
+import okio.Buffer
 
 class ProviderApiTest {
     private fun MockWebServer.config(format: ProviderFormat = ProviderFormat.OPENAI) =
         ProviderConfig(name = "Fixture", baseUrl = url("/v1").toString(), model = "sample", format = format.name, userAgent = "AnyChat-test")
+
+    @Test fun followsUpImageUsingTheBytesReturnedByTheFirstRequest() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"data":[{"b64_json":"YW55Y2hhdC1pbWFnZS1yZWZlcmVuY2U="}]}"""))
+            server.enqueue(MockResponse().setBody("""{"data":[{"b64_json":"QUJD"}]}"""))
+            val config = server.config().copy(imageModel = "image-model")
+            val api = ProviderApi()
+            val first = api.generateImage(config, "key", "Draw a blue circle", "")
+            val reference = File.createTempFile("image-reference-", ".png")
+            try {
+                reference.writeBytes(first.bytes)
+                api.editImage(config, "key", "Make it green", "", listOf(reference to "image/png"))
+                assertEquals("/v1/images/generations", server.takeRequest(2, TimeUnit.SECONDS)?.path)
+                val edit = requireNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+                assertEquals("/v1/images/edits", edit.path)
+                val multipart = edit.body.readUtf8()
+                assertTrue(multipart.contains("anychat-image-reference"))
+                assertTrue(multipart.contains("Make it green"))
+            } finally { reference.delete() }
+        }
+    }
+
+    @Test fun readsCompressedCatalogResponses() = runBlocking {
+        MockWebServer().use { server ->
+            val payload = java.io.ByteArrayOutputStream().apply {
+                java.util.zip.GZIPOutputStream(this).use { it.write("""{"data":[{"id":"gzip-model"}]}""".toByteArray()) }
+            }.toByteArray()
+            server.enqueue(MockResponse().setHeader("Content-Encoding", "gzip").setBody(Buffer().write(payload)))
+            assertEquals("gzip-model", ProviderApi().models(server.config(), "").single().id)
+        }
+    }
 
     @Test fun voiceUsesSeparateRoutesAndPayloads() = runBlocking {
         MockWebServer().use { server ->

@@ -119,6 +119,7 @@ private class RustHttpCall(private val original: Request, private val profile: H
         handle.set(id)
         if (isCanceled()) { closeHandle(); throw IOException("HTTP canceled") }
         val metadata = RustHttpBridge.nativeHeaders(id)?.let { JsonParser.parseString(it).asJsonObject } ?: throw IOException("No HTTP headers")
+        if (metadata.has("error")) throw IOException("HTTP request failed")
         val responseHeaders = Headers.Builder().apply {
             metadata.getAsJsonArray("headers").forEach { entry ->
                 val pair = entry.asJsonArray

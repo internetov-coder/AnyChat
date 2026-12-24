@@ -81,7 +81,11 @@ fn start(url: &str, method: &str, raw_headers: &str, body: Option<Vec<u8>>, prof
         let transfer = async {
             let mut response = match request.send().await {
                 Ok(response) => response,
-                Err(_) => return,
+                Err(error) => {
+                    // Report only a classification; the underlying URL can contain a Gemini key.
+                    let _ = header_tx.send(json!({"error": if error.is_timeout() { "timeout" } else { "network" }}).to_string()).await;
+                    return;
+                },
             };
             let headers: Vec<_> = response.headers().iter().filter_map(|(name, value)| {
                 value.to_str().ok().map(|value| (name.as_str(), value))
