@@ -52,6 +52,11 @@ internal object ResponseNotifications {
         if (active === run) context.getSystemService(NotificationManager::class.java).cancel(ACTIVE_TAG, ACTIVE_ID)
     }
 
+    fun clearStaleActive(context: Context) {
+        if (active == null) context.getSystemService(NotificationManager::class.java).cancel(ACTIVE_TAG, ACTIVE_ID)
+    }
+
+
     fun finish(context: Context, run: Run) {
         if (active !== run) return
         hideActive(context, run)

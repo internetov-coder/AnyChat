@@ -53,6 +53,8 @@ import com.anychat.app.nativeui.data.ThemePreference
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguages.wrap(newBase))
 
+    private val conversationModel by lazy { ConversationSession.model(application) }
+
     internal fun selectLanguage(language: AppLanguage) {
         if (AppLanguages.selected(this) == language) return
         AppLanguages.set(this, language)
@@ -77,11 +79,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        ViewModelProvider(this)[ConversationViewModel::class.java].setAppForeground(true)
+        ResponseNotifications.clearStaleActive(applicationContext)
+        conversationModel.setAppForeground(true)
     }
 
     override fun onStop() {
-        if (!isChangingConfigurations) ViewModelProvider(this)[ConversationViewModel::class.java].setAppForeground(false)
+        if (!isChangingConfigurations) conversationModel.setAppForeground(false)
         super.onStop()
     }
 
@@ -102,7 +105,7 @@ class MainActivity : ComponentActivity() {
                     var history by rememberSaveable { mutableStateOf(false) }
                     LaunchedEffect(incoming?.id, navigation) { if (incoming != null || navigation != null) history = false }
                     if (history) PreviewApp(model, appearance) { history = false }
-                    else NativeWorkspace(model, appearance, onHistory = { history = true })
+                     else NativeWorkspace(model, appearance, conversationModel, onHistory = { history = true })
                 }
             }
         }

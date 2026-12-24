@@ -84,8 +84,7 @@ internal enum class HistorySection(val label: Int) {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appearance, onHistory: () -> Unit) {
-    val model: ConversationViewModel = viewModel()
+internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appearance, model: ConversationViewModel, onHistory: () -> Unit) {
     val privateModel: PrivateChatViewModel = viewModel()
     val privateBusy by privateModel.busy.collectAsStateWithLifecycle()
     val privateImporting by privateModel.importing.collectAsStateWithLifecycle()
