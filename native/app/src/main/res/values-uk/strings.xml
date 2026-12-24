@@ -525,6 +525,11 @@
     <string name="backup_section_skills">Навички</string>
     <string name="backup_import_selected">Імпортувати вибране</string>
     <string name="callout_note">Примітка</string>
+    <string name="markdown_details">Подробиці</string>
+    <string name="markdown_expand">Розгорнути подробиці</string>
+    <string name="markdown_collapse">Згорнути подробиці</string>
+    <string name="markdown_footnotes">Виноски</string>
+    <string name="markdown_footnote_number">Виноска %1$d</string>
     <string name="callout_tip">Порада</string>
     <string name="callout_important">Важливо</string>
     <string name="callout_warning">Попередження</string>

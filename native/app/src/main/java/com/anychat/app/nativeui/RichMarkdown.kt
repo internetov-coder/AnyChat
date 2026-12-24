@@ -7,6 +7,7 @@ import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -14,11 +15,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -37,6 +41,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +59,9 @@ import kotlinx.coroutines.withContext
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.ext.gfm.tables.*
+import org.commonmark.ext.footnotes.FootnoteDefinition
+import org.commonmark.ext.footnotes.FootnoteReference
+import org.commonmark.ext.footnotes.FootnotesExtension
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.Heading
@@ -75,7 +83,8 @@ import org.commonmark.parser.Parser
 
 internal object MarkdownParser {
     private val parser = Parser.builder().extensions(listOf(TablesExtension.create(), StrikethroughExtension.create(),
-        org.commonmark.ext.task.list.items.TaskListItemsExtension.create())).build()
+        org.commonmark.ext.task.list.items.TaskListItemsExtension.create(), FootnotesExtension.create()))
+        .customDelimiterProcessor(HighlightDelimiter).customBlockParserFactory(DetailsBlockFactory).build()
     fun parse(source: String): Node = parser.parse(source)
 
     fun stablePrefix(source: String): Int = MarkdownBoundary().update(source)
@@ -90,7 +99,26 @@ private fun Node.children(): Sequence<Node> = sequence {
     }
 }
 
-private data class ParsedMarkdown(val source: String, val tree: Node, val math: Map<String, MathExpression>)
+private data class MarkdownNote(val number: Int, val definition: FootnoteDefinition)
+private val LocalMarkdownNotes = staticCompositionLocalOf { emptyMap<String, MarkdownNote>() }
+
+private data class ParsedMarkdown(val source: String, val tree: Node, val math: Map<String, MathExpression>, val notes: Map<String, MarkdownNote>)
+
+private fun markdownNotes(tree: Node): Map<String, MarkdownNote> {
+    val definitions = linkedMapOf<String, FootnoteDefinition>()
+    val references = linkedSetOf<String>()
+    fun collect(node: Node, depth: Int) {
+        if (depth > 20) return
+        when (node) {
+            is FootnoteDefinition -> definitions.putIfAbsent(node.label, node)
+            is FootnoteReference -> references.add(node.label)
+        }
+        node.children().forEach { collect(it, depth + 1) }
+    }
+    collect(tree, 0)
+    return (references + definitions.keys).mapNotNull { label -> definitions[label]?.let { label to it } }
+        .mapIndexed { index, (label, definition) -> label to MarkdownNote(index + 1, definition) }.toMap()
+}
 
 @Composable
 internal fun RichMarkdown(text: String, streaming: Boolean, modifier: Modifier = Modifier) {
@@ -104,7 +132,8 @@ internal fun RichMarkdown(text: String, streaming: Boolean, modifier: Modifier =
             value = if (source.isEmpty()) null else withContext(Dispatchers.Default) {
                 runCatching {
                     val prepared = MarkdownMath.prepare(source)
-                    ParsedMarkdown(source, MarkdownParser.parse(prepared.source), prepared.math)
+                    val tree = MarkdownParser.parse(prepared.source)
+                    ParsedMarkdown(source, tree, prepared.math, markdownNotes(tree))
                 }.getOrNull()
             }
         }
@@ -112,12 +141,30 @@ internal fun RichMarkdown(text: String, streaming: Boolean, modifier: Modifier =
     val document = parsed?.takeIf { text.startsWith(it.source) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         document?.let { current ->
-            current.tree.children().forEachIndexed { index, node ->
-                key(index, node.javaClass.name, blockIdentity(node)) { MarkdownBlock(node, current.math) }
-            }
+            CompositionLocalProvider(LocalMarkdownNotes provides current.notes) { MarkdownDocument(current.tree, current.math) }
         }
         val tail = text.substring(document?.source?.length ?: 0)
         if (tail.isNotEmpty()) SelectionContainer { Text(tail, style = MaterialTheme.typography.bodyLarge) }
+    }
+}
+
+@Composable
+private fun MarkdownDocument(tree: Node, math: Map<String, MathExpression>) {
+    tree.children().filterNot { it is FootnoteDefinition }.forEachIndexed { index, node ->
+        key(index, node.javaClass.name, blockIdentity(node)) { MarkdownBlock(node, math) }
+    }
+    val notes = LocalMarkdownNotes.current
+    if (notes.isNotEmpty()) {
+        HorizontalDivider()
+        Text(stringResource(R.string.markdown_footnotes), style = MaterialTheme.typography.labelLarge)
+        notes.values.forEach { note ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${note.number}.", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    note.definition.children().forEach { MarkdownBlock(it, math, 1) }
+                }
+            }
+        }
     }
 }
 
@@ -152,7 +199,7 @@ private fun MarkdownBlock(node: Node, math: Map<String, MathExpression>, depth: 
             }
         }
         is IndentedCodeBlock -> CodeBlock(node.literal, "")
-        is BlockQuote -> if (remember(node) { MarkdownCallout.kind(node) } != null) {
+        is BlockQuote -> if (remember(node) { MarkdownCallout.header(node) } != null) {
             CalloutBlock(node, math, depth)
         } else Surface(color = colors.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
             Row(Modifier.fillMaxWidth()) {
@@ -178,8 +225,43 @@ private fun MarkdownBlock(node: Node, math: Map<String, MathExpression>, depth: 
         }
         is TableBlock -> MarkdownTable(node, math)
         is ThematicBreak -> HorizontalDivider()
+        is MarkdownDetailsBlock -> DetailsBlock(node.literal, math, depth)
+        is FootnoteDefinition -> Unit
         is HtmlBlock -> SelectionContainer { Text(node.literal, style = MaterialTheme.typography.bodyMedium) }
         else -> node.children().forEach { MarkdownBlock(it, math, depth + 1) }
+    }
+}
+
+@Composable
+private fun DetailsBlock(literal: String, math: Map<String, MathExpression>, depth: Int) {
+    val details = remember(literal) { markdownDetails(literal) }
+    if (details == null) {
+        val source = remember(literal, math) { MarkdownMath.marker.replace(literal) { math[it.value]?.raw ?: it.value } }
+        SelectionContainer { Text(source, style = MaterialTheme.typography.bodyMedium) }
+        return
+    }
+    var expanded by rememberSaveable(details.title, details.open) { mutableStateOf(details.open) }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Surface(onClick = { expanded = !expanded }, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.ArrowDropDown, stringResource(if (expanded) R.string.markdown_collapse else R.string.markdown_expand),
+                        Modifier.rotate(if (expanded) 180f else 0f))
+                    val heading = stringResource(R.string.markdown_details)
+                    val title = remember(details.title) { details.title.takeIf(String::isNotBlank)?.let(MarkdownParser::parse) }
+                    if (title?.firstChild != null) MathText(title.firstChild, math, style = MaterialTheme.typography.titleSmall)
+                    else Text(heading, style = MaterialTheme.typography.titleSmall)
+                }
+            }
+            AnimatedVisibility(expanded) {
+                val body by produceState<Node?>(null, details.body) {
+                    value = withContext(Dispatchers.Default) { MarkdownParser.parse(details.body) }
+                }
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    body?.children()?.forEach { MarkdownBlock(it, math, depth + 1) }
+                }
+            }
+        }
     }
 }
 
@@ -188,16 +270,23 @@ private enum class MarkdownCallout(val title: Int) {
     WARNING(R.string.callout_warning), CAUTION(R.string.callout_caution);
 
     companion object {
-        fun kind(node: BlockQuote): MarkdownCallout? {
-            val marker = (node.firstChild as? Paragraph)?.firstChild as? org.commonmark.node.Text ?: return null
-            return entries.firstOrNull { marker.literal == "[!${it.name}]" && (marker.next == null || marker.next is SoftLineBreak) }
+        private val marker = Regex("""\[!([a-z]+)]([+-])?(?:\s+(.*))?""", RegexOption.IGNORE_CASE)
+
+        fun header(node: BlockQuote): CalloutHeading? {
+            val line = (node.firstChild as? Paragraph)?.children()?.takeWhile { it !is SoftLineBreak && it !is HardLineBreak }?.toList() ?: return null
+            val match = marker.matchEntire(plainCalloutLine(line).trim()) ?: return null
+            val kind = entries.firstOrNull { it.name.equals(match.groupValues[1], ignoreCase = true) } ?: return null
+            return CalloutHeading(kind, match.groupValues[3], match.groupValues[2].firstOrNull())
         }
     }
 }
 
+private data class CalloutHeading(val kind: MarkdownCallout, val title: String, val fold: Char?)
+
 @Composable
 private fun CalloutBlock(node: BlockQuote, math: Map<String, MathExpression>, depth: Int) {
-    val kind = remember(node) { MarkdownCallout.kind(node) } ?: return
+    val heading = remember(node) { MarkdownCallout.header(node) } ?: return
+    val kind = heading.kind
     val colors = MaterialTheme.colorScheme
     val color = when (kind) {
         MarkdownCallout.WARNING, MarkdownCallout.CAUTION -> colors.errorContainer
@@ -206,21 +295,27 @@ private fun CalloutBlock(node: BlockQuote, math: Map<String, MathExpression>, de
     }
     val body = remember(node) {
         val paragraph = node.firstChild as? Paragraph
-        val marker = paragraph?.firstChild
-        // The cached parse tree is shared by the streaming renderer; never mutate it.
-        val firstLine = sequence {
-            var part = marker?.next?.next
-            while (part != null) { yield(part); part = part.next }
-        }.toList()
+        val firstLine = paragraph?.children()?.dropWhile { it !is SoftLineBreak && it !is HardLineBreak }?.drop(1)?.toList().orEmpty()
         firstLine to node.children().drop(1).toList()
     }
+    val title = heading.title.ifBlank { stringResource(kind.title) }
+    var expanded by rememberSaveable(heading) { mutableStateOf(heading.fold != '-') }
     Surface(color = color, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(kind.title), style = MaterialTheme.typography.labelLarge)
-            if (body.first.isNotEmpty()) {
-                SelectionContainer { Text(remember(body.first) { plainCalloutLine(body.first) }, style = MaterialTheme.typography.bodyLarge) }
+        Column {
+            if (heading.fold == null) Text(title, Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge)
+            else Surface(onClick = { expanded = !expanded }, color = color, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.ArrowDropDown, stringResource(if (expanded) R.string.markdown_collapse else R.string.markdown_expand),
+                        Modifier.rotate(if (expanded) 180f else 0f))
+                    Text(title, style = MaterialTheme.typography.labelLarge)
+                }
             }
-            body.second.forEach { MarkdownBlock(it, math, depth + 1) }
+            AnimatedVisibility(expanded && (body.first.isNotEmpty() || body.second.isNotEmpty())) {
+                Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (body.first.isNotEmpty()) SelectionContainer { MathText(node.firstChild, math, style = MaterialTheme.typography.bodyLarge, skipFirstLine = true) }
+                    body.second.forEach { MarkdownBlock(it, math, depth + 1) }
+                }
+            }
         }
     }
 }
@@ -239,12 +334,16 @@ private fun plainCalloutLine(parts: List<Node>): String = buildString {
 }
 
 @Composable
-private fun inline(node: Node, math: Map<String, MathExpression>, rendered: Set<String>): AnnotatedString {
+private fun inline(node: Node, math: Map<String, MathExpression>, rendered: Set<String>, skipFirstLine: Boolean, onNote: (String) -> Unit): AnnotatedString {
     val colors = MaterialTheme.colorScheme
+    val notes = LocalMarkdownNotes.current
     return buildAnnotatedString {
         fun appendChildren(parent: Node, depth: Int) {
             if (depth > 20) return
-            parent.children().forEach { child ->
+            val children = parent.children().let { parts ->
+                if (depth == 0 && skipFirstLine) parts.dropWhile { it !is SoftLineBreak && it !is HardLineBreak }.drop(1) else parts
+            }
+            children.forEach { child ->
                 when (child) {
                     is org.commonmark.node.Text -> {
                         var from = 0
@@ -265,6 +364,18 @@ private fun inline(node: Node, math: Map<String, MathExpression>, rendered: Set<
                     is StrongEmphasis -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { appendChildren(child, depth + 1) }
                     is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { appendChildren(child, depth + 1) }
                     is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { appendChildren(child, depth + 1) }
+                    is MarkdownHighlight -> withStyle(SpanStyle(background = colors.tertiaryContainer, color = colors.onTertiaryContainer)) {
+                        appendChildren(child, depth + 1)
+                    }
+                    is FootnoteReference -> {
+                        val note = notes[child.label]
+                        if (note == null) append("[^${child.label}]") else {
+                            val start = length
+                            append("[${note.number}]")
+                            addLink(LinkAnnotation.Clickable(child.label, TextLinkStyles(style = SpanStyle(color = colors.primary,
+                                baselineShift = BaselineShift.Superscript))) { onNote(child.label) }, start, length)
+                        }
+                    }
                     is Link -> {
                         val url = child.destination.orEmpty()
                         if (url.startsWith("https://", true) || url.startsWith("http://", true)) {
@@ -300,10 +411,12 @@ private fun mathIn(node: Node, math: Map<String, MathExpression>): Map<String, M
 
 @Composable
 private fun MathText(node: Node, math: Map<String, MathExpression>, modifier: Modifier = Modifier,
-                     style: TextStyle, fontWeight: FontWeight? = null) {
+                     style: TextStyle, fontWeight: FontWeight? = null, skipFirstLine: Boolean = false) {
     val expressions = remember(node, math) { mathIn(node, math) }
     val renderer = LocalLatexRenderer.current
-    val density = LocalDensity.current
+     val density = LocalDensity.current
+    val notes = LocalMarkdownNotes.current
+    var openedNote by remember { mutableStateOf<String?>(null) }
     val color = MaterialTheme.colorScheme.onSurface
     val hex = "#%06X".format(java.util.Locale.ROOT, color.toArgb() and 0xFFFFFF)
     val size = style.fontSize.value.takeIf { it.isFinite() } ?: 16f
@@ -338,7 +451,15 @@ private fun MathText(node: Node, math: Map<String, MathExpression>, modifier: Mo
                 Image(bitmap.asImageBitmap(), raw, Modifier.fillMaxSize())
             }
         }
-        Text(inline(node, math, bitmaps.keys), modifier, style = style, fontWeight = fontWeight, inlineContent = contents)
+        Text(inline(node, math, bitmaps.keys, skipFirstLine) { openedNote = it }, modifier, style = style, fontWeight = fontWeight, inlineContent = contents)
+    }
+    openedNote?.let(notes::get)?.let { note ->
+        AlertDialog(onDismissRequest = { openedNote = null }, title = { Text(stringResource(R.string.markdown_footnote_number, note.number)) },
+            text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CompositionLocalProvider(LocalMarkdownNotes provides emptyMap()) {
+                    note.definition.children().forEach { MarkdownBlock(it, math, 1) }
+                }
+            } }, confirmButton = { TextButton(onClick = { openedNote = null }) { Text(stringResource(R.string.close)) } })
     }
 }
 

@@ -523,6 +523,11 @@
     <string name="backup_section_skills">Skills</string>
     <string name="backup_import_selected">Import selected</string>
     <string name="callout_note">Note</string>
+    <string name="markdown_details">Details</string>
+    <string name="markdown_expand">Expand details</string>
+    <string name="markdown_collapse">Collapse details</string>
+    <string name="markdown_footnotes">Footnotes</string>
+    <string name="markdown_footnote_number">Footnote %1$d</string>
     <string name="callout_tip">Tip</string>
     <string name="callout_important">Important</string>
     <string name="callout_warning">Warning</string>

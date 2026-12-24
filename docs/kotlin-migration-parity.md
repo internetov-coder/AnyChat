@@ -261,7 +261,7 @@ MD3-Agent распространяется под [GPL-3.0](https://github.com/h
 | G01 | Markdown, заголовки/цитаты/списки/таблицы | Есть | P4: GFM, вложенные списки, широкие таблицы с прокруткой |
 | G02 | Code highlighting/copy/fold/export | Есть | P4: язык, горизонтальный скролл, ограниченные длинные блоки |
 | G03 | LaTeX inline/display | Есть | P4: формулы, кириллица, узкий экран, fallback исходник |
-| G04 | Callouts, details, footnotes, checkboxes, highlights | Расширить | P4: ограниченный Markdown AST и визуальные стили |
+| G04 | Callouts, details, footnotes, checkboxes, highlights | Есть: заголовки и сворачивание callout, `<details>`, кликабельные сноски и `==выделение==` | Сверка вложенных блоков, сносок внутри раскрываемых секций и потока на устройстве |
 | G05 | Текстовая анимация typing/fade/raw и скорость | Расширить: постепенный reveal есть | P4: настройка, уважать reduce-motion, не пересоздавать ответ |
 | G06 | Scroll anchor, кнопка вниз, bring into view | Есть | P3/P4: тест во время streaming при скролле вверх |
 | G07 | Collapsible reasoning/work/tool cards | Есть | P4/P5: порядок reasoning → tool events → reasoning, стабильные идентификаторы |

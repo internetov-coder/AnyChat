@@ -11,6 +11,7 @@ internal class MarkdownBoundary {
     private var fence: Char? = null
     private var fenceLength = 0
     private var displayMath: String? = null
+    private var details = DetailsTracker()
     var revision = 0L
         private set
 
@@ -34,6 +35,8 @@ internal class MarkdownBoundary {
             } else if (displayMath != null) {
                 val delimiter = displayMath!!
                 if (line.contains(delimiter)) { displayMath = null; stable = next }
+            } else if (details.accept(line)) {
+                if (!details.active) stable = next
             } else if (run >= 3) {
                 fence = char; fenceLength = run
             } else if (line.startsWith("$$")) {
@@ -52,6 +55,7 @@ internal class MarkdownBoundary {
 
     private fun reset() {
         lineStart = 0; searchFrom = 0; stable = 0; fence = null; fenceLength = 0; displayMath = null
+        details = DetailsTracker()
         revision++
     }
 }
