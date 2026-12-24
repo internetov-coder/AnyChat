@@ -558,4 +558,5 @@
     <string name="setup_skip">Пропустити налаштування</string>
     <string name="setup_next">Продовжити</string>
     <string name="setup_finish">Готово</string>
+    <string name="message_actions">Дії з повідомленням</string>
 </resources>

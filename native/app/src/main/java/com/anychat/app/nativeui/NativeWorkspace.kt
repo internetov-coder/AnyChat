@@ -56,6 +56,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -1132,24 +1134,39 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
     var expanded by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var rewinding by rememberSaveable { mutableStateOf(false) }
+    var messageMenu by remember { mutableStateOf(false) }
+    var usageDetails by rememberSaveable { mutableStateOf(false) }
+    val copyMessage = {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("AnyChat", text))
+    }
+    val shareMessage = {
+        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }, null))
+    }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
         if (user) {
+            Box {
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer,
                 shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomEnd = 6.dp, bottomStart = 24.dp),
                 modifier = Modifier.fillMaxWidth(.90f).wrapContentWidth(Alignment.End),
             ) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Column(Modifier.combinedClickable(enabled = !busy, onClick = { messageMenu = true }, onLongClick = { messageMenu = true },
+                    onLongClickLabel = stringResource(R.string.message_actions)).padding(horizontal = 16.dp, vertical = 12.dp)) {
                     AttachmentStrip(attachments)
                     if (text.isNotBlank()) SelectionContainer { Text(text, style = MaterialTheme.typography.bodyLarge) }
                 }
             }
-            if (!busy) Row {
-                if (text.isNotBlank()) QuoteMessageButton(quoteMessage)
-                if (!latest) RewindMessageButton { rewinding = true }
-                IconButton(onClick = { editing = true }, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Default.Edit, stringResource(R.string.edit_message), Modifier.size(16.dp))
+            if (!busy) {
+                DropdownMenu(messageMenu, onDismissRequest = { messageMenu = false }) {
+                    if (text.isNotBlank()) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.copy_message)) }, onClick = { messageMenu = false; copyMessage() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.quote_message)) }, onClick = { messageMenu = false; quoteMessage() })
+                    }
+                    DropdownMenuItem(text = { Text(stringResource(R.string.edit_message)) }, onClick = { messageMenu = false; editing = true })
+                    if (!latest) DropdownMenuItem(text = { Text(stringResource(R.string.rewind_chat)) }, onClick = { messageMenu = false; rewinding = true })
                 }
+            }
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -1172,9 +1189,11 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                             }
                             Text(stringResource(if (expanded) R.string.hide_reasoning else R.string.show_reasoning),
                                 style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                            Icon(Icons.Default.ArrowDropDown, null)
+                            val angle by animateFloatAsState(if (expanded) 180f else 0f, tween(180), label = "Reasoning arrow")
+                            Icon(Icons.Default.ArrowDropDown, null, Modifier.rotate(angle))
                         }
-                        if (expanded) RichMarkdown(reasoning, isStreaming)
+                        AnimatedVisibility(expanded, enter = expandVertically(tween(190)) + fadeIn(tween(150)),
+                            exit = shrinkVertically(tween(170)) + fadeOut(tween(110))) { RichMarkdown(reasoning, isStreaming) }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -1223,11 +1242,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
             val output = usage?.output ?: turn.outputTokens
             val thinking = usage?.reasoning ?: turn.reasoningTokens
             val cached = usage?.cached ?: turn.cachedTokens
-            if (listOf(input, output, thinking, cached).any { it > 0 }) Text(
-                stringResource(R.string.usage_summary, input, output, thinking, cached),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(top = 5.dp),
-            )
+            val hasUsage = input > 0 || output > 0 || thinking > 0 || cached > 0
             if (!busy && turn.status != "streaming" && (latest || text.isNotBlank() || turn.status == "failed" || turn.imagePath != null)) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     if (text.isNotBlank()) IconButton(onClick = {
@@ -1238,14 +1253,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                             stringResource(if (speech.playing == turn.id) R.string.stop_speaking else R.string.speak_message), Modifier.size(19.dp))
                     }
                     if (text.isNotBlank()) {
-                        QuoteMessageButton(quoteMessage)
-                        IconButton(onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("AnyChat", text))
-                        }, modifier = Modifier.size(40.dp)) { Icon(painterResource(R.drawable.ic_content_copy), stringResource(R.string.copy_message), Modifier.size(19.dp)) }
-                        IconButton(onClick = {
-                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }, null))
-                        }, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.Share, stringResource(R.string.share_message), Modifier.size(19.dp)) }
+                        IconButton(onClick = copyMessage, modifier = Modifier.size(40.dp)) { Icon(painterResource(R.drawable.ic_content_copy), stringResource(R.string.copy_message), Modifier.size(19.dp)) }
                     }
                     if (latest && turn.variantCount > 1) {
                         IconButton(onClick = { model.switchVariant(turn.id, -1) }, enabled = turn.variantIndex > 0, modifier = Modifier.size(40.dp)) {
@@ -1259,9 +1267,25 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                     IconButton(onClick = { model.retry(turn.id) }, modifier = Modifier.size(40.dp)) {
                         Icon(Icons.Default.Refresh, stringResource(if (latest) R.string.retry else R.string.retry_in_branch), Modifier.size(20.dp))
                     }
-                    if (!latest) RewindMessageButton { rewinding = true }
+                    Box {
+                        IconButton(onClick = { messageMenu = true }, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Default.MoreVert, stringResource(R.string.message_actions), Modifier.size(18.dp))
+                        }
+                        DropdownMenu(messageMenu, onDismissRequest = { messageMenu = false }) {
+                            if (text.isNotBlank()) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.quote_message)) }, onClick = { messageMenu = false; quoteMessage() })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.share_message)) }, onClick = { messageMenu = false; shareMessage() })
+                            }
+                            if (hasUsage) DropdownMenuItem(text = { Text(stringResource(R.string.usage_title)) }, onClick = { messageMenu = false; usageDetails = true })
+                            if (!latest) DropdownMenuItem(text = { Text(stringResource(R.string.rewind_chat)) }, onClick = { messageMenu = false; rewinding = true })
+                        }
+                    }
                 }
             }
+            if (usageDetails && hasUsage) AlertDialog(onDismissRequest = { usageDetails = false },
+                title = { Text(stringResource(R.string.usage_title)) },
+                text = { Text(stringResource(R.string.usage_summary, input, output, thinking, cached)) },
+                confirmButton = { TextButton(onClick = { usageDetails = false }) { Text(stringResource(R.string.close)) } })
         }
     }
     if (editing) {
@@ -1279,20 +1303,6 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
             Text(stringResource(R.string.rewind_chat), color = MaterialTheme.colorScheme.error)
         } }, dismissButton = { TextButton(onClick = { rewinding = false }) { Text(stringResource(R.string.cancel)) } })
 
-}
-
-@Composable
-private fun QuoteMessageButton(onQuote: () -> Unit) {
-    IconButton(onClick = onQuote, modifier = Modifier.size(40.dp)) {
-        Icon(painterResource(R.drawable.ic_quote), stringResource(R.string.quote_message), Modifier.size(18.dp))
-    }
-}
-
-@Composable
-private fun RewindMessageButton(onRewind: () -> Unit) {
-    IconButton(onClick = onRewind, modifier = Modifier.size(40.dp)) {
-        Icon(Icons.Default.ArrowBack, stringResource(R.string.rewind_chat), Modifier.size(18.dp))
-    }
 }
 
 @Composable
