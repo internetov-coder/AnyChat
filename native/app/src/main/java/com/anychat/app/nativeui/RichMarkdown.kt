@@ -74,7 +74,8 @@ import org.commonmark.node.HtmlInline
 import org.commonmark.parser.Parser
 
 internal object MarkdownParser {
-    private val parser = Parser.builder().extensions(listOf(TablesExtension.create(), StrikethroughExtension.create())).build()
+    private val parser = Parser.builder().extensions(listOf(TablesExtension.create(), StrikethroughExtension.create(),
+        org.commonmark.ext.task.list.items.TaskListItemsExtension.create())).build()
     fun parse(source: String): Node = parser.parse(source)
 
     fun stablePrefix(source: String): Int = MarkdownBoundary().update(source)
@@ -151,7 +152,9 @@ private fun MarkdownBlock(node: Node, math: Map<String, MathExpression>, depth: 
             }
         }
         is IndentedCodeBlock -> CodeBlock(node.literal, "")
-        is BlockQuote -> Surface(color = colors.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
+        is BlockQuote -> if (remember(node) { MarkdownCallout.kind(node) } != null) {
+            CalloutBlock(node, math, depth)
+        } else Surface(color = colors.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
             Row(Modifier.fillMaxWidth()) {
                 Surface(color = colors.primary, modifier = Modifier.width(4.dp).heightIn(min = 40.dp)) {}
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -162,8 +165,10 @@ private fun MarkdownBlock(node: Node, math: Map<String, MathExpression>, depth: 
         is BulletList, is OrderedList -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             val start = if (node is OrderedList) node.markerStartNumber ?: 1 else 1
             node.children().forEachIndexed { index, child ->
+                val task = child.children().filterIsInstance<org.commonmark.ext.task.list.items.TaskListItemMarker>().firstOrNull()
                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (node is OrderedList) "${start + index}." else "•", style = MaterialTheme.typography.bodyLarge,
+                    if (task != null) androidx.compose.material3.Checkbox(checked = task.isChecked, onCheckedChange = null, modifier = Modifier.padding(top = 2.dp))
+                    else Text(if (node is OrderedList) "${start + index}." else "•", style = MaterialTheme.typography.bodyLarge,
                         color = colors.primary)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         child.children().forEach { MarkdownBlock(it, math, depth + 1) }
@@ -176,6 +181,61 @@ private fun MarkdownBlock(node: Node, math: Map<String, MathExpression>, depth: 
         is HtmlBlock -> SelectionContainer { Text(node.literal, style = MaterialTheme.typography.bodyMedium) }
         else -> node.children().forEach { MarkdownBlock(it, math, depth + 1) }
     }
+}
+
+private enum class MarkdownCallout(val title: Int) {
+    NOTE(R.string.callout_note), TIP(R.string.callout_tip), IMPORTANT(R.string.callout_important),
+    WARNING(R.string.callout_warning), CAUTION(R.string.callout_caution);
+
+    companion object {
+        fun kind(node: BlockQuote): MarkdownCallout? {
+            val marker = (node.firstChild as? Paragraph)?.firstChild as? org.commonmark.node.Text ?: return null
+            return entries.firstOrNull { marker.literal == "[!${it.name}]" && (marker.next == null || marker.next is SoftLineBreak) }
+        }
+    }
+}
+
+@Composable
+private fun CalloutBlock(node: BlockQuote, math: Map<String, MathExpression>, depth: Int) {
+    val kind = remember(node) { MarkdownCallout.kind(node) } ?: return
+    val colors = MaterialTheme.colorScheme
+    val color = when (kind) {
+        MarkdownCallout.WARNING, MarkdownCallout.CAUTION -> colors.errorContainer
+        MarkdownCallout.TIP -> colors.tertiaryContainer
+        else -> colors.secondaryContainer
+    }
+    val body = remember(node) {
+        val paragraph = node.firstChild as? Paragraph
+        val marker = paragraph?.firstChild
+        // The cached parse tree is shared by the streaming renderer; never mutate it.
+        val firstLine = sequence {
+            var part = marker?.next?.next
+            while (part != null) { yield(part); part = part.next }
+        }.toList()
+        firstLine to node.children().drop(1).toList()
+    }
+    Surface(color = color, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(kind.title), style = MaterialTheme.typography.labelLarge)
+            if (body.first.isNotEmpty()) {
+                SelectionContainer { Text(remember(body.first) { plainCalloutLine(body.first) }, style = MaterialTheme.typography.bodyLarge) }
+            }
+            body.second.forEach { MarkdownBlock(it, math, depth + 1) }
+        }
+    }
+}
+
+private fun plainCalloutLine(parts: List<Node>): String = buildString {
+    fun add(part: Node, depth: Int) {
+        if (depth > 20) return
+        when (part) {
+            is org.commonmark.node.Text -> append(part.literal)
+            is Code -> append(part.literal)
+            is SoftLineBreak, is HardLineBreak -> append('\n')
+            else -> part.children().forEach { add(it, depth + 1) }
+        }
+    }
+    parts.forEach { add(it, 0) }
 }
 
 @Composable

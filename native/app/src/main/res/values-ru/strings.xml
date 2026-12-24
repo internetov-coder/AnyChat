@@ -516,4 +516,9 @@
     <string name="backup_preview_count">%1$s · %2$d</string>
     <string name="backup_section_skills">Навыки</string>
     <string name="backup_import_selected">Импортировать выбранное</string>
+    <string name="callout_note">Примечание</string>
+    <string name="callout_tip">Совет</string>
+    <string name="callout_important">Важно</string>
+    <string name="callout_warning">Предупреждение</string>
+    <string name="callout_caution">Осторожно</string>
 </resources>
