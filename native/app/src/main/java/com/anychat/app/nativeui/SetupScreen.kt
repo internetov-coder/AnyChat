@@ -285,8 +285,8 @@ private fun SetupOption(title: Int, selected: Boolean, caption: Int? = null, sin
     val select = { haptic(HapticFeedbackType.SegmentTick); onClick() }
     val action = if (single) Modifier.selectable(selected, role = Role.RadioButton, onClick = select)
         else Modifier.toggleable(selected, role = Role.Checkbox, onValueChange = { select() })
-    Surface(color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = if (selected) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+    Surface(color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().then(action).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (single) RadioButton(selected, onClick = null) else Checkbox(selected, onCheckedChange = null)

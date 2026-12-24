@@ -285,10 +285,18 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
             val levels = remember(current) { current?.let { com.anychat.app.nativeui.network.reasoningLevels(it) }.orEmpty() }
             if (levels.isNotEmpty() || current?.reasoningEffort?.isNotBlank() == true) {
                 Text(stringResource(R.string.reasoning_effort), style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("").plus(levels).distinct().forEach { level ->
-                        val selected = current?.reasoningEffort.orEmpty() == level
-                        FilterChip(selected = selected, onClick = { model.setEffort(level) },
+                val options = listOf("").plus(levels).distinct()
+                if (options.size in 2..5) {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        options.forEachIndexed { index, level ->
+                            SegmentedButton(selected = current?.reasoningEffort.orEmpty() == level, onClick = { model.setEffort(level) },
+                                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                                label = { Text(effortLabel(level), maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                        }
+                    }
+                } else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    options.forEach { level ->
+                        FilterChip(selected = current?.reasoningEffort.orEmpty() == level, onClick = { model.setEffort(level) },
                             label = { Text(effortLabel(level), maxLines = 1) })
                     }
                 }

@@ -2,7 +2,9 @@ package com.anychat.app.nativeui
 
 import android.content.ClipData
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.activity.compose.BackHandler
@@ -26,6 +28,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -34,6 +38,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anychat.app.nativeui.data.StoredAttachment
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 private enum class LibraryFilter(val label: Int) {
@@ -98,7 +104,7 @@ internal fun FileLibraryScreen(model: ConversationViewModel, canAttach: Boolean,
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            generated.take(12).forEach { file -> AttachmentCard(file, modifier = Modifier.width(156.dp)) }
+            generated.take(15).forEach { file -> MediaThumb(file) }
         }
         Text(stringResource(R.string.files_folders_section), Modifier.padding(start = 22.dp, top = 8.dp, bottom = 4.dp),
             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -175,5 +181,26 @@ internal fun FileLibraryScreen(model: ConversationViewModel, canAttach: Boolean,
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun MediaThumb(file: StoredAttachment) {
+    val bitmap by produceState<android.graphics.Bitmap?>(null, file.path) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.path, bounds)
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 256) sample *= 2
+                BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+            }.getOrNull()
+        }
+    }
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.size(96.dp)) {
+        val image = bitmap
+        if (image != null) Image(image.asImageBitmap(), file.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.List, file.name, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
