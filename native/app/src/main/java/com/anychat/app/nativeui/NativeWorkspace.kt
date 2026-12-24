@@ -92,6 +92,8 @@ import com.anychat.app.nativeui.data.AssistantProfile
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.Turn
 import com.anychat.app.nativeui.data.StoredAttachment
+import com.anychat.app.nativeui.network.PhotoOptions
+import com.anychat.app.nativeui.network.encodePhotoOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
