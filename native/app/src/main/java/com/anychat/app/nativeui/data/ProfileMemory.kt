@@ -25,16 +25,21 @@ internal object MemoryRecall {
     }
 }
 
-internal class ProfileMemoryRepository(private val database: ConversationDatabase) {
+internal class ProfileMemoryRepository(private val database: ConversationDatabase, private val semantic: SemanticMemory? = null) {
     private val dao = database.dao()
     private suspend fun requireEnabled(profileId: String) {
         val profile = dao.profile(profileId)
         require(profile?.memoryEnabled == true && profile.allows(ProfileTool.MEMORY)) { "Profile memory is disabled" }
     }
 
-    suspend fun recall(profile: AssistantProfile, prompt: String): List<ProfileMemoryEntry> {
+    suspend fun recall(profile: AssistantProfile, prompt: String, config: ProviderConfig? = null, embeddingModel: String? = null): List<ProfileMemoryEntry> {
         if (!profile.memoryEnabled || !profile.allows(ProfileTool.MEMORY)) return emptyList()
-        return MemoryRecall.forPrompt(dao.memories(profile.id), prompt)
+        val entries = dao.memories(profile.id)
+        if (semantic != null && config != null && !embeddingModel.isNullOrBlank()) {
+            val ranked = kotlinx.coroutines.withTimeoutOrNull(12_000) { semantic.rank(config, embeddingModel, entries.filterNot { it.pinned }, prompt, 4) }
+            if (ranked != null) return entries.filter { it.pinned }.take(MemoryRecall.PIN_LIMIT) + ranked
+        }
+        return MemoryRecall.forPrompt(entries, prompt)
     }
 
     suspend fun search(profileId: String, query: String): List<ProfileMemoryEntry> {

@@ -23,6 +23,9 @@ import com.anychat.app.nativeui.data.MemoryRecall
 @Composable
 internal fun ProfileMemoryScreen(profile: AssistantProfile, model: ConversationViewModel, onBack: () -> Unit) {
     val memories by remember(profile.id) { model.profileMemories(profile.id) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val embeddingModels by model.embeddingModels.collectAsStateWithLifecycle()
+    val embedding = embeddingModels[profile.id]
+    var configuringEmbeddings by rememberSaveable(profile.id) { mutableStateOf(false) }
     var search by rememberSaveable(profile.id) { mutableStateOf("") }
     var editing by remember { mutableStateOf<ProfileMemoryEntry?>(null) }
     var creating by remember { mutableStateOf(false) }
@@ -36,7 +39,8 @@ internal fun ProfileMemoryScreen(profile: AssistantProfile, model: ConversationV
             FilledTonalIconButton(onClick = { creating = true }, enabled = memories.size < 256) { Icon(Icons.Default.Add, stringResource(R.string.memory_add)) }
         }
         Text(stringResource(if (profile.memoryEnabled) R.string.memory_active_hint else R.string.memory_disabled_hint),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = { configuringEmbeddings = true }) { Text(embedding ?: stringResource(R.string.memory_semantic)) }
         OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.memory_search)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (filtered.isEmpty()) item { Text(stringResource(if (search.isBlank()) R.string.memory_empty else R.string.no_results), Modifier.padding(12.dp)) }
@@ -54,6 +58,15 @@ internal fun ProfileMemoryScreen(profile: AssistantProfile, model: ConversationV
                 }
             }
         }
+    }
+    if (configuringEmbeddings) {
+        var id by rememberSaveable(profile.id) { mutableStateOf(embedding.orEmpty()) }
+        AlertDialog(onDismissRequest = { configuringEmbeddings = false }, title = { Text(stringResource(R.string.memory_semantic)) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.memory_semantic_detail))
+                OutlinedTextField(id, { id = it.take(200) }, singleLine = true, label = { Text(stringResource(R.string.voice_model_id)) })
+            } }, confirmButton = { TextButton(onClick = { model.setEmbeddingModel(profile.id, id); configuringEmbeddings = false }) { Text(stringResource(R.string.save)) } },
+            dismissButton = { TextButton(onClick = { configuringEmbeddings = false }) { Text(stringResource(R.string.cancel)) } })
     }
     if (creating || editing != null) {
         val previous = editing

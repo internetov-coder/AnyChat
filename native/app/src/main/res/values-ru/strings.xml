@@ -529,4 +529,6 @@
     <string name="reminder_label">Напоминание</string>
     <string name="reminder_details">Заметка (необязательно)</string>
     <string name="assist_open_chat">Открыть полный чат</string>
+    <string name="memory_semantic">Поиск по смыслу</string>
+    <string name="memory_semantic_detail">Необязательно. Сообщение и до 32 незакреплённых заметок отправляются на embeddings текущего OpenAI-совместимого провайдера. Пустой ID модели включает локальный поиск по словам.</string>
 </resources>

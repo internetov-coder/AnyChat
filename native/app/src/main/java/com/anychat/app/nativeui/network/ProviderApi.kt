@@ -75,6 +75,28 @@ class ProviderApi {
         }
     }
 
+    internal suspend fun embeddings(provider: ProviderConfig, key: String, input: List<String>): List<List<Double>> {
+        require(input.size in 1..33 && input.all { it.length in 1..4000 })
+        val body = jsonObject {
+            addProperty("model", provider.model)
+            add("input", com.google.gson.JsonArray().apply { input.forEach { add(it) } })
+        }
+        return execute(request(provider, key, endpoint(provider, "embeddings"), body), key) { response ->
+            val root = JsonParser.parseString(response.bodyRequired().boundedBytes(5 * 1024 * 1024).toString(Charsets.UTF_8)).obj()
+            val data = root.getAsJsonArray("data") ?: throw ProviderFailure(detail = "Missing embeddings")
+            require(data.size() == input.size)
+            val rows = data.map { row ->
+                val item = row.asJsonObject
+                val index = item.get("index").asInt
+                val vector = item.getAsJsonArray("embedding")
+                require(vector.size() in 1..4096)
+                index to vector.map { it.asDouble.also { value -> require(value.isFinite()) } }
+            }.sortedBy { it.first }
+            require(rows.map { it.first } == input.indices.toList() && rows.map { it.second.size }.distinct().size == 1)
+            rows.map { it.second }
+        }
+    }
+
     suspend fun chat(provider: ProviderConfig, key: String, messages: List<PromptMessage>, onUpdate: (StreamUpdate) -> Unit): List<ModelToolCall> =
         chat(provider, key, messages, emptyList(), onUpdate)
 
@@ -310,7 +332,7 @@ class ProviderApi {
                 ?: throw ProviderFailure(detail = "Invalid provider URL")
             require(url.username.isEmpty() && url.password.isEmpty() && url.fragment == null)
             var base = url.encodedPath.trimEnd('/')
-            listOf("/chat/completions", "/images/generations", "/images/edits", "/audio/transcriptions", "/audio/speech", "/responses", "/messages", "/models").firstOrNull {
+            listOf("/chat/completions", "/images/generations", "/images/edits", "/audio/transcriptions", "/audio/speech", "/embeddings", "/responses", "/messages", "/models").firstOrNull {
                 base.endsWith(it)
             }?.let { base = base.removeSuffix(it) }
             return url.newBuilder().encodedPath("$base/$path").build()

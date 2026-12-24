@@ -19,6 +19,7 @@ import com.anychat.app.nativeui.data.ProfilePrompt
 import com.anychat.app.nativeui.data.BackupSection
 import com.anychat.app.nativeui.data.sectionCounts
 import com.anychat.app.nativeui.data.SavedQueuedMessage
+import com.anychat.app.nativeui.data.SemanticMemory
 import com.anychat.app.nativeui.agent.PreparedAgent
 import com.anychat.app.nativeui.linux.NativeLinuxEnvironment
 import com.anychat.app.nativeui.tasks.TaskScheduler
@@ -91,10 +92,27 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     private val vault = ProviderKeyVault()
     private val api = ProviderApi()
     private val attachmentStore = AttachmentStore(application)
-    private val memoryRepository = ProfileMemoryRepository(db)
+    private val memoryRepository = ProfileMemoryRepository(db, SemanticMemory(api, vault))
     private val agent = AgentCoordinator(application)
     private val taskScheduler = TaskScheduler(application)
     private val prefs = application.getSharedPreferences("native_workspace", Application.MODE_PRIVATE)
+    private val mutableEmbeddingModels = MutableStateFlow(prefs.all.mapNotNull { (key, value) ->
+        (value as? String)?.takeIf { key.startsWith("memory_embedding:") }?.let { key.removePrefix("memory_embedding:") to it }
+    }.toMap())
+    internal val embeddingModels = mutableEmbeddingModels.asStateFlow()
+
+    internal fun setEmbeddingModel(profileId: String, model: String?) {
+        val value = model?.trim()?.takeIf { it.length in 1..200 }
+        val editor = prefs.edit()
+        if (value == null) {
+            mutableEmbeddingModels.value = mutableEmbeddingModels.value - profileId
+            editor.remove("memory_embedding:$profileId")
+        } else {
+            mutableEmbeddingModels.value = mutableEmbeddingModels.value + (profileId to value)
+            editor.putString("memory_embedding:$profileId", value)
+        }
+        editor.apply()
+    }
     internal val voiceProviders = VoiceProviders(application)
     private var foreground = true
     private val mutableResponseNotifications = MutableStateFlow(prefs.getBoolean("response_notifications", false))
@@ -817,6 +835,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 dao.detachProfile(id)
                 dao.deleteProfile(id)
             }
+            setEmbeddingModel(id, null)
             if (mutableDefaultProfileId.value == id) setDefaultProfile(null)
             if (mutableProfileId.value == id) chooseProfile(null)
         }
@@ -1218,7 +1237,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val profile = conversation?.profileId?.let { dao.profile(it) }
                 val options = GenerationOptions(profile?.temperature, profile?.maxOutputTokens)
                 val enabled = mutableAgentEnabled.value
-                val remembered = profile?.let { memoryRepository.recall(it, prompt) }.orEmpty()
+                val remembered = profile?.let { memoryRepository.recall(it, prompt, config, mutableEmbeddingModels.value[it.id]) }.orEmpty()
                 val prepared = if (enabled) agent.prepare(prompt, config.toolCallsSupported != false, profile, memoryRepository) else null
                 activeAgent = prepared
                 val instructions = listOfNotNull(

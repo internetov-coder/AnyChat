@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProfileMemoryTest {
+    @Test fun cosineRejectsIncompatibleAndZeroVectors() {
+        assertNull(SemanticMemory.cosine(listOf(0.0, 0.0), listOf(1.0, 1.0)))
+        assertNull(SemanticMemory.cosine(listOf(1.0), listOf(1.0, 2.0)))
+        assertEquals(1.0, requireNotNull(SemanticMemory.cosine(listOf(2.0, 0.0), listOf(4.0, 0.0))), .00001)
+        assertEquals(0.0, requireNotNull(SemanticMemory.cosine(listOf(2.0, 0.0), listOf(0.0, 1.0))), .00001)
+    }
     @Test fun pinnedNotesAreIncludedWithoutAKeywordMatchAndDoNotDuplicateMatches() {
         val pinned = ProfileMemoryEntry(profileId = "profile", title = "Routine", normalizedTitle = "routine", content = "Compose", pinned = true)
         val matched = pinned.copy(id = "other", title = "Compose", normalizedTitle = "compose", pinned = false)

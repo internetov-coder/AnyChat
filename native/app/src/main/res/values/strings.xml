@@ -527,4 +527,6 @@
     <string name="reminder_label">Reminder</string>
     <string name="reminder_details">Note (optional)</string>
     <string name="assist_open_chat">Open full chat</string>
+    <string name="memory_semantic">Semantic memory search</string>
+    <string name="memory_semantic_detail">Optional. Sends the message and up to 32 unpinned notes to the current OpenAI-compatible provider’s embeddings endpoint. Leave the model ID empty to use local keyword search.</string>
 </resources>

@@ -529,4 +529,6 @@
     <string name="reminder_label">Нагадування</string>
     <string name="reminder_details">Нотатка (необов’язково)</string>
     <string name="assist_open_chat">Відкрити повний чат</string>
+    <string name="memory_semantic">Пошук за змістом</string>
+    <string name="memory_semantic_detail">Необов’язково. Повідомлення й до 32 незакріплених нотаток надсилаються на embeddings поточного OpenAI-сумісного провайдера. Порожній ID моделі вмикає локальний пошук за словами.</string>
 </resources>
