@@ -488,6 +488,7 @@
     <string name="queue_message">Queue message</string>
     <string name="queued_messages">Queued</string>
     <string name="queue_remove">Remove from queue</string>
+    <string name="queue_edit">Edit queued message</string>
     <string name="voice_settings">Voice</string>
     <string name="voice_provider_detail">Choose separate OpenAI-compatible endpoints for transcription and speech. Audio or text is sent only when you use that voice feature.</string>
     <string name="voice_configure">Configure endpoint</string>

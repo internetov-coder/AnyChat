@@ -18,6 +18,7 @@ import androidx.compose.foundation.content.ReceiveContentListener
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -169,6 +170,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val approval by model.toolApproval.collectAsStateWithLifecycle()
     val agentQuestion by model.agentQuestion.collectAsStateWithLifecycle()
     val queuedMessages by model.queuedMessages.collectAsStateWithLifecycle()
+    var editingQueuedId by rememberSaveable { mutableStateOf<String?>(null) }
     val agentSteps by model.agentSteps.collectAsStateWithLifecycle()
     val tracesByTurn = remember(agentSteps, selected) { agentSteps.filter { it.conversationId == selected }.groupBy { it.turnId to it.variantIndex } }
     val loadedTurns by model.turns.collectAsStateWithLifecycle()
@@ -249,6 +251,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     fun navigate(target: String) {
         focus.clearFocus()
         if (target != "chat") { dictation.cancel(); pendingDictation = false }
+        if (target != "chat") editingQueuedId = null
         markedChats = emptySet()
         if (target == "home") pendingSearchTurn = null
         if (target != "chat") { requestedPlayback = false; dictatedDraft = null; speech.stop() }
@@ -512,7 +515,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                  if (screen == "chat") {
                      Column(Modifier.imePadding().navigationBarsPadding()) {
                      val pendingMessages = queuedMessages.filter { it.chatId == selected }
-                     if (pendingMessages.isNotEmpty()) QueuedMessagesStrip(pendingMessages, model::removeQueuedMessage, if (busy) null else model::resumeQueuedMessages)
+                     if (pendingMessages.isNotEmpty()) QueuedMessagesStrip(pendingMessages,
+                         onEdit = { editingQueuedId = it.id }, onRemove = model::removeQueuedMessage, onResume = if (busy) null else model::resumeQueuedMessages)
                      agentQuestion?.let { question -> key(question.id) {
                          AgentQuestionCard(question) { model.answerAgentQuestion(question.id, it) }
                      } }
@@ -746,6 +750,17 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     }
     approval?.let { request -> key(request.id) { ToolApprovalDialog(request) { model.approveTool(request.id, it) } } }
      if (picker) ModelPicker(model, onDismiss = { picker = false }, onAddProvider = { picker = false; configureProvider() }, applyToConversation = screen != "private", initialImageSelection = pickerForImages)
+     queuedMessages.firstOrNull { it.id == editingQueuedId && it.chatId == selected }?.let { message ->
+         var text by rememberSaveable(message.id) { mutableStateOf(message.text) }
+         AlertDialog(onDismissRequest = { editingQueuedId = null }, title = { Text(stringResource(R.string.queue_edit)) },
+             text = { OutlinedTextField(text, { text = it.take(32_000) }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 7) },
+             confirmButton = {
+                 TextButton(enabled = text.isNotBlank(), onClick = {
+                     model.editQueuedMessage(message, text) { if (editingQueuedId == message.id) editingQueuedId = null }
+                 }) { Text(stringResource(R.string.save)) }
+             },
+             dismissButton = { TextButton(onClick = { editingQueuedId = null }) { Text(stringResource(R.string.cancel)) } })
+     }
     renameChat?.let { target ->
         var title by rememberSaveable(target.id) { mutableStateOf(target.title) }
         AlertDialog(onDismissRequest = { renameChat = null }, title = { Text(stringResource(R.string.rename_chat)) },
@@ -1091,15 +1106,25 @@ internal fun Composer(
 private enum class ComposerAction { STOP, SEND, VOICE, FINISH_VOICE, TRANSCRIBING }
 
 @Composable
-private fun QueuedMessagesStrip(messages: List<SavedQueuedMessage>, onRemove: (String) -> Unit, onResume: (() -> Unit)?) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.queued_messages), style = MaterialTheme.typography.labelMedium)
-        onResume?.let { resume -> TextButton(onClick = resume) { Text(stringResource(R.string.queue_resume)) } }
-        messages.forEach { message ->
-            InputChip(selected = false, onClick = { onRemove(message.id) },
-                label = { Text(message.text, Modifier.widthIn(max = 160.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                trailingIcon = { Icon(Icons.Default.Close, stringResource(R.string.queue_remove), Modifier.size(16.dp)) })
+private fun QueuedMessagesStrip(messages: List<SavedQueuedMessage>, onEdit: (SavedQueuedMessage) -> Unit, onRemove: (String) -> Unit, onResume: (() -> Unit)?) {
+    val edit = stringResource(R.string.queue_edit)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.queued_messages), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            onResume?.let { resume -> TextButton(onClick = resume) { Text(stringResource(R.string.queue_resume)) } }
+        }
+        Column(Modifier.heightIn(max = 96.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            messages.forEach { message -> key(message.id) {
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(message.text, Modifier.weight(1f).clickable(onClickLabel = edit) { onEdit(message) }.padding(start = 12.dp, top = 10.dp, bottom = 10.dp),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                        IconButton(onClick = { onRemove(message.id) }) {
+                            Icon(Icons.Default.Close, stringResource(R.string.queue_remove), Modifier.size(18.dp))
+                        }
+                    }
+                }
+            } }
         }
     }
 }

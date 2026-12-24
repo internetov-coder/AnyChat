@@ -585,6 +585,20 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch { runCatching { dao.deleteQueuedMessage(id, chatId) } }
     }
 
+    internal fun editQueuedMessage(message: SavedQueuedMessage, text: String, onSaved: () -> Unit) {
+        val prompt = text.trim()
+        if (selected.value != message.chatId || prompt.isEmpty() || prompt.length > 32_000) return
+        viewModelScope.launch {
+            try {
+                if (dao.updateQueuedMessage(message.id, message.chatId, prompt) == 1) onSaved()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutableNotice.value = WorkspaceNotice.SAVE_FAILED
+            }
+        }
+    }
+
     internal fun resumeQueuedMessages() { if (!mutableBusy.value) { queuePaused = false; drainQueuedMessages() } }
 
     private fun drainQueuedMessages() {
@@ -1113,22 +1127,28 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         withContext(NonCancellable + Dispatchers.IO) { inheritedImage = attachmentStore.copyGeneratedImage(previous, key) }
                     }
                 }
-                val assistant = db.withTransaction {
+                val prepared = db.withTransaction {
                     val latest = if (existing != null) dao.conversation(conversation.id)?.takeIf { it.trashedAt == null } ?: return@withTransaction null
                         else conversation.copy(folderId = mutableFolderFilter.value?.takeIf { dao.hasFolder(it) })
-                    if (queued != null && (queuePaused || dao.deleteQueuedMessage(queued.id, conversation.id) != 1)) return@withTransaction null
+                    val actualPrompt = if (queued == null) prompt else {
+                        if (queuePaused) return@withTransaction null
+                        val latestQueued = dao.firstQueuedMessage(conversation.id)?.takeIf { it.id == queued.id } ?: return@withTransaction null
+                        if (dao.deleteQueuedMessage(queued.id, conversation.id) != 1) return@withTransaction null
+                        latestQueued.text
+                    }
                     dao.saveConversation(latest.copy(updatedAt = System.currentTimeMillis(), providerId = config.id, model = config.model,
                          profileId = mutableProfileId.value, draft = if (fromQueue) latest.draft else ""))
-                    val userTurnId = dao.insertTurn(Turn(conversationId = conversation.id, role = "user", content = prompt, imageRequest = image, imageSize = size))
+                    val userTurnId = dao.insertTurn(Turn(conversationId = conversation.id, role = "user", content = actualPrompt, imageRequest = image, imageSize = size))
                     if (!fromQueue) dao.attachDraft(key, userTurnId)
                     inheritedImage?.let { dao.insertAttachment(it.copy(draftKey = null, turnId = userTurnId)) }
                     val pending = Turn(conversationId = conversation.id, role = "assistant", status = "streaming",
                         model = if (image) config.imageModel.ifBlank { null } else config.model, imageRequest = image, imageSize = size)
-                    pending.copy(id = dao.insertTurn(pending))
+                    pending.copy(id = dao.insertTurn(pending)) to actualPrompt
                 } ?: return@launch
+                val (assistant, sentPrompt) = prepared
                 selected.value = conversation.id
                 prefs.edit().putString("conversation", conversation.id).putBoolean(agentKey(conversation.id), mutableAgentEnabled.value).remove("new_draft").apply()
-                generate(assistant, config, prompt)
+                generate(assistant, config, sentPrompt)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

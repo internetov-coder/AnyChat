@@ -323,6 +323,8 @@ interface ConversationDao {
     @Query("SELECT COALESCE(MAX(position), 0) + 1 FROM queued_messages WHERE chatId = :chatId")
     suspend fun nextQueuePosition(chatId: String): Long
     @Insert suspend fun insertQueuedMessage(message: SavedQueuedMessage)
+    @Query("UPDATE queued_messages SET text = :text WHERE id = :id AND chatId = :chatId")
+    suspend fun updateQueuedMessage(id: String, chatId: String, text: String): Int
     @Query("DELETE FROM queued_messages WHERE id = :id AND chatId = :chatId")
     suspend fun deleteQueuedMessage(id: String, chatId: String): Int
 

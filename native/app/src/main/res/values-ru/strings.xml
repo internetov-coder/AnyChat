@@ -488,6 +488,7 @@
     <string name="queue_message">Добавить сообщение в очередь</string>
     <string name="queued_messages">В очереди</string>
     <string name="queue_remove">Убрать из очереди</string>
+    <string name="queue_edit">Изменить сообщение в очереди</string>
     <string name="voice_settings">Голос</string>
     <string name="voice_provider_detail">Выберите отдельные OpenAI-совместимые адреса распознавания и озвучивания. Аудио или текст отправляются только при использовании этой функции.</string>
     <string name="voice_configure">Настроить адрес</string>
