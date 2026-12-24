@@ -37,13 +37,20 @@ import kotlin.random.Random
 internal fun AboutAnyChat(onPlayground: () -> Unit) {
     val context = LocalContext.current
     val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
+    var taps by remember { mutableIntStateOf(0) }
+    var lastTap by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(lastTap) { if (lastTap != 0L) { kotlinx.coroutines.delay(2400); taps = 0 } }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        AnyChatMark(96.dp, lively = true)
+        AnyChatMark(96.dp, lively = true, onPress = {
+            lastTap = android.os.SystemClock.uptimeMillis()
+            taps++
+            if (taps == 7) { taps = 0; onPlayground() }
+        })
         Spacer(Modifier.height(16.dp))
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
-        Text(version, Modifier.combinedClickable(onClick = {}, onLongClick = onPlayground).padding(14.dp),
+        Text(if (taps in 3..6) stringResource(R.string.pebble_playground_taps, 7 - taps) else version,
+            Modifier.combinedClickable(onClick = {}, onLongClick = onPlayground).padding(14.dp),
             style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = onPlayground) { Text(stringResource(R.string.pebble_playground)) }
     }
 }
 

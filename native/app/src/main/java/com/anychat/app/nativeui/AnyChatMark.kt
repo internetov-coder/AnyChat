@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -75,6 +76,7 @@ internal fun AnyChatMark(size: Dp, modifier: Modifier = Modifier, profile: Assis
     val blink = remember { Animatable(1f) }
     val bounce = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
+    val pressed by rememberUpdatedState(onPress)
     val haptics = workspaceHaptic()
     val gaze by animateFloatAsState(if (typedCharacters == 0) 0f else ((typedCharacters % 11) - 5) * .17f,
         spring(dampingRatio = .76f, stiffness = 510f), label = "Pebble gaze")
@@ -85,11 +87,11 @@ internal fun AnyChatMark(size: Dp, modifier: Modifier = Modifier, profile: Assis
             blink.animateTo(1f, tween(125))
         } else blink.snapTo(1f)
     }
-    val touch = if (lively) Modifier.pointerInput(onPress, haptics) {
+    val touch = if (lively) Modifier.pointerInput(haptics) {
         detectTapGestures(onTap = {
             haptics(HapticFeedbackType.VirtualKey)
             scope.launch { bounce.snapTo(.86f); bounce.animateTo(1f, spring(dampingRatio = .43f, stiffness = 405f)) }
-            onPress?.invoke()
+            pressed?.invoke()
         })
     } else Modifier
     Canvas(modifier.size(size).then(touch)) {

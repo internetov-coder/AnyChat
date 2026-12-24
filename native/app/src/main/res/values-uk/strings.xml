@@ -540,4 +540,5 @@
     <string name="pebble_playground">Майданчик Pebble</string>
     <string name="pebble_playground_hint">Нахиліть телефон або підкиньте Pebble пальцем</string>
     <string name="appearance_haptics">Вібровідгук під час дотику</string>
+    <string name="pebble_playground_taps">Залишилося дотиків: %1$d</string>
 </resources>

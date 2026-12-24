@@ -2,6 +2,17 @@ package com.anychat.app.nativeui.agent
 
 object SkillMarkdown {
     const val MAX_CHARS = 64 * 1024
+    private val commandSeparator = Regex("[^\\p{L}\\p{N}]+")
+
+    fun command(name: String): String = name.lowercase(java.util.Locale.ROOT)
+        .replace(commandSeparator, "-").trim('-')
+
+    fun suggestedCommands(draft: String, skills: List<Skill>): List<Skill> {
+        val query = draft.trimStart().takeIf { it.startsWith('/') }?.drop(1) ?: return emptyList()
+        if (query.any(Char::isWhitespace)) return emptyList()
+        return skills.asSequence().filter { it.enabled && command(it.name).let { slug -> slug.isNotEmpty() && slug.startsWith(query, ignoreCase = true) } }
+            .distinctBy { command(it.name) }.take(6).toList()
+    }
 
     fun matches(markdown: String, name: String, prompt: String): Boolean {
         fun normalize(value: String) = value.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()

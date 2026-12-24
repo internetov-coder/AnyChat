@@ -69,6 +69,8 @@ import com.anychat.app.nativeui.agent.AgentSettingsScreen
 import com.anychat.app.nativeui.agent.AgentStep
 import com.anychat.app.nativeui.agent.AgentTimeline
 import com.anychat.app.nativeui.agent.AgentQuestionCard
+import com.anychat.app.nativeui.agent.Skill
+import com.anychat.app.nativeui.agent.SkillMarkdown
 import com.anychat.app.nativeui.agent.AnswerSources
 import com.anychat.app.nativeui.agent.suggestedReplies
 import com.anychat.app.nativeui.agent.ToolApprovalDialog
@@ -146,6 +148,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val historyListState = rememberLazyListState()
     val selected by model.conversationId.collectAsStateWithLifecycle()
     val agentEnabled by model.agentEnabled.collectAsStateWithLifecycle()
+    val skills by model.skills.collectAsStateWithLifecycle()
     val approval by model.toolApproval.collectAsStateWithLifecycle()
     val agentQuestion by model.agentQuestion.collectAsStateWithLifecycle()
     val queuedMessages by model.queuedMessages.collectAsStateWithLifecycle()
@@ -503,6 +506,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                         onSelectImageModel = { pickerForImages = true; picker = true },
                          autoImageReference = previousImage?.imagePath != null && !freshImage && draftFiles.isEmpty(),
                          freshImage = freshImage, onFreshImage = { freshImage = !freshImage },
+                         availableSkills = if (agentEnabled && !imageInput) skills else emptyList(),
                          onQueue = if (selected != null && !imageInput && draftFiles.isEmpty() && !importing && queuedMessages.size < 8) ({
                             model.queueMessage(draft)
                         }) else null,
@@ -811,6 +815,7 @@ internal fun Composer(
     autoImageReference: Boolean = false,
     freshImage: Boolean = false,
     onFreshImage: (() -> Unit)? = null,
+    availableSkills: List<Skill> = emptyList(),
 ) {
     var settingsMenu by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf<String?>(null) }
@@ -821,10 +826,22 @@ internal fun Composer(
     val colors = MaterialTheme.colorScheme
     val hasContent = draft.isNotBlank() || attachments.isNotEmpty()
     val action = when { busy -> ComposerAction.STOP; hasContent -> ComposerAction.SEND; else -> ComposerAction.VOICE }
+    val suggestions = remember(draft, availableSkills) { SkillMarkdown.suggestedCommands(draft, availableSkills) }
+    val skillHaptics = workspaceHaptic()
     val toolsAngle by animateFloatAsState(if (settingsMenu) 18f else 0f, spring(dampingRatio = .67f, stiffness = 520f), label = "Attachment button")
     Surface(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
          shape = RoundedCornerShape(30.dp), color = colors.surfaceContainerHighest) {
         Column(Modifier.animateContentSize(spring(dampingRatio = .88f, stiffness = 500f)).padding(horizontal = 6.dp, vertical = 5.dp)) {
+            AnimatedVisibility(suggestions.isNotEmpty() && !busy, enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    suggestions.forEach { skill ->
+                        AssistChip(onClick = {
+                            skillHaptics(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+                            onDraft("/${SkillMarkdown.command(skill.name)} ")
+                        }, label = { Text("/${SkillMarkdown.command(skill.name)}", maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                    }
+                }
+            }
             AttachmentStrip(attachments, onRemove = onRemoveAttachment)
             if (!imageMode && provider != null && attachments.any { !com.anychat.app.nativeui.data.AttachmentStore.supportsPayload(it, provider) }) {
                 Text(stringResource(R.string.attachment_text_fallback), style = MaterialTheme.typography.labelSmall,

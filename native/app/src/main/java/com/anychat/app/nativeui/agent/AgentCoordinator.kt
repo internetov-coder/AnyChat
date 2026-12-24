@@ -131,7 +131,10 @@ internal class AgentCoordinator(private val context: Context) {
                 append("\nAvailable skills: ")
                 skills.forEach { append("\n- ").append(it.name).append(": ").append(it.description.take(300)) }
                 if (toolsAllowed) append("\nCall load_skill when a skill is relevant.")
-                skills.filter { skill -> SkillMarkdown.matches(skill.markdown, skill.name, prompt) }.take(2).forEach {
+                val command = prompt.trimStart().takeIf { it.startsWith('/') }?.drop(1)?.takeWhile { !it.isWhitespace() }
+                val explicit = command?.let { name -> skills.firstOrNull { SkillMarkdown.command(it.name).equals(name, true) } }
+                (listOfNotNull(explicit) + skills.filter { skill -> SkillMarkdown.matches(skill.markdown, skill.name, prompt) })
+                    .distinctBy { it.id }.take(2).forEach {
                     append("\n\nSelected enabled skill ").append(it.name).append(":\n").append(it.markdown.take(16_000))
                 }
             }

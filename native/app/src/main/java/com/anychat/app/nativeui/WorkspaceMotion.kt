@@ -96,11 +96,13 @@ internal fun AnimatedWorkspaceBody(
         if (destination == TAB_HOST) {
             // Retain the settled tab during the exit animation and when returning from a chat.
             holder.SaveableStateProvider(TAB_HOST) {
-                WorkspacePager(selected, allowTabSwipe && selected != null, onTabSwipe) { tab -> currentContent(tab.route) }
+                WorkspacePager(selected, allowTabSwipe && selected != null, onTabSwipe) { tab ->
+                    key(tab.route) { currentContent(tab.route) }
+                }
             }
         } else if (destination == "private") {
             if (route == destination) currentContent(destination)
-        } else {
+        } else if (destination != "playground" || route == destination) {
             currentContent(destination)
         }
     }
