@@ -1,6 +1,9 @@
 package com.anychat.app.nativeui.agent
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -11,10 +14,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anychat.app.nativeui.R
 import com.anychat.app.nativeui.RichMarkdown
+import com.anychat.app.nativeui.network.ModelToolCall
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -33,56 +38,62 @@ internal fun AgentTimeline(steps: List<AgentStep>, active: Boolean) {
             if (step.text.isNotBlank()) RichMarkdown(step.text, false)
             val calls = remember(step.callsJson) { step.calls() }
             val results = remember(step.resultsJson) { step.results().associateBy { it.id } }
-            calls.forEach { call ->
-                key(call.id) {
-                    val outcome = results[call.id]
-                    when (call.name) {
-                    "ask_user" -> SavedQuestion(call.arguments, outcome)
-                    "show_ui" -> Unit
-                    else -> {
-                    val pending = outcome == null && active && step.step == steps.lastOrNull()?.step
-                    var details by rememberSaveable { mutableStateOf(false) }
-                    Surface(onClick = { details = !details },
-                        color = if (outcome?.failed == true || (outcome == null && !pending) || call.name == "run_root_shell") MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (pending) {
-                                    LoadingIndicator(Modifier.size(20.dp))
-                                    Spacer(Modifier.width(7.dp))
-                                }
-                                val title = if (call.name == "web_search") stringResource(R.string.tool_web_search) else call.name
-                                Text(when {
-                                    pending -> stringResource(R.string.tool_running) + " · " + title
-                                    outcome == null || outcome.failed -> stringResource(R.string.tool_failed) + " · " + title
-                                    else -> stringResource(R.string.tool_used, title)
-                                },
-                                    style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                            outcome?.search?.let { result ->
-                                Text(result.query, style = MaterialTheme.typography.bodyMedium)
-                                val uriHandler = LocalUriHandler.current
-                                result.hits.filter { it.url.startsWith("https://", true) || it.url.startsWith("http://", true) }.forEach { hit ->
-                                    TextButton(onClick = { runCatching { uriHandler.openUri(hit.url) } }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                                        Text(hit.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                            }
-                            if (details) {
-                                Text(stringResource(R.string.tool_arguments), style = MaterialTheme.typography.labelSmall)
-                                SelectionContainer { Text(call.arguments.take(32_000), style = MaterialTheme.typography.bodySmall) }
-                                if (outcome != null && outcome.search == null) {
-                                    Text(stringResource(R.string.tool_output), style = MaterialTheme.typography.labelSmall)
-                                    SelectionContainer { Text(outcome.output.take(12_000), style = MaterialTheme.typography.bodySmall) }
-                                }
-                            }
-                        }
-                    }
-                    }
+            calls.filter { it.name == "ask_user" }.forEach { call -> key(call.id) { SavedQuestion(call.arguments, results[call.id]) } }
+            val actions = remember(calls) { calls.filterNot { it.name == "ask_user" || it.name == "show_ui" } }
+            val stepActive = active && step.step == steps.lastOrNull()?.step
+            if (actions.isNotEmpty()) ToolActionGroup(actions, results, stepActive)
+        } }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ToolActionGroup(calls: List<ModelToolCall>, results: Map<String, ToolOutcome>, active: Boolean) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val pending = active && calls.any { it.id !in results }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+            if (pending) LoadingIndicator(Modifier.size(20.dp)) else Icon(Icons.Default.Info, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(pluralStringResource(R.plurals.tool_actions_count, calls.size, calls.size))
+            Icon(Icons.Default.ArrowDropDown, null, Modifier.size(20.dp))
+        }
+        if (expanded) calls.forEach { call -> key(call.id) { ToolActionDetails(call, results[call.id], active && call.id !in results) } }
+    }
+}
+
+@Composable
+private fun ToolActionDetails(call: ModelToolCall, outcome: ToolOutcome?, pending: Boolean) {
+    var details by rememberSaveable { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val failed = outcome?.failed == true || (outcome == null && !pending)
+    Surface(onClick = { details = !details }, color = if (failed || call.name == "run_root_shell") colors.errorContainer else colors.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            val title = if (call.name == "web_search") stringResource(R.string.tool_web_search) else call.name
+            Text(when {
+                pending -> stringResource(R.string.tool_running) + " · " + title
+                failed -> stringResource(R.string.tool_failed) + " · " + title
+                else -> stringResource(R.string.tool_used, title)
+            }, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            outcome?.search?.let { result ->
+                Text(result.query, style = MaterialTheme.typography.bodyMedium)
+                val uriHandler = LocalUriHandler.current
+                result.hits.filter { it.url.startsWith("https://", true) || it.url.startsWith("http://", true) }.forEach { hit ->
+                    TextButton(onClick = { runCatching { uriHandler.openUri(hit.url) } }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        Text(hit.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
-        } }
+            if (details) {
+                Text(stringResource(R.string.tool_arguments), style = MaterialTheme.typography.labelSmall)
+                SelectionContainer { Text(call.arguments.take(32_000), style = MaterialTheme.typography.bodySmall) }
+                if (outcome != null && outcome.search == null) {
+                    Text(stringResource(R.string.tool_output), style = MaterialTheme.typography.labelSmall)
+                    SelectionContainer { Text(outcome.output.take(12_000), style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+        }
     }
 }
 

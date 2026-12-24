@@ -493,4 +493,10 @@
     <string name="memory_pinned">Всегда в контексте</string>
     <string name="memory_pin_detail">Добавлять эту заметку в каждый запрос профиля, когда включена память.</string>
     <string name="suggested_replies">Варианты ответа</string>
+    <plurals name="tool_actions_count">
+        <item quantity="one">%d действие</item>
+        <item quantity="few">%d действия</item>
+        <item quantity="many">%d действий</item>
+        <item quantity="other">%d действий</item>
+    </plurals>
 </resources>

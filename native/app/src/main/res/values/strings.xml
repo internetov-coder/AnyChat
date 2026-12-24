@@ -493,4 +493,8 @@
     <string name="memory_pinned">Always in context</string>
     <string name="memory_pin_detail">Include this note in every request for this profile when memory is enabled.</string>
     <string name="suggested_replies">Suggested replies</string>
+    <plurals name="tool_actions_count">
+        <item quantity="one">%d action</item>
+        <item quantity="other">%d actions</item>
+    </plurals>
 </resources>

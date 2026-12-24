@@ -493,4 +493,10 @@
     <string name="memory_pinned">Завжди в контексті</string>
     <string name="memory_pin_detail">Додавати цю нотатку до кожного запиту профілю, коли ввімкнено пам’ять.</string>
     <string name="suggested_replies">Варіанти відповіді</string>
+    <plurals name="tool_actions_count">
+        <item quantity="one">%d дія</item>
+        <item quantity="few">%d дії</item>
+        <item quantity="many">%d дій</item>
+        <item quantity="other">%d дій</item>
+    </plurals>
 </resources>
