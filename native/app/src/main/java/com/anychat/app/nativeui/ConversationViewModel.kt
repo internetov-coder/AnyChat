@@ -14,6 +14,9 @@ import com.anychat.app.nativeui.agent.Skill
 import com.anychat.app.nativeui.agent.SkillMarkdown
 import com.anychat.app.nativeui.agent.McpServer
 import com.anychat.app.nativeui.agent.ToolOutcome
+import com.anychat.app.nativeui.agent.AgentImageTool
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.anychat.app.nativeui.data.ProfileTool
 import com.anychat.app.nativeui.data.ProfilePrompt
 import com.anychat.app.nativeui.data.BackupSection
@@ -1043,13 +1046,13 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         return true
     }
 
-    fun send(input: String, image: Boolean, size: String): Boolean {
-        val sent = startSend(input, image, size)
+    fun send(input: String, image: Boolean, size: String, freshImage: Boolean = false): Boolean {
+        val sent = startSend(input, image, size, freshImage = freshImage)
         if (sent) queuePaused = false
         return sent
     }
 
-    private fun startSend(input: String, image: Boolean, size: String, queued: SavedQueuedMessage? = null): Boolean {
+    private fun startSend(input: String, image: Boolean, size: String, queued: SavedQueuedMessage? = null, freshImage: Boolean = false): Boolean {
         val fromQueue = queued != null
         val config = provider.value ?: return false
         val prompt = input.trim()
@@ -1067,6 +1070,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         if (image && !config.wireFormat.supportsImageGeneration) return false
         mutableBusy.value = true
         generation = viewModelScope.launch {
+            var inheritedImage: StoredAttachment? = null
             try {
                 val chatId = selected.value
                 val existing = chatId?.let { dao.conversation(it) }
@@ -1076,6 +1080,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     providerId = config.id, model = config.model,
                     projectId = mutableProjectFilter.value, profileId = mutableProfileId.value,
                 )
+                if (image && !freshImage && files.isEmpty() && existing != null) {
+                    val previous = dao.lastAssistantBefore(existing.id, Long.MAX_VALUE)
+                    if (previous?.status == "complete" && previous.imagePath != null) {
+                        withContext(NonCancellable + Dispatchers.IO) { inheritedImage = attachmentStore.copyGeneratedImage(previous.imagePath, key) }
+                    }
+                }
                 val assistant = db.withTransaction {
                     val latest = if (existing != null) dao.conversation(conversation.id)?.takeIf { it.trashedAt == null } ?: return@withTransaction null
                         else conversation.copy(folderId = mutableFolderFilter.value?.takeIf { dao.hasFolder(it) })
@@ -1084,6 +1094,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                          profileId = mutableProfileId.value, draft = if (fromQueue) latest.draft else ""))
                     val userTurnId = dao.insertTurn(Turn(conversationId = conversation.id, role = "user", content = prompt, imageRequest = image, imageSize = size))
                     if (!fromQueue) dao.attachDraft(key, userTurnId)
+                    inheritedImage?.let { dao.insertAttachment(it.copy(draftKey = null, turnId = userTurnId)) }
                     val pending = Turn(conversationId = conversation.id, role = "assistant", status = "streaming",
                         model = if (image) config.imageModel.ifBlank { null } else config.model, imageRequest = image, imageSize = size)
                     pending.copy(id = dao.insertTurn(pending))
@@ -1097,7 +1108,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 if (fromQueue) queuePaused = true
                 mutableNotice.value = WorkspaceNotice.SAVE_FAILED
             } finally {
-                withContext(NonCancellable) { runCatching { dao.recoverInterruptedTurns() } }
+                withContext(NonCancellable) {
+                    inheritedImage?.let { file ->
+                        if (dao.attachment(file.id) == null) withContext(Dispatchers.IO) { attachmentStore.delete(file.path) }
+                    }
+                    runCatching { dao.recoverInterruptedTurns() }
+                }
             }
         }.also(::onGenerationComplete)
         return true
@@ -1220,6 +1236,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         var result = pending
         var status = "complete"
         var contextTrimmed = false
+        var imageDelivered = false
         try {
             val key = withContext(Dispatchers.IO) { vault.decrypt(config.encryptedKey) }
             if (pending.imageRequest) {
@@ -1238,7 +1255,35 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val options = GenerationOptions(profile?.temperature, profile?.maxOutputTokens)
                 val enabled = mutableAgentEnabled.value
                 val remembered = profile?.let { memoryRepository.recall(it, prompt, config, mutableEmbeddingModels.value[it.id]) }.orEmpty()
-                val prepared = if (enabled) agent.prepare(prompt, config.toolCallsSupported != false, profile, memoryRepository) else null
+                val imageProvider = if (enabled && config.toolCallsSupported != false) {
+                    val available = providers.value.filter { it.wireFormat.supportsImageGeneration && it.imageModel.isNotBlank() }
+                    available.firstOrNull { it.id == config.id } ?: available.singleOrNull()
+                } else null
+                val imageTool = imageProvider?.let { destination ->
+                    val user = dao.lastUserBefore(pending.conversationId, pending.id)
+                    val supplied = dao.chatAttachments(pending.conversationId).filter { it.turnId == user?.id && it.kind == "image" }.lastOrNull()
+                    val previousImage = dao.lastAssistantBefore(pending.conversationId, pending.id)?.takeIf { it.status == "complete" }?.imagePath
+                    val imageLock = Mutex()
+                    AgentImageTool("${destination.name} · ${destination.imageModel}", supplied != null || previousImage != null) { description, size, edit ->
+                        imageLock.withLock {
+                            check(!imageDelivered) { "An image was already created for this reply" }
+                            val references = if (!edit) emptyList() else withContext(Dispatchers.IO) {
+                                listOf(if (supplied != null) attachmentStore.backupFile(supplied.path) to supplied.mime
+                                else attachmentStore.backupImage(requireNotNull(previousImage)).let { file -> file to generatedImageMime(file.extension) })
+                            }
+                            val secret = if (destination.id == config.id) key else withContext(Dispatchers.IO) { vault.decrypt(destination.encryptedKey) }
+                            val generated = if (references.isEmpty()) api.generateImage(destination, secret, description, size)
+                                else api.editImage(destination, secret, description, size, references)
+                            withContext(NonCancellable) {
+                                result = result.copy(imagePath = withContext(Dispatchers.IO) { persistImage(generated.bytes) })
+                                imageDelivered = true
+                                UsageRecord.from(destination, generated.model ?: destination.imageModel, generated.usage)?.let { dao.insertUsage(it) }
+                            }
+                            "Image created and displayed in this chat."
+                        }
+                    }
+                }
+                val prepared = if (enabled) agent.prepare(prompt, config.toolCallsSupported != false, profile, memoryRepository, imageTool) else null
                 activeAgent = prepared
                 val instructions = listOfNotNull(
                     project?.instructions?.takeIf { it.isNotBlank() },
@@ -1381,7 +1426,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     }
                     if (step == 14) throw ProviderFailure(detail = "Agent step limit reached")
                 }
-                if (collector.snapshot().text.isBlank() && collector.snapshot().reasoning.isBlank()) throw ProviderFailure(detail = "Empty response")
+                if (collector.snapshot().text.isBlank() && collector.snapshot().reasoning.isBlank() && !imageDelivered) throw ProviderFailure(detail = "Empty response")
             }
         } catch (cancelled: CancellationException) {
             status = "stopped"
@@ -1682,6 +1727,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             throw e
         }
         return file.absolutePath
+    }
+
+    private fun generatedImageMime(extension: String): String = when (extension.lowercase(java.util.Locale.ROOT)) {
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        else -> "image/jpeg"
     }
 
     private class ResponseCollector(private val id: Long, private val flow: MutableStateFlow<LiveTurn?>,

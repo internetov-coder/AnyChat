@@ -31,7 +31,8 @@ internal data class PrivateAnswer(
     val contextTrimmed: Boolean = false,
 )
 internal sealed interface PrivateEntry { val id: Long }
-internal data class PrivateUser(override val id: Long, val text: String, val files: List<StoredAttachment>, val imageRequest: Boolean, val imageSize: String) : PrivateEntry
+internal data class PrivateUser(override val id: Long, val text: String, val files: List<StoredAttachment>, val imageRequest: Boolean, val imageSize: String,
+    val imageReference: String? = null) : PrivateEntry
 internal data class PrivateAssistant(override val id: Long, val answers: List<PrivateAnswer>, val selected: Int) : PrivateEntry {
     val answer: PrivateAnswer get() = answers[selected]
 }
@@ -143,7 +144,7 @@ internal class PrivateChatViewModel(application: Application) : AndroidViewModel
         }
     }
 
-    fun send(provider: ProviderConfig?, image: Boolean, size: String): Boolean {
+    fun send(provider: ProviderConfig?, image: Boolean, size: String, freshImage: Boolean = false): Boolean {
         val config = provider ?: return false
         val storage = store ?: return false
         val prompt = mutableDraft.value.trim()
@@ -156,7 +157,10 @@ internal class PrivateChatViewModel(application: Application) : AndroidViewModel
         if (attachments.sumOf { if (image) it.size else storage.requestCost(it, config) } > AttachmentStore.MAX_REQUEST_BYTES) {
             mutableNotice.value = WorkspaceNotice.ATTACHMENT_TOO_LARGE; return false
         }
-        val user = PrivateUser(nextId++, prompt, attachments, image, size)
+        val reference = if (image && !freshImage && attachments.isEmpty()) {
+            (mutableEntries.value.lastOrNull() as? PrivateAssistant)?.answer?.takeIf { it.status == "complete" }?.image
+        } else null
+        val user = PrivateUser(nextId++, prompt, attachments, image, size, reference)
         val answer = PrivateAssistant(nextId++, listOf(PrivateAnswer(model = if (image) config.imageModel else config.model)), 0)
         mutableEntries.value += listOf(user, answer)
         mutableDraft.value = ""; mutableFiles.value = emptyList()
@@ -217,8 +221,14 @@ internal class PrivateChatViewModel(application: Application) : AndroidViewModel
             try {
                 val key = withContext(Dispatchers.IO) { vault.decrypt(config.encryptedKey) }
                 if (user.imageRequest) {
-                    val generated = if (user.files.isEmpty()) api.generateImage(config, key, user.text, user.imageSize)
-                        else api.editImage(config, key, user.text, user.imageSize, user.files.map { File(it.path) to it.mime })
+                    val references = user.files.map { File(it.path) to it.mime }.ifEmpty {
+                        user.imageReference?.let { File(it).canonicalFile }?.let { file ->
+                            require(file.parentFile == folder.canonicalFile)
+                            listOf(file to imageMime(file.extension))
+                        }.orEmpty()
+                    }
+                    val generated = if (references.isEmpty()) api.generateImage(config, key, user.text, user.imageSize)
+                        else api.editImage(config, key, user.text, user.imageSize, references)
                     result = withContext(NonCancellable + Dispatchers.IO) {
                         result.copy(image = persistImage(folder, generated.bytes), model = generated.model ?: result.model)
                     }

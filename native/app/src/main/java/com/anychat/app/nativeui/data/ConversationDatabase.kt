@@ -377,6 +377,8 @@ interface ConversationDao {
     suspend fun historyTurns(conversationId: String, from: Long, before: Long): List<Turn>
     @Query("SELECT * FROM turns WHERE conversationId = :conversationId AND id < :before AND role = 'user' ORDER BY id DESC LIMIT 1")
     suspend fun lastUserBefore(conversationId: String, before: Long): Turn?
+    @Query("SELECT * FROM turns WHERE conversationId = :conversationId AND role = 'assistant' AND id < :before ORDER BY id DESC LIMIT 1")
+    suspend fun lastAssistantBefore(conversationId: String, before: Long): Turn?
     @Query("SELECT * FROM turns WHERE conversationId = :conversationId ORDER BY id")
     suspend fun turns(conversationId: String): List<Turn>
     @Insert suspend fun insertTurn(turn: Turn): Long

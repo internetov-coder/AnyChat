@@ -187,6 +187,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     var settingsParent by rememberSaveable { mutableStateOf(false) }
     var providerParent by rememberSaveable { mutableStateOf("chat") }
     var imageMode by rememberSaveable { mutableStateOf(false) }
+    var freshImage by rememberSaveable(selected) { mutableStateOf(false) }
+    var textAfterImage by rememberSaveable(selected) { mutableStateOf(false) }
+    val lastAssistant = turns.firstOrNull { it.role == "assistant" }
+    val continuingImage = lastAssistant?.let { it.imagePath != null && it.status == "complete" && it.imageRequest } == true
+    val imageInput = provider?.wireFormat?.supportsImageGeneration == true && (imageMode || continuingImage && !textAfterImage)
     var imageSize by rememberSaveable { mutableStateOf("") }
     val tab = WorkspaceTab.entries.firstOrNull { it.route == screen }
     val ime = WindowInsets.ime
@@ -308,7 +313,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     }
     fun pickModel() {
         if (providers.isEmpty()) configureProvider()
-        else { pickerForImages = imageMode && screen == "chat"; picker = true }
+        else { pickerForImages = imageInput && screen == "chat"; picker = true }
     }
     fun openNewChat() {
         model.openChat(null)
@@ -372,7 +377,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                 Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f, fill = false)) {
                                         val displayedModel = provider?.let { config ->
-                                            if (screen == "chat" && imageMode) config.imageModel.ifBlank {
+                                             if (screen == "chat" && imageInput) config.imageModel.ifBlank {
                                                 if (config.wireFormat == ProviderFormat.GEMINI) config.model else stringResource(R.string.image_model_default)
                                             } else config.model
                                         }?.takeIf { it.isNotBlank() } ?: "AnyChat"
@@ -429,7 +434,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                   DropdownMenuItem(text = { Text(stringResource(R.string.choose_profile)) }, enabled = !busy,
                                       onClick = { menu = false; profilePicker = true })
                                  DropdownMenuItem(text = { Text(stringResource(R.string.voice_conversation)) }, enabled = provider != null && !busy,
-                                     onClick = { menu = false; imageMode = false; focus.clearFocus(); speech.stop(); voicePanel = true })
+                                      onClick = { menu = false; imageMode = false; textAfterImage = true; focus.clearFocus(); speech.stop(); voicePanel = true })
                                  if (current != null) {
                                       HorizontalDivider()
                                        DropdownMenuItem(text = { Text(stringResource(R.string.chat_badge_title)) }, enabled = !busy,
@@ -462,10 +467,10 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          AgentQuestionCard(question) { model.answerAgentQuestion(question.id, it) }
                      } }
                      Composer(
-                        draft, model::updateDraft, busy, imageMode, { imageMode = it }, imageSize, { imageSize = it },
+                         draft, model::updateDraft, busy, imageInput, { imageMode = it; textAfterImage = !it; freshImage = false }, imageSize, { imageSize = it },
                          provider, contextMeter = contextMeter, onConfigure = ::configureProvider,
                         attachments = draftFiles, importingAttachments = importing,
-                        onAttach = { attachmentPicker.launch(if (imageMode) arrayOf("image/*") else arrayOf("*/*")) }, onRemoveAttachment = model::removeAttachment,
+                         onAttach = { attachmentPicker.launch(if (imageInput) arrayOf("image/*") else arrayOf("*/*")) }, onRemoveAttachment = model::removeAttachment,
                          onVoice = {
                              if (model.voiceProviders.input.value != null) { focus.clearFocus(); voicePanel = true }
                              else runCatching { voiceInput.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -476,14 +481,17 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                         agentEnabled = agentEnabled, onAgent = model::toggleAgent,
                         onEffort = model::setEffort,
                         onSelectImageModel = { pickerForImages = true; picker = true },
-                        onQueue = if (selected != null && !imageMode && draftFiles.isEmpty() && !importing && queuedMessages.size < 8) ({
+                         autoImageReference = lastAssistant?.imagePath != null && !freshImage && draftFiles.isEmpty(),
+                         freshImage = freshImage, onFreshImage = { freshImage = !freshImage },
+                         onQueue = if (selected != null && !imageInput && draftFiles.isEmpty() && !importing && queuedMessages.size < 8) ({
                             model.queueMessage(draft)
                         }) else null,
                          onSend = {
                              if (busy) { requestedPlayback = false; model.stop() }
-                             else if (model.send(draft, imageMode, imageSize)) {
+                             else if (model.send(draft, imageInput, imageSize, freshImage)) {
                                  voiceBaseline = latestSpeechTurn?.id
-                                 requestedPlayback = !imageMode && (autoSpeech == AutoSpeech.ALWAYS || autoSpeech == AutoSpeech.AFTER_DICTATION && dictatedDraft == draft)
+                                 requestedPlayback = !imageInput && (autoSpeech == AutoSpeech.ALWAYS || autoSpeech == AutoSpeech.AFTER_DICTATION && dictatedDraft == draft)
+                                 freshImage = false
                                  dictatedDraft = null
                                  model.updateDraft("")
                              }
@@ -564,7 +572,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          ConversationContent(turns, live, busy, pageSize, model, filesByTurn, tracesByTurn, speech,
                              profile = profiles.firstOrNull { it.id == profileId },
                              searchTurn = pendingSearchTurn, onSearchTurnShown = { pendingSearchTurn = null },
-                             onStageImage = { path, edit -> imageMode = edit; model.stageGeneratedImage(path) })
+                             onStageImage = { path, edit -> imageMode = edit; textAfterImage = !edit; freshImage = false; model.stageGeneratedImage(path) })
                      }
                   }
                   if (tab != null && showNavigation) WorkspaceNavigation(
@@ -772,6 +780,9 @@ internal fun Composer(
     agentAvailable: Boolean = true,
     onSelectImageModel: () -> Unit = onConfigure,
     onQueue: (() -> Unit)? = null,
+    autoImageReference: Boolean = false,
+    freshImage: Boolean = false,
+    onFreshImage: (() -> Unit)? = null,
 ) {
     var settingsMenu by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf<String?>(null) }
@@ -798,7 +809,7 @@ internal fun Composer(
                 modifier = Modifier.padding(start = 14.dp, top = 4.dp), style = MaterialTheme.typography.labelMedium, color = colors.primary,
             )
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                val hint = stringResource(if (imageMode && attachments.any { it.kind == "image" }) R.string.image_edit_prompt
+                val hint = stringResource(if (imageMode && (autoImageReference || attachments.any { it.kind == "image" })) R.string.image_edit_prompt
                     else if (imageMode) R.string.image_prompt else R.string.chat_input_hint)
                 Box {
                     IconButton(onClick = { settingsMenu = true }, modifier = Modifier.size(48.dp)) {
@@ -818,6 +829,10 @@ internal fun Composer(
                             enabled = !busy, leadingIcon = { Icon(painterResource(R.drawable.ic_reasoning), null) },
                             onClick = { settingsMenu = false; choosing = "effort" })
                         if (imageMode) {
+                            if (onFreshImage != null && attachments.isEmpty() && (autoImageReference || freshImage)) {
+                                DropdownMenuItem(text = { Text(stringResource(if (freshImage) R.string.image_continue_latest else R.string.image_start_fresh)) }, enabled = !busy,
+                                    onClick = { settingsMenu = false; onFreshImage() })
+                            }
                             DropdownMenuItem(text = { Text(stringResource(R.string.select_model)) }, enabled = !busy,
                                 onClick = { settingsMenu = false; onSelectImageModel() })
                             DropdownMenuItem(text = { Text(stringResource(sizeLabel(imageSize))) }, enabled = !busy,

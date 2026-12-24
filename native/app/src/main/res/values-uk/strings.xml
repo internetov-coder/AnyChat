@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">AnyChat Preview</string>
+    <string name="app_name">AnyChat 2</string>
     <string name="appearance">Оформлення</string>
     <string name="back">Назад</string>
     <string name="settings">Налаштування</string>
@@ -533,4 +533,6 @@
     <string name="memory_semantic_detail">Необов’язково. Повідомлення й до 32 незакріплених нотаток надсилаються на embeddings поточного OpenAI-сумісного провайдера. Порожній ID моделі вмикає локальний пошук за словами.</string>
     <string name="answer_sources">Джерела</string>
     <string name="answer_source_title">%1$s · %2$s</string>
+    <string name="image_start_fresh">Створити без попереднього зображення</string>
+    <string name="image_continue_latest">Продовжити редагування попереднього зображення</string>
 </resources>

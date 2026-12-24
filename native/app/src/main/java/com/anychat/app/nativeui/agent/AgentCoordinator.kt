@@ -28,6 +28,8 @@ internal class PreparedAgent(
     val close: () -> Unit,
 )
 
+internal data class AgentImageTool(val destination: String, val availableReference: Boolean, val run: suspend (String, String, Boolean) -> String)
+
 internal class AgentCoordinator(private val context: Context) {
     private val database = AgentDatabase.open(context)
     val dao = database.dao()
@@ -119,7 +121,7 @@ internal class AgentCoordinator(private val context: Context) {
     }
 
     suspend fun prepare(prompt: String, toolsAllowed: Boolean, profile: AssistantProfile? = null,
-                        memory: ProfileMemoryRepository? = null): PreparedAgent {
+                        memory: ProfileMemoryRepository? = null, imageTool: AgentImageTool? = null): PreparedAgent {
         fun allows(tool: ProfileTool) = profile?.allows(tool) != false
         val skills = if (allows(ProfileTool.SKILLS)) dao.activeSkills().take(24) else emptyList()
         val settings = dao.preferences() ?: AgentPreferences()
@@ -145,6 +147,18 @@ internal class AgentCoordinator(private val context: Context) {
             if (definitions.size < 20 && !handlers.containsKey(definition.name)) {
                 definitions.add(definition)
                 handlers[definition.name] = handler
+            }
+        }
+        if (toolsAllowed && imageTool != null) {
+            register(ToolDefinition("generate_image", "Generate an image using the configured image provider. When the user requests changes to an image, set edit_latest=true to use the latest available reference. Reference available: ${imageTool.availableReference}. This can incur a charge and requires user approval. The image is shown in this chat; do not print a file path or a fake link.",
+                JsonParser.parseString("""{"type":"object","properties":{"prompt":{"type":"string","maxLength":8000},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]},"edit_latest":{"type":"boolean"}},"required":["prompt"]}""").asJsonObject)) { call, args ->
+                val description = args.str("prompt").orEmpty().trim()
+                require(description.length in 1..8000)
+                val size = args.str("size").orEmpty()
+                require(size in setOf("", "1024x1024", "1024x1536", "1536x1024"))
+                val edit = args.get("edit_latest")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: false
+                if (!confirm(imageTool.destination, call, description)) ToolOutcome(call.id, call.name, "User declined image generation", failed = true)
+                else ToolOutcome(call.id, call.name, imageTool.run(description, size, edit))
             }
         }
         if (toolsAllowed) register(ToolDefinition("ask_user", "Pause the reply to ask the user a short clarifying question with 2–6 choices. Continue only after receiving the selected answer or a skip.",

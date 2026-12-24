@@ -53,6 +53,7 @@ internal fun PrivateChatScreen(model: PrivateChatViewModel, provider: ProviderCo
     val notice by model.notice.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var imageMode by rememberSaveable { mutableStateOf(false) }
+    var freshImage by remember { mutableStateOf(false) }
     var imageSize by rememberSaveable { mutableStateOf("") }
     val locale = LocalConfiguration.current.locales[0]
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.addAttachments(it) }
@@ -126,8 +127,9 @@ internal fun PrivateChatScreen(model: PrivateChatViewModel, provider: ProviderCo
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
                 }) }.onFailure { scope.launch { snackbar.showSnackbar(unavailable) } }
-            }, agentEnabled = false, onAgent = {}, onEffort = onEffort, onSend = { if (busy) model.stop() else model.send(provider, imageMode, imageSize) },
-            agentAvailable = false, onSelectImageModel = onSelectImageModel)
+             }, agentEnabled = false, onAgent = {}, onEffort = onEffort, onSend = { if (busy) model.stop() else if (model.send(provider, imageMode, imageSize, freshImage)) freshImage = false },
+             agentAvailable = false, onSelectImageModel = onSelectImageModel, freshImage = freshImage,
+             autoImageReference = latest?.answer?.image != null && !freshImage && files.isEmpty(), onFreshImage = { freshImage = !freshImage })
     }
 }
 
