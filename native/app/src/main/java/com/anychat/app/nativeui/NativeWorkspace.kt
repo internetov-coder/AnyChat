@@ -122,6 +122,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val agentEnabled by model.agentEnabled.collectAsStateWithLifecycle()
     val approval by model.toolApproval.collectAsStateWithLifecycle()
     val agentQuestion by model.agentQuestion.collectAsStateWithLifecycle()
+    val queuedMessages by model.queuedMessages.collectAsStateWithLifecycle()
     val agentSteps by model.agentSteps.collectAsStateWithLifecycle()
     val tracesByTurn = remember(agentSteps, selected) { agentSteps.filter { it.conversationId == selected }.groupBy { it.turnId to it.variantIndex } }
     val loadedTurns by model.turns.collectAsStateWithLifecycle()
@@ -415,6 +416,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
              bottomBar = {
                  if (screen == "chat") {
                      Column(Modifier.imePadding().navigationBarsPadding()) {
+                     if (queuedMessages.isNotEmpty()) QueuedMessagesStrip(queuedMessages, model::removeQueuedMessage)
                      agentQuestion?.let { question -> key(question.id) {
                          AgentQuestionCard(question) { model.answerAgentQuestion(question.id, it) }
                      } }
@@ -432,6 +434,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                         agentEnabled = agentEnabled, onAgent = model::toggleAgent,
                         onEffort = model::setEffort,
                         onSelectImageModel = { pickerForImages = true; picker = true },
+                        onQueue = if (selected != null && !imageMode && draftFiles.isEmpty() && !importing && queuedMessages.size < 8) ({
+                            if (model.queueMessage(draft)) model.updateDraft("")
+                        }) else null,
                         onSend = {
                             if (busy) model.stop()
                             else if (model.send(draft, imageMode, imageSize)) model.updateDraft("")
@@ -706,6 +711,7 @@ internal fun Composer(
     onVoice: () -> Unit, agentEnabled: Boolean, onAgent: (Boolean) -> Unit, onEffort: (String) -> Unit, onSend: () -> Unit,
     agentAvailable: Boolean = true,
     onSelectImageModel: () -> Unit = onConfigure,
+    onQueue: (() -> Unit)? = null,
 ) {
     var settingsMenu by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf<String?>(null) }
@@ -779,6 +785,9 @@ internal fun Composer(
                         else -> Icon(painterResource(R.drawable.ic_microphone), stringResource(R.string.voice_input))
                     }
                 }
+                if (busy && onQueue != null && draft.isNotBlank()) {
+                    IconButton(onClick = onQueue) { Icon(painterResource(R.drawable.ic_send_up), stringResource(R.string.queue_message)) }
+                }
             }
         }
     }
@@ -795,6 +804,19 @@ internal fun Composer(
             } },
             confirmButton = { TextButton(onClick = { choosing = null }) { Text(stringResource(R.string.close)) } },
         )
+    }
+}
+
+@Composable
+private fun QueuedMessagesStrip(messages: List<ConversationViewModel.QueuedMessage>, onRemove: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.queued_messages), style = MaterialTheme.typography.labelMedium)
+        messages.forEach { message ->
+            InputChip(selected = false, onClick = { onRemove(message.id) },
+                label = { Text(message.text, Modifier.widthIn(max = 160.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                trailingIcon = { Icon(Icons.Default.Close, stringResource(R.string.queue_remove), Modifier.size(16.dp)) })
+        }
     }
 }
 

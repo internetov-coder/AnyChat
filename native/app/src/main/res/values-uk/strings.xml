@@ -477,4 +477,7 @@
     <string name="response_active_channel">Поточні відповіді</string>
     <string name="response_active_title">AnyChat відповідає</string>
     <string name="response_waiting_question">AnyChat чекає на вашу відповідь</string>
+    <string name="queue_message">Додати повідомлення до черги</string>
+    <string name="queued_messages">У черзі</string>
+    <string name="queue_remove">Вилучити з черги</string>
 </resources>

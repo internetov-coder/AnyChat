@@ -477,4 +477,7 @@
     <string name="response_active_channel">Active replies</string>
     <string name="response_active_title">AnyChat is replying</string>
     <string name="response_waiting_question">AnyChat is waiting for your answer</string>
+    <string name="queue_message">Queue message</string>
+    <string name="queued_messages">Queued</string>
+    <string name="queue_remove">Remove from queue</string>
 </resources>
