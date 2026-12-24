@@ -62,6 +62,18 @@ class ProviderProtocolTest {
         assertTrue(reasoningLevels(provider.copy(reasoningSupported = false)).isEmpty())
     }
 
+    @Test fun grokVideoModelsAreDetectedAsVideoOutputOnly() {
+        val models = ProviderProtocol.parseModels(
+            """{"data":[{"id":"grok-imagine-video-1.5","object":"model","modalities":{"input":["text","image"],"output":["video"]},"architecture":{"output_modalities":["video"]},"capabilities":{"video_output":true,"image_output":false}},{"id":"grok-imagine-image-2.0","output_modalities":["image"]}]}""",
+            ProviderFormat.OPENAI,
+        )
+        assertEquals(true, models[0].videoGeneration)
+        assertEquals(false, models[0].chatSupported)
+        assertEquals(false, models[0].imageGeneration)
+        assertEquals(true, models[1].imageGeneration)
+        assertEquals(false, models[1].videoGeneration)
+    }
+
     @Test fun deepseekToolHistoryReplaysReasoningOnAllAssistantTurns() {
         val schema = com.google.gson.JsonObject().apply { addProperty("type", "object") }
         val messages = listOf(PromptMessage("user","hello"), PromptMessage("assistant","prior answer", reasoning = "prior thought"),
