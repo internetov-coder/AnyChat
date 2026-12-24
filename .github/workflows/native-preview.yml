@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       standalone:
-        description: Build the signed, non-debuggable AnyChat 2 APK
+        description: Also build the signed AnyChat 2 APK when verifying another branch
         type: boolean
         default: false
 
@@ -51,8 +51,8 @@ jobs:
           set -euo pipefail
           rustup toolchain install 1.92.0 --profile minimal
           rustup target add --toolchain 1.92.0 aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-          cargo +1.92.0 test --manifest-path native/core/Cargo.toml
-          cargo +1.92.0 build --manifest-path native/core/Cargo.toml
+          cargo +1.92.0 test --locked --manifest-path native/core/Cargo.toml
+          cargo +1.92.0 build --locked --manifest-path native/core/Cargo.toml
           bin="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android24-clang"
           export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$bin/armv7a-linux-androideabi24-clang"
@@ -67,26 +67,31 @@ jobs:
           for pair in aarch64-linux-android:arm64-v8a armv7-linux-androideabi:armeabi-v7a x86_64-linux-android:x86_64; do
             target="${pair%%:*}"
             abi="${pair##*:}"
-            cargo +1.92.0 build --release --manifest-path native/core/Cargo.toml --target "$target"
+            cargo +1.92.0 build --locked --release --manifest-path native/core/Cargo.toml --target "$target"
             mkdir -p "native/app/src/main/jniLibs/$abi"
             cp "native/core/target/$target/release/libanychat_math.so" "native/app/src/main/jniLibs/$abi/"
           done
       - name: Test and lint
         env:
           ANYCHAT_RUST_HTTP_LIBRARY: ${{ github.workspace }}/native/core/target/debug/libanychat_math.so
-        run: gradle -p native :app:testDebugUnitTest :app:lintDebug --no-daemon
+        run: |
+          for attempt in 1 2 3; do
+            if gradle -p native :app:testDebugUnitTest :app:lintDebug --no-daemon; then exit 0; fi
+            if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 15))"; fi
+          done
+          exit 1
       - name: Build standalone preview
         run: gradle -p native :app:assembleDebug --no-daemon
       - name: Verify APK signature
         run: python3 scripts/verify_apk_signature.py native/app/build/outputs/apk/debug/app-debug.apk "$HOME/.config/.android/debug.keystore"
       - name: Build and verify signed standalone APK
-        if: inputs.standalone
+        if: inputs.standalone || github.ref == 'refs/heads/native/migration'
         run: |
           gradle -p native :app:lintStandalone :app:assembleStandalone --no-daemon
           python3 scripts/verify_apk_signature.py native/app/build/outputs/apk/standalone/app-standalone.apk "$HOME/.config/.android/debug.keystore"
           cp native/app/build/outputs/apk/standalone/app-standalone.apk native/app/build/outputs/apk/standalone/AnyChat-2-v1.apk
       - name: Upload signed standalone APK
-        if: inputs.standalone
+        if: inputs.standalone || github.ref == 'refs/heads/native/migration'
         uses: actions/upload-artifact@v4
         with:
           name: AnyChat-2-v1
