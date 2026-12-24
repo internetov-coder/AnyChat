@@ -93,10 +93,19 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     private var foreground = true
     private val mutableResponseNotifications = MutableStateFlow(prefs.getBoolean("response_notifications", false))
     val responseNotifications = mutableResponseNotifications.asStateFlow()
-    fun setAppForeground(value: Boolean) { foreground = value; if (value) maybeEmptyTrash() }
+    private var notificationRun: ResponseNotifications.Run? = null
+    fun setAppForeground(value: Boolean) { foreground = value; if (value) maybeEmptyTrash(); refreshActiveResponseNotification() }
     fun setResponseNotifications(value: Boolean) {
         mutableResponseNotifications.value = value
         prefs.edit().putBoolean("response_notifications", value).apply()
+        refreshActiveResponseNotification()
+    }
+
+    private fun refreshActiveResponseNotification() {
+        val run = notificationRun ?: return
+        val context = getApplication<Application>()
+        if (!foreground && mutableResponseNotifications.value) ResponseNotifications.showActive(context, run, agentQuestion.value != null)
+        else ResponseNotifications.hideActive(context, run)
     }
     fun openNotificationChat(id: String) {
         viewModelScope.launch {
@@ -485,6 +494,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             current.encryptedKey == previous.encryptedKey && current.userAgent == previous.userAgent && current.apiKeyHeader == previous.apiKeyHeader
 
     init {
+        viewModelScope.launch { agentQuestion.collect { refreshActiveResponseNotification() } }
         viewModelScope.launch {
             dao.recoverInterruptedTurns()
             agent.recoverInterrupted()
@@ -1034,6 +1044,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private suspend fun generate(pending: Turn, config: ProviderConfig, prompt: String) {
+        val job = kotlinx.coroutines.currentCoroutineContext()[Job]
+        val run = ResponseNotifications.start(pending.conversationId) { job?.cancel() }
+        notificationRun = run
+        refreshActiveResponseNotification()
         var collector = ResponseCollector(pending.id, mutableLive, config.wireFormat)
         var activeAgent: PreparedAgent? = null
         var result = pending
@@ -1208,6 +1222,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             status = "failed"
             result = result.copy(error = "other|")
         } finally {
+            ResponseNotifications.finish(getApplication<Application>(), run)
+            if (notificationRun === run) notificationRun = null
             activeAgent?.close?.invoke()
             val snapshot = collector.snapshot()
             result = result.copy(

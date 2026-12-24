@@ -19,6 +19,7 @@
         android:theme="@style/Theme.AnyChat"
         android:supportsRtl="true">
         <receiver android:name=".tasks.StopScheduledTaskReceiver" android:exported="false" />
+        <receiver android:name=".StopResponseReceiver" android:exported="false" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

@@ -474,4 +474,7 @@
     <string name="trash_auto_empty">Empty old trash</string>
     <string name="trash_auto_empty_detail">Permanently delete chats that have been in the trash for 30 days when you open the app.</string>
     <string name="agent_question_skip">Skip question</string>
+    <string name="response_active_channel">Active replies</string>
+    <string name="response_active_title">AnyChat is replying</string>
+    <string name="response_waiting_question">AnyChat is waiting for your answer</string>
 </resources>

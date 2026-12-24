@@ -474,4 +474,7 @@
     <string name="trash_auto_empty">Очищать старую корзину</string>
     <string name="trash_auto_empty_detail">При открытии приложения удалять навсегда чаты, которые лежат в корзине 30 дней.</string>
     <string name="agent_question_skip">Пропустить вопрос</string>
+    <string name="response_active_channel">Текущие ответы</string>
+    <string name="response_active_title">AnyChat отвечает</string>
+    <string name="response_waiting_question">AnyChat ждёт вашего ответа</string>
 </resources>

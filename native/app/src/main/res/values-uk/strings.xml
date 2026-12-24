@@ -474,4 +474,7 @@
     <string name="trash_auto_empty">Очищати старий кошик</string>
     <string name="trash_auto_empty_detail">Під час відкриття застосунку назавжди видаляти чати, що були в кошику 30 днів.</string>
     <string name="agent_question_skip">Пропустити запитання</string>
+    <string name="response_active_channel">Поточні відповіді</string>
+    <string name="response_active_title">AnyChat відповідає</string>
+    <string name="response_waiting_question">AnyChat чекає на вашу відповідь</string>
 </resources>
