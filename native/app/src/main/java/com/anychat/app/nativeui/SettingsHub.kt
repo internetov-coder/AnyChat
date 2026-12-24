@@ -1,5 +1,9 @@
 package com.anychat.app.nativeui
 
+import android.app.role.RoleManager
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -12,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -26,6 +31,8 @@ private data class SettingDestination(val route: String, val title: Int, val des
 
 @Composable
 internal fun SettingsHub(bottomSpace: Dp, onOpen: (String) -> Unit) {
+    val context = LocalContext.current
+    val roleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     val items = listOf(
         SettingDestination("providers", R.string.provider_settings, R.string.settings_providers_summary, Icons.Default.Settings),
         SettingDestination("chat_settings", R.string.chat_settings, R.string.chat_settings_summary, Icons.Default.Notifications),
@@ -57,6 +64,13 @@ internal fun SettingsHub(bottomSpace: Dp, onOpen: (String) -> Unit) {
             ListItem(headlineContent = { Text(stringResource(label)) }, modifier = Modifier.fillMaxWidth(),
                 trailingContent = { IconButton(onClick = { onOpen(route) }) { Icon(Icons.Default.ArrowForward, stringResource(label)) } })
         }
+        TextButton(onClick = {
+            val request = if (Build.VERSION.SDK_INT >= 29) {
+                context.getSystemService(RoleManager::class.java)?.takeIf { it.isRoleAvailable(RoleManager.ROLE_ASSISTANT) && !it.isRoleHeld(RoleManager.ROLE_ASSISTANT) }
+                    ?.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)
+            } else null
+            runCatching { roleRequest.launch(request ?: Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }
+        }) { Text(stringResource(R.string.system_assistant)) }
     }
 }
 

@@ -221,6 +221,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                 request == "new_chat" && !busy && !importing -> { model.openChat(null); imageMode = false; navigate("chat") }
                 request == "private_chat" && !busy && !importing -> { privateModel.start(); navigate("private") }
                 request == "voice_chat" -> { imageMode = false; navigate("chat") }
+                request == "system_assist" && !busy && !importing -> { model.openChat(null); imageMode = false; navigate("chat") }
                 request.startsWith("chat:") -> {
                     pendingSearchTurn = null
                     model.openNotificationChat(request.removePrefix("chat:"))
