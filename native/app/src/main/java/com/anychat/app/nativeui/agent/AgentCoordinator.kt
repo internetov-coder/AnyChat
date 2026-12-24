@@ -157,6 +157,11 @@ internal class AgentCoordinator(private val context: Context) {
             val choices = QuestionOptions.parseChoices(args)
             ToolOutcome(call.id, call.name, gson.toJson(choices))
         }
+        if (toolsAllowed) register(ToolDefinition("update_todo", "Show progress for the current multi-step answer. Send the entire revised checklist each time; use pending, in_progress, or done for every item. This only displays status and does not execute tasks.",
+            JsonParser.parseString("""{"type":"object","properties":{"items":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"object","properties":{"title":{"type":"string","maxLength":160},"status":{"type":"string","enum":["pending","in_progress","done"]}},"required":["title","status"]}}},"required":["items"]}""").asJsonObject)) { call, args ->
+            val items = AgentChecklist.parse(args)
+            ToolOutcome(call.id, call.name, gson.toJson(mapOf("updated" to items.size)))
+        }
         if (toolsAllowed && profile?.memoryEnabled == true && allows(ProfileTool.MEMORY) && memory != null) {
             val profileId = profile.id
             register(ToolDefinition("memory_search", "Find saved notes belonging to this assistant profile. Use a relevant query, or an empty query for recent notes.", stringSchema("query"))) { call, args ->

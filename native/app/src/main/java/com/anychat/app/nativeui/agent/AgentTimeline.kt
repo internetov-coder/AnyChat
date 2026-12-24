@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -15,6 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anychat.app.nativeui.R
@@ -25,6 +28,7 @@ import com.anychat.app.nativeui.network.ModelToolCall
 @Composable
 internal fun AgentTimeline(steps: List<AgentStep>, active: Boolean) {
     if (steps.isEmpty()) return
+    val checklist = remember(steps) { AgentChecklist.latest(steps) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         steps.forEach { step -> key(step.step) {
             var expanded by rememberSaveable { mutableStateOf(false) }
@@ -39,10 +43,37 @@ internal fun AgentTimeline(steps: List<AgentStep>, active: Boolean) {
             val calls = remember(step.callsJson) { step.calls() }
             val results = remember(step.resultsJson) { step.results().associateBy { it.id } }
             calls.filter { it.name == "ask_user" }.forEach { call -> key(call.id) { SavedQuestion(call.arguments, results[call.id]) } }
-            val actions = remember(calls) { calls.filterNot { it.name == "ask_user" || it.name == "show_ui" } }
+            val actions = remember(calls) { calls.filterNot { it.name in setOf("ask_user", "show_ui", "update_todo") } }
             val stepActive = active && step.step == steps.lastOrNull()?.step
             if (actions.isNotEmpty()) ToolActionGroup(actions, results, stepActive)
         } }
+        if (checklist.isNotEmpty()) ChecklistCard(checklist, active)
+    }
+}
+
+@Composable
+private fun ChecklistCard(items: List<ChecklistItem>, active: Boolean) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val pendingLabel = stringResource(R.string.checklist_pending)
+    Surface(onClick = { expanded = !expanded }, shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.agent_checklist, items.count { it.state == ChecklistState.DONE }, items.size),
+                    Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                Icon(Icons.Default.ArrowDropDown, null)
+            }
+            if (expanded || active) items.forEach { item ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (item.state) {
+                        ChecklistState.DONE -> Icon(Icons.Default.Check, stringResource(R.string.checklist_done), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        ChecklistState.IN_PROGRESS -> Icon(Icons.Default.Info, stringResource(R.string.checklist_working), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.tertiary)
+                        ChecklistState.PENDING -> Text("○", Modifier.width(18.dp).semantics { contentDescription = pendingLabel })
+                    }
+                    Text(item.title, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
     }
 }
 

@@ -501,4 +501,8 @@
     </plurals>
     <string name="quote_message">Цитировать в черновике</string>
     <string name="profile_prompt_variables">Переменные инструкции: {agent_name}, {date}, {time}, {weekday}, {timezone}, {locale}, {android}, {device}, {battery}.</string>
+    <string name="agent_checklist">Прогресс · %1$d/%2$d</string>
+    <string name="checklist_done">Готово</string>
+    <string name="checklist_working">В работе</string>
+    <string name="checklist_pending">Ожидает</string>
 </resources>
