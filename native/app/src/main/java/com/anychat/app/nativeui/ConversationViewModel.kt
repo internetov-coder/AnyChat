@@ -123,6 +123,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     val mcpServers = agent.dao.observeServers().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val mcpStatuses = agent.statuses
     val toolApproval = agent.approval
+    internal val agentQuestion = agent.questions.question
+    internal fun answerAgentQuestion(id: String, choice: Int?) = agent.questions.answer(id, choice)
     val linuxProgress = agent.linux.progress
     private val mutableLinux = MutableStateFlow(LinuxUiState())
     val linuxState = mutableLinux.asStateFlow()

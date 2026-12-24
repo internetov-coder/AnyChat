@@ -473,4 +473,5 @@
     <string name="swipe_end">Swipe from the end</string>
     <string name="trash_auto_empty">Empty old trash</string>
     <string name="trash_auto_empty_detail">Permanently delete chats that have been in the trash for 30 days when you open the app.</string>
+    <string name="agent_question_skip">Skip question</string>
 </resources>

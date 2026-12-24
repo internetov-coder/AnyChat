@@ -473,4 +473,5 @@
     <string name="swipe_end">Свайп від кінця рядка</string>
     <string name="trash_auto_empty">Очищати старий кошик</string>
     <string name="trash_auto_empty_detail">Під час відкриття застосунку назавжди видаляти чати, що були в кошику 30 днів.</string>
+    <string name="agent_question_skip">Пропустити запитання</string>
 </resources>

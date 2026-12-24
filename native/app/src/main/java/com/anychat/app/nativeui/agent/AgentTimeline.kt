@@ -36,6 +36,17 @@ internal fun AgentTimeline(steps: List<AgentStep>, active: Boolean) {
             calls.forEach { call ->
                 key(call.id) {
                     val outcome = results[call.id]
+                    if (call.name == "ask_user") {
+                        if (outcome != null && !outcome.failed) {
+                            val options = remember(call.arguments) { runCatching { QuestionOptions.parse(com.google.gson.JsonParser.parseString(call.arguments).asJsonObject) }.getOrNull() }
+                            val answer = remember(outcome.output) { runCatching { com.google.gson.JsonParser.parseString(outcome.output).asJsonObject.get("answer")?.asString }.getOrNull() }
+                            if (options != null) Column(Modifier.padding(vertical = 6.dp)) {
+                                Text(options.question, style = MaterialTheme.typography.labelLarge)
+                                Text(answer ?: stringResource(R.string.agent_question_skip), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        return@key
+                    }
                     val pending = outcome == null && active && step.step == steps.lastOrNull()?.step
                     var details by rememberSaveable { mutableStateOf(false) }
                     Surface(onClick = { details = !details },
@@ -77,6 +88,20 @@ internal fun AgentTimeline(steps: List<AgentStep>, active: Boolean) {
                 }
             }
         } }
+    }
+}
+
+@Composable
+internal fun AgentQuestionCard(question: AgentQuestion, onAnswer: (Int?) -> Unit) {
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.secondaryContainer) {
+        Column(Modifier.heightIn(max = 224.dp).verticalScroll(rememberScrollState()).padding(14.dp)) {
+            Text(question.options.question, style = MaterialTheme.typography.titleMedium)
+            question.options.choices.forEachIndexed { index, label ->
+                FilledTonalButton(onClick = { onAnswer(index) }, modifier = Modifier.fillMaxWidth()) { Text(label) }
+            }
+            TextButton(onClick = { onAnswer(null) }) { Text(stringResource(R.string.agent_question_skip)) }
+        }
     }
 }
 

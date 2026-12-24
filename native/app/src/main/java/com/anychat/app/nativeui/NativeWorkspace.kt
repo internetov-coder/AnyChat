@@ -54,6 +54,7 @@ import com.anychat.app.nativeui.data.Appearance
 import com.anychat.app.nativeui.agent.AgentSettingsScreen
 import com.anychat.app.nativeui.agent.AgentStep
 import com.anychat.app.nativeui.agent.AgentTimeline
+import com.anychat.app.nativeui.agent.AgentQuestionCard
 import com.anychat.app.nativeui.agent.ToolApprovalDialog
 import com.anychat.app.nativeui.tasks.TasksScreen
 import com.anychat.app.nativeui.data.Conversation
@@ -120,6 +121,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val selected by model.conversationId.collectAsStateWithLifecycle()
     val agentEnabled by model.agentEnabled.collectAsStateWithLifecycle()
     val approval by model.toolApproval.collectAsStateWithLifecycle()
+    val agentQuestion by model.agentQuestion.collectAsStateWithLifecycle()
     val agentSteps by model.agentSteps.collectAsStateWithLifecycle()
     val tracesByTurn = remember(agentSteps, selected) { agentSteps.filter { it.conversationId == selected }.groupBy { it.turnId to it.variantIndex } }
     val loadedTurns by model.turns.collectAsStateWithLifecycle()
@@ -410,9 +412,13 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     },
                 )
             },
-            bottomBar = {
-                if (screen == "chat") {
-                    Composer(
+             bottomBar = {
+                 if (screen == "chat") {
+                     Column(Modifier.imePadding().navigationBarsPadding()) {
+                     agentQuestion?.let { question -> key(question.id) {
+                         AgentQuestionCard(question) { model.answerAgentQuestion(question.id, it) }
+                     } }
+                     Composer(
                         draft, model::updateDraft, busy, imageMode, { imageMode = it }, imageSize, { imageSize = it },
                          provider, contextMeter = contextMeter, onConfigure = ::configureProvider,
                         attachments = draftFiles, importingAttachments = importing,
@@ -430,8 +436,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                             if (busy) model.stop()
                             else if (model.send(draft, imageMode, imageSize)) model.updateDraft("")
                         },
-                    )
-                }
+                     )
+                     }
+                 }
             },
         ) { padding ->
              Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {

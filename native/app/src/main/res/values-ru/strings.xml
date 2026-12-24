@@ -473,4 +473,5 @@
     <string name="swipe_end">Свайп от конца строки</string>
     <string name="trash_auto_empty">Очищать старую корзину</string>
     <string name="trash_auto_empty_detail">При открытии приложения удалять навсегда чаты, которые лежат в корзине 30 дней.</string>
+    <string name="agent_question_skip">Пропустить вопрос</string>
 </resources>

@@ -40,6 +40,7 @@ internal class AgentCoordinator(private val context: Context) {
     private var confirmation: CompletableDeferred<Boolean>? = null
     private val mutableApproval = MutableStateFlow<ToolApproval?>(null)
     val approval = mutableApproval.asStateFlow()
+    val questions = AgentQuestions()
     private val mutableStatuses = MutableStateFlow<Map<String, McpStatus>>(emptyMap())
     val statuses = mutableStatuses.asStateFlow()
 
@@ -145,6 +146,11 @@ internal class AgentCoordinator(private val context: Context) {
                 definitions.add(definition)
                 handlers[definition.name] = handler
             }
+        }
+        if (toolsAllowed) register(ToolDefinition("ask_user", "Pause the reply to ask the user a short clarifying question with 2–6 choices. Continue only after receiving the selected answer or a skip.",
+            JsonParser.parseString("""{"type":"object","properties":{"question":{"type":"string","maxLength":400},"choices":{"type":"array","items":{"type":"string","maxLength":100},"minItems":2,"maxItems":6}},"required":["question","choices"]}""").asJsonObject)) { call, args ->
+            val selected = questions.ask(call.id, QuestionOptions.parse(args))
+            ToolOutcome(call.id, call.name, gson.toJson(if (selected == null) mapOf("skipped" to true) else mapOf("answer" to selected)))
         }
         if (toolsAllowed && profile?.memoryEnabled == true && allows(ProfileTool.MEMORY) && memory != null) {
             val profileId = profile.id
