@@ -691,6 +691,8 @@
     <string name="video_resolution_label">Resolution</string>
     <string name="save_video">Save video</string>
     <string name="play_video">Play video</string>
+    <string name="pause_video">Pause video</string>
+    <string name="open_fullscreen">Open full screen</string>
     <string name="video_generating">Generating video…</string>
     <string name="video_failed">Video generation failed</string>
     <string name="model_video_output_filter">Video</string>

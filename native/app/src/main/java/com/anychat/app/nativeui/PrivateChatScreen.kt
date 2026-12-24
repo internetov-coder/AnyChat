@@ -2,11 +2,11 @@ package com.anychat.app.nativeui
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -222,22 +222,22 @@ private fun PrivateAnswerBubble(entry: PrivateAssistant, live: PrivateAnswer?, b
 
 @Composable
 private fun PrivateImageCard(path: String, model: PrivateChatViewModel, enabled: Boolean, onImage: (Boolean) -> Unit) {
+    val fullscreenLabel = stringResource(R.string.open_fullscreen)
+    val mime = remember(path) { imageMime(path) }
+    var fullscreen by rememberSaveable(path) { mutableStateOf(false) }
     val bitmap by produceState<android.graphics.Bitmap?>(null, path) {
-        value = withContext(Dispatchers.IO) {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(path, bounds)
-            var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1200) sample *= 2
-            BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
-        }
+        value = withContext(Dispatchers.IO) { decodeScaledBitmap(path, 1200) }
     }
-    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> uri?.let { model.saveImage(path, it) } }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mime)) { uri -> uri?.let { model.saveImage(path, it) } }
     Card(Modifier.fillMaxWidth()) {
-        bitmap?.let { image -> Image(image.asImageBitmap(), stringResource(R.string.image_result), Modifier.fillMaxWidth().aspectRatio(image.width.toFloat() / image.height.coerceAtLeast(1)), contentScale = ContentScale.Fit) }
+        bitmap?.let { image -> Image(image.asImageBitmap(), stringResource(R.string.image_result),
+            Modifier.fillMaxWidth().aspectRatio(image.width.toFloat() / image.height.coerceAtLeast(1))
+                .clickable(onClickLabel = fullscreenLabel) { fullscreen = true }, contentScale = ContentScale.Fit) }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(6.dp)) {
             TextButton(onClick = { saver.launch("AnyChat-${File(path).name}") }) { Text(stringResource(R.string.save_image)) }
             TextButton(onClick = { onImage(true) }, enabled = enabled) { Text(stringResource(R.string.image_edit)) }
             TextButton(onClick = { onImage(false) }, enabled = enabled) { Text(stringResource(R.string.image_use_in_chat)) }
         }
     }
+    if (fullscreen) FullscreenImageDialog(path) { fullscreen = false }
 }

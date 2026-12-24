@@ -1253,8 +1253,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 } ?: return@launch
                 val (assistant, sentPrompt) = prepared
                 val previousId = selected.value
-                selected.value = conversation.id
                 moveSession(previousId, conversation.id)
+                selected.value = conversation.id
                 prefs.edit().putString("conversation", conversation.id).putBoolean(agentKey(conversation.id), mutableAgentEnabled.value).remove("new_draft").apply()
                 dao.savePendingRun(PendingRun(conversation.id, assistant.id, sentPrompt, image, size, videoRequest = video,
                     videoAspect = videoAspect, videoResolution = videoResolution, videoSeconds = videoSeconds))
@@ -1388,8 +1388,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         }
         pageSize.value = 80
         val previousId = selected.value
-        selected.value = branch.id
         moveSession(previousId, branch.id)
+        selected.value = branch.id
         mutableDraft.value = ""
         prefs.edit().putString("conversation", branch.id).putBoolean(agentKey(branch.id), mutableAgentEnabled.value).apply()
         dao.savePendingRun(PendingRun(branch.id, pending.id, prompt, pending.imageRequest, pending.imageSize, videoRequest = pending.videoRequest,

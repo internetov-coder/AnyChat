@@ -693,6 +693,8 @@
     <string name="video_resolution_label">Разрешение</string>
     <string name="save_video">Сохранить видео</string>
     <string name="play_video">Воспроизвести видео</string>
+    <string name="pause_video">Приостановить видео</string>
+    <string name="open_fullscreen">Открыть на весь экран</string>
     <string name="video_generating">Создаём видео…</string>
     <string name="video_failed">Не удалось создать видео</string>
     <string name="model_video_output_filter">Видео</string>

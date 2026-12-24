@@ -1,6 +1,5 @@
 package com.anychat.app.nativeui
 
-import android.graphics.BitmapFactory
 import android.Manifest
 import android.content.pm.PackageManager
 import android.content.Intent
@@ -26,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -1560,14 +1560,17 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
 private fun VideoResult(path: String, model: ConversationViewModel) {
     val context = LocalContext.current
     val shareFailed = stringResource(R.string.open_file_failed)
-    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
+    val mime = remember(path) { videoMime(path) }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mime)) { uri ->
         if (uri != null) model.saveImage(path, uri)
     }
+    val aspect by produceState(16f / 9f, path) { value = withContext(Dispatchers.IO) { videoAspectRatio(path) } }
     var player by remember(path) { mutableStateOf<VideoView?>(null) }
     var playing by remember(path) { mutableStateOf(false) }
+    var fullscreen by rememberSaveable(path) { mutableStateOf(false) }
     DisposableEffect(path) { onDispose { player?.stopPlayback() } }
     Card(Modifier.fillMaxWidth().padding(top = 8.dp), shape = MaterialTheme.shapes.large) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().aspectRatio(aspect).background(Color.Black), contentAlignment = Alignment.Center) {
             AndroidView(factory = { ctx ->
                 VideoView(ctx).apply {
                     setVideoPath(path)
@@ -1580,7 +1583,15 @@ private fun VideoResult(path: String, model: ConversationViewModel) {
                 val view = player ?: return@FilledIconButton
                 if (view.isPlaying) { view.pause(); playing = false } else { view.start(); playing = true }
             }, modifier = Modifier.size(56.dp)) {
-                Icon(if (playing) Icons.Default.Close else Icons.Default.PlayArrow, stringResource(if (playing) R.string.stop else R.string.play_video))
+                if (playing) Icon(painterResource(R.drawable.ic_pause), stringResource(R.string.pause_video), Modifier.size(26.dp))
+                else Icon(Icons.Default.PlayArrow, stringResource(R.string.play_video), Modifier.size(26.dp))
+            }
+            IconButton(onClick = {
+                player?.let { if (it.isPlaying) it.pause() }
+                playing = false
+                fullscreen = true
+            }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)) {
+                Icon(painterResource(R.drawable.ic_fullscreen), stringResource(R.string.open_fullscreen), tint = Color.White, modifier = Modifier.size(22.dp))
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1590,35 +1601,34 @@ private fun VideoResult(path: String, model: ConversationViewModel) {
                     val file = File(path)
                     val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                        type = "video/mp4"; putExtra(Intent.EXTRA_STREAM, uri); clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+                        type = mime; putExtra(Intent.EXTRA_STREAM, uri); clipData = ClipData.newUri(context.contentResolver, file.name, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }, null))
                 }.onFailure { Toast.makeText(context, shareFailed, Toast.LENGTH_SHORT).show() }
             }) { Icon(Icons.Default.Share, stringResource(R.string.share_message), Modifier.size(20.dp)) }
         }
     }
+    if (fullscreen) FullscreenVideoDialog(path) { fullscreen = false }
 }
 
 @Composable
 private fun ImageResult(path: String, model: ConversationViewModel, onEdit: () -> Unit, onUse: () -> Unit, enabled: Boolean) {
     val context = LocalContext.current
     val shareFailed = stringResource(R.string.open_file_failed)
+    val fullscreenLabel = stringResource(R.string.open_fullscreen)
+    val mime = remember(path) { imageMime(path) }
+    var fullscreen by rememberSaveable(path) { mutableStateOf(false) }
     val bitmap by produceState<android.graphics.Bitmap?>(null, path) {
-        value = withContext(Dispatchers.IO) {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(path, bounds)
-            var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1200) sample *= 2
-            BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
-        }
+        value = withContext(Dispatchers.IO) { decodeScaledBitmap(path, 1200) }
     }
-    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mime)) { uri ->
         if (uri != null) model.saveImage(path, uri)
     }
     Card(Modifier.fillMaxWidth().padding(top = 8.dp), shape = MaterialTheme.shapes.large) {
         bitmap?.let { image ->
             Image(image.asImageBitmap(), stringResource(R.string.image_result),
-                Modifier.fillMaxWidth().aspectRatio(image.width.toFloat() / image.height.coerceAtLeast(1)), contentScale = ContentScale.Fit)
+                Modifier.fillMaxWidth().aspectRatio(image.width.toFloat() / image.height.coerceAtLeast(1))
+                    .clickable(onClickLabel = fullscreenLabel) { fullscreen = true }, contentScale = ContentScale.Fit)
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { saver.launch("AnyChat-${File(path).name}") }) {
@@ -1630,7 +1640,6 @@ private fun ImageResult(path: String, model: ConversationViewModel, onEdit: () -
                 runCatching {
                     val file = File(path)
                     val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
-                    val mime = when (file.extension.lowercase(java.util.Locale.ROOT)) { "jpg", "jpeg" -> "image/jpeg"; "webp" -> "image/webp"; else -> "image/png" }
                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                         type = mime; putExtra(Intent.EXTRA_STREAM, uri); clipData = ClipData.newUri(context.contentResolver, file.name, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -1639,6 +1648,7 @@ private fun ImageResult(path: String, model: ConversationViewModel, onEdit: () -
             }) { Icon(Icons.Default.Share, stringResource(R.string.share_message), Modifier.size(20.dp)) }
         }
     }
+    if (fullscreen) FullscreenImageDialog(path) { fullscreen = false }
 }
 
 

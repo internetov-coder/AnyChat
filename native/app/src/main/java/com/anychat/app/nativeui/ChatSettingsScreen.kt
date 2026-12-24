@@ -69,6 +69,13 @@ internal fun ChatSettingsScreen(model: ConversationViewModel) {
             }
         }
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ChatSwitch(R.string.show_token_usage, R.string.show_token_usage_desc, showTokenUsage, model::setShowTokenUsage)
+                ChatSwitch(R.string.auto_title, R.string.auto_title_desc, autoTitle, model::setAutoTitle)
+                ChatSwitch(R.string.block_screenshots, R.string.block_screenshots_desc, blockScreenshots, model::setBlockScreenshots)
+            }
+        }
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 ChatPreference(R.string.swipe_start, startSwipe, HistorySwipe.entries, { it.label }) { model.setHistorySwipe(true, it) }
                 ChatPreference(R.string.swipe_end, endSwipe, HistorySwipe.entries, { it.label }) { model.setHistorySwipe(false, it) }
