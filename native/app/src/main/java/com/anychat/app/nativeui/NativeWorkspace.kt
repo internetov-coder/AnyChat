@@ -1,13 +1,14 @@
 package com.anychat.app.nativeui
 
 import android.graphics.BitmapFactory
-import android.app.Activity
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.core.content.FileProvider
-import android.speech.RecognizerIntent
+import androidx.core.content.ContextCompat
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -139,22 +140,28 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { requestedPlayback = false; speech.stop() }
     val incomingShare by appearanceModel.incomingShare.collectAsStateWithLifecycle()
     val navigationRequest by appearanceModel.navigationRequest.collectAsStateWithLifecycle()
-    val unavailableVoice = stringResource(R.string.voice_unavailable)
-    val voiceInput = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!spoken.isNullOrBlank()) {
-                val combined = listOf(draft, spoken).filter { it.isNotBlank() }.joinToString(" ")
-                dictatedDraft = combined
-                model.updateDraft(combined)
-            }
+    val dictation = remember(context, model, speechScope) { NativeSpeechInput(context, speechScope, model.voiceProviders) { spoken ->
+        val combined = listOf(model.draft.value, spoken).filter { it.isNotBlank() }.joinToString(" ")
+        dictatedDraft = combined
+        model.updateDraft(combined)
+    } }
+    DisposableEffect(dictation) { onDispose { dictation.cancel() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { dictation.cancel() }
+    val microphoneDenied = stringResource(R.string.voice_permission_denied)
+    var pendingDictation by remember { mutableStateOf(false) }
+    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (pendingDictation) {
+            if (allowed) dictation.start(appLocale.toLanguageTag())
+            else Toast.makeText(context, microphoneDenied, Toast.LENGTH_SHORT).show()
         }
+        pendingDictation = false
     }
 
     var historySection by rememberSaveable { mutableStateOf(HistorySection.CHATS) }
     var markedChats by remember { mutableStateOf(emptySet<String>()) }
     val historyListState = rememberLazyListState()
     val selected by model.conversationId.collectAsStateWithLifecycle()
+    LaunchedEffect(selected) { dictation.cancel(); pendingDictation = false }
     val agentEnabled by model.agentEnabled.collectAsStateWithLifecycle()
     val skills by model.skills.collectAsStateWithLifecycle()
     val approval by model.toolApproval.collectAsStateWithLifecycle()
@@ -235,6 +242,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val toolbarScroll = workspaceToolbarScroll { if (tab != null) toolbarExpanded = it }
     fun navigate(target: String) {
         focus.clearFocus()
+        if (target != "chat") { dictation.cancel(); pendingDictation = false }
         markedChats = emptySet()
         if (target == "home") pendingSearchTurn = null
         if (target != "chat") { requestedPlayback = false; dictatedDraft = null; speech.stop() }
@@ -536,12 +544,13 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          onAttach = { attachmentPicker.launch(if (imageInput) arrayOf("image/*") else arrayOf("*/*")) }, onRemoveAttachment = model::removeAttachment,
                          onPasteAttachments = if (!busy && !importing) ({ uris -> model.addAttachments(uris) }) else null,
                          onVoice = {
-                             if (model.voiceProviders.input.value != null) { focus.clearFocus(); voicePanel = true }
-                             else runCatching { voiceInput.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, appLocale.toLanguageTag())
-                            }) }.onFailure { Toast.makeText(context, unavailableVoice, Toast.LENGTH_SHORT).show() }
-                        },
+                             focus.clearFocus()
+                             speech.stop()
+                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                 dictation.start(appLocale.toLanguageTag())
+                             } else { pendingDictation = true; microphonePermission.launch(Manifest.permission.RECORD_AUDIO) }
+                         },
+                         dictation = dictation,
                         agentEnabled = agentEnabled, onAgent = model::toggleAgent,
                         onEffort = model::setEffort,
                         onSelectImageModel = { pickerForImages = true; picker = true },
@@ -870,6 +879,7 @@ internal fun Composer(
     onFreshImage: (() -> Unit)? = null,
     availableSkills: List<Skill> = emptyList(),
     onPasteAttachments: ((List<android.net.Uri>) -> Unit)? = null,
+    dictation: NativeSpeechInput? = null,
 ) {
     var settingsMenu by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf<String?>(null) }
@@ -879,7 +889,15 @@ internal fun Composer(
         (draft.isNotBlank() || (!imageMode && attachments.isNotEmpty())) && (!imageMode || imageSupported) && !importingAttachments
     val colors = MaterialTheme.colorScheme
     val hasContent = draft.isNotBlank() || attachments.isNotEmpty()
-    val action = when { busy -> ComposerAction.STOP; hasContent -> ComposerAction.SEND; else -> ComposerAction.VOICE }
+    val listening = dictation?.status == VoiceInputStatus.LISTENING
+    val transcribing = dictation?.status == VoiceInputStatus.PROCESSING
+    val action = when {
+        listening -> ComposerAction.FINISH_VOICE
+        transcribing -> ComposerAction.TRANSCRIBING
+        busy -> ComposerAction.STOP
+        hasContent -> ComposerAction.SEND
+        else -> ComposerAction.VOICE
+    }
     val suggestions = remember(draft, availableSkills) { SkillMarkdown.suggestedCommands(draft, availableSkills) }
     val pasteHandler by rememberUpdatedState(onPasteAttachments)
     val paste = remember {
@@ -899,6 +917,12 @@ internal fun Composer(
     Surface(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
          shape = RoundedCornerShape(30.dp), color = colors.surfaceContainerHighest) {
         Column(Modifier.animateContentSize(spring(dampingRatio = .88f, stiffness = 500f)).padding(horizontal = 6.dp, vertical = 5.dp)) {
+            if (listening || transcribing || dictation?.status == VoiceInputStatus.FAILED) Text(
+                stringResource(when { listening -> R.string.voice_listening; transcribing -> R.string.voice_transcribing; else -> R.string.voice_recognition_failed }),
+                style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                color = if (dictation?.status == VoiceInputStatus.FAILED) colors.error else colors.primary,
+            )
+            if (listening) LinearProgressIndicator(progress = { dictation?.volume ?: 0f }, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp))
             AnimatedVisibility(suggestions.isNotEmpty() && !busy, enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     suggestions.forEach { skill ->
@@ -926,8 +950,9 @@ internal fun Composer(
                 val hint = stringResource(if (imageMode && (autoImageReference || attachments.any { it.kind == "image" })) R.string.image_edit_prompt
                     else if (imageMode) R.string.image_prompt else R.string.chat_input_hint)
                 Box {
-                    IconButton(onClick = { settingsMenu = true }, modifier = Modifier.size(48.dp)) {
-                         Icon(painterResource(R.drawable.ic_attachment), stringResource(R.string.composer_tools), Modifier.rotate(toolsAngle))
+                     IconButton(onClick = { if (listening || transcribing) dictation?.cancel() else settingsMenu = true }, modifier = Modifier.size(48.dp)) {
+                         if (listening || transcribing) Icon(Icons.Default.Close, stringResource(R.string.cancel))
+                         else Icon(painterResource(R.drawable.ic_attachment), stringResource(R.string.composer_tools), Modifier.rotate(toolsAngle))
                     }
                     DropdownMenu(expanded = settingsMenu, onDismissRequest = { settingsMenu = false }) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.attach_files)) }, enabled = !importingAttachments,
@@ -957,17 +982,21 @@ internal fun Composer(
                             onClick = { settingsMenu = false; onVoice() })
                     }
                 }
-                 BasicTextField(draft, onDraft, modifier = Modifier.weight(1f).contentReceiver(paste), maxLines = 5,
+                 BasicTextField(draft, onDraft, modifier = Modifier.weight(1f).contentReceiver(paste), maxLines = 5, readOnly = listening || transcribing,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
                     decorationBox = { input ->
                         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
-                            if (draft.isEmpty()) Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
+                             if (draft.isEmpty()) Text(dictation?.partial?.takeIf { listening && it.isNotBlank() } ?: hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             input()
                         }
                     })
-                FilledIconButton(onClick = if (action == ComposerAction.VOICE) onVoice else onSend,
-                     enabled = busy || !hasContent || canSend, modifier = Modifier.size(48.dp)) {
+                FilledIconButton(onClick = { when (action) {
+                    ComposerAction.VOICE -> onVoice()
+                    ComposerAction.FINISH_VOICE -> dictation?.stop()
+                    ComposerAction.TRANSCRIBING -> Unit
+                    else -> onSend()
+                } }, enabled = action != ComposerAction.TRANSCRIBING && (listening || busy || !hasContent || canSend), modifier = Modifier.size(48.dp)) {
                     AnimatedContent(action, label = "Composer action", transitionSpec = {
                         (scaleIn(initialScale = .58f, animationSpec = tween(220)) + fadeIn(tween(160))) togetherWith
                             (scaleOut(targetScale = .68f, animationSpec = tween(110)) + fadeOut(tween(100)))
@@ -976,6 +1005,8 @@ internal fun Composer(
                             ComposerAction.STOP -> Icon(painterResource(R.drawable.ic_stop_reply), stringResource(R.string.stop))
                             ComposerAction.SEND -> Icon(painterResource(R.drawable.ic_send_up), stringResource(R.string.send))
                             ComposerAction.VOICE -> Icon(painterResource(R.drawable.ic_microphone), stringResource(R.string.voice_input))
+                            ComposerAction.FINISH_VOICE -> Icon(Icons.Default.Check, stringResource(R.string.stop))
+                            ComposerAction.TRANSCRIBING -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         }
                     }
                 }
@@ -1001,7 +1032,7 @@ internal fun Composer(
     }
 }
 
-private enum class ComposerAction { STOP, SEND, VOICE }
+private enum class ComposerAction { STOP, SEND, VOICE, FINISH_VOICE, TRANSCRIBING }
 
 @Composable
 private fun QueuedMessagesStrip(messages: List<SavedQueuedMessage>, onRemove: (String) -> Unit, onResume: (() -> Unit)?) {
