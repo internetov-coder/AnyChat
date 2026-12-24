@@ -90,6 +90,8 @@ import com.anychat.app.nativeui.data.ProviderFormat
 import com.anychat.app.nativeui.data.Turn
 import com.anychat.app.nativeui.data.StoredAttachment
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -179,7 +181,6 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         model.addAttachments(uris)
     }
     val turns = remember(loadedTurns, selected) { loadedTurns.filter { it.conversationId == selected } }
-    val live by model.live.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val latestSpeechTurn = turns.firstOrNull { it.role == "assistant" && !it.imageRequest }
     LaunchedEffect(busy, latestSpeechTurn?.id, latestSpeechTurn?.status, requestedPlayback, speech.available, autoSpeech) {
@@ -311,20 +312,18 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         if (uri != null && id != null) model.exportChatMarkdown(id, uri, markdownLabels)
         markdownExportId = null
     }
-    val contextMeter = provider?.let { currentProvider ->
+    val contextEstimate = provider?.let { currentProvider ->
         val draftTokens = remember(draft) { estimatedTokens(draft.toByteArray(Charsets.UTF_8).size.toLong()) }
         val recent = turns.firstOrNull { !it.imageRequest }?.takeIf { it.role == "assistant" }
-        val liveUsage = live?.requestUsage?.takeIf { busy && it.input != null }
         val shouldUsePrevious = !busy && recent?.status == "complete" && recent?.contextSource == contextSource(currentProvider)
-        val reported = liveUsage?.let { usage -> usage.input?.let { safeTokenSum(it, usage.output ?: 0L) } }
-            ?: recent?.contextTokens?.takeIf { shouldUsePrevious }
+        val reported = recent?.contextTokens?.takeIf { shouldUsePrevious }
         val estimated = estimatedTokens(measuredContext.bytes.takeIf { measuredContext.conversationId == selected } ?: 0L)
         val maxOutput = profiles.firstOrNull { it.id == profileId }?.maxOutputTokens
         val estimatedCapacity = estimatedTokens(contextByteBudget(currentProvider.contextLimit, maxOutput))
         val retainedEstimate = minOf(estimated, estimatedCapacity)
         ContextMeterValue(safeTokenSum(reported ?: retainedEstimate, draftTokens), currentProvider.contextLimit,
-            reported == null || draftTokens > 0 || (busy && liveUsage?.output == null),
-            if (busy) live?.contextTrimmed == true else if (reported == null) estimated > estimatedCapacity else
+            reported == null || draftTokens > 0,
+            if (reported == null) estimated > estimatedCapacity else
                 recent?.contextTrimmed == true && recent.contextSource == contextSource(currentProvider))
     }
     LaunchedEffect(provider?.wireFormat) {
@@ -539,7 +538,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                      } }
                      Composer(
                          draft, model::updateDraft, busy, imageInput, { imageMode = it; textAfterImage = !it; freshImage = false }, imageSize, { imageSize = it },
-                         provider, contextMeter = contextMeter, onConfigure = ::configureProvider,
+                         provider, contextMeter = contextEstimate, onConfigure = ::configureProvider,
+                         liveContext = if (busy) model.live else null,
                         attachments = draftFiles, importingAttachments = importing,
                          onAttach = { attachmentPicker.launch(if (imageInput) arrayOf("image/*") else arrayOf("*/*")) }, onRemoveAttachment = model::removeAttachment,
                          onPasteAttachments = if (!busy && !importing) ({ uris -> model.addAttachments(uris) }) else null,
@@ -659,7 +659,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     else -> if (turns.isEmpty() && !busy) {
                           ChatWelcome(current?.title ?: profiles.firstOrNull { it.id == profileId }?.name, providers.isEmpty(), draft.length, onConfigure = ::configureProvider)
                     } else key(selected) {
-                         ConversationContent(turns, live, busy, pageSize, model, filesByTurn, tracesByTurn, speech,
+                          ConversationContent(turns, busy, pageSize, model, filesByTurn, tracesByTurn, speech,
                              profile = profiles.firstOrNull { it.id == profileId },
                              searchTurn = pendingSearchTurn, onSearchTurnShown = { pendingSearchTurn = null },
                              onStageImage = { path, edit -> imageMode = edit; textAfterImage = !edit; freshImage = false; model.stageGeneratedImage(path) })
@@ -880,6 +880,7 @@ internal fun Composer(
     availableSkills: List<Skill> = emptyList(),
     onPasteAttachments: ((List<android.net.Uri>) -> Unit)? = null,
     dictation: NativeSpeechInput? = null,
+    liveContext: kotlinx.coroutines.flow.StateFlow<LiveTurn?>? = null,
 ) {
     var settingsMenu by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf<String?>(null) }
@@ -977,7 +978,9 @@ internal fun Composer(
                             DropdownMenuItem(text = { Text(stringResource(sizeLabel(imageSize))) }, enabled = !busy,
                                 onClick = { settingsMenu = false; choosing = "size" })
                         }
-                        if (!imageMode && contextMeter != null) Box(Modifier.padding(horizontal = 12.dp)) { ContextMeter(contextMeter) }
+                         if (!imageMode && contextMeter != null) Box(Modifier.padding(horizontal = 12.dp)) {
+                             ComposerContextMeter(contextMeter, liveContext, draft)
+                         }
                         if (hasContent) DropdownMenuItem(text = { Text(stringResource(R.string.voice_input)) }, enabled = !busy,
                             onClick = { settingsMenu = false; onVoice() })
                     }
@@ -1035,6 +1038,19 @@ internal fun Composer(
 private enum class ComposerAction { STOP, SEND, VOICE, FINISH_VOICE, TRANSCRIBING }
 
 @Composable
+private fun ComposerContextMeter(estimate: ContextMeterValue, live: kotlinx.coroutines.flow.StateFlow<LiveTurn?>?, draft: String) {
+    val statistics = remember(live) { live?.map { reply -> reply?.let { it.requestUsage to it.contextTrimmed } }?.distinctUntilChanged() }
+    val current = statistics?.collectAsStateWithLifecycle(initialValue = null)?.value
+    val usage = current?.first
+    val draftTokens = remember(draft) { estimatedTokens(draft.toByteArray(Charsets.UTF_8).size.toLong()) }
+    val measured = usage?.input?.let { input ->
+        estimate.copy(tokens = safeTokenSum(safeTokenSum(input, usage.output ?: 0L), draftTokens),
+            estimated = draftTokens > 0 || usage.output == null, trimmed = current?.second == true)
+    }
+    ContextMeter(measured ?: estimate)
+}
+
+@Composable
 private fun QueuedMessagesStrip(messages: List<SavedQueuedMessage>, onRemove: (String) -> Unit, onResume: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1082,7 +1098,7 @@ private fun sizeLabel(size: String): Int = when (size) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ConversationContent(
-    turns: List<Turn>, live: LiveTurn?, busy: Boolean, pageSize: Int, model: ConversationViewModel,
+    turns: List<Turn>, busy: Boolean, pageSize: Int, model: ConversationViewModel,
     filesByTurn: Map<Long?, List<StoredAttachment>>,
     tracesByTurn: Map<Pair<Long, Int>, List<AgentStep>>,
     speech: SpeechOutput,
@@ -1120,7 +1136,7 @@ private fun ConversationContent(
                     if (turn.id == revealed) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .55f) else Color.Transparent,
                     MaterialTheme.shapes.medium,
                 )) {
-                    ChatTurn(turn, live?.takeIf { it.id == turn.id }, busy, turn.id == newestId, model, filesByTurn[turn.id].orEmpty(), speech,
+                    ChatTurn(turn, busy, turn.id == newestId, model, filesByTurn[turn.id].orEmpty(), speech,
                         tracesByTurn[turn.id to turn.variantIndex].orEmpty(), onStageImage, profile)
                 }
             }
@@ -1138,7 +1154,7 @@ private fun ConversationContent(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>, onStageImage: (String, Boolean) -> Unit, profile: AssistantProfile?) {
+private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>, onStageImage: (String, Boolean) -> Unit, profile: AssistantProfile?) {
     if (turn.role == "tool" || turn.role == "system") {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large,
             modifier = Modifier.fillMaxWidth()) {
@@ -1155,6 +1171,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
     val context = LocalContext.current
     val speechUnavailable = stringResource(R.string.speech_unavailable)
     val isStreaming = turn.status == "streaming" && busy
+    val live = if (isStreaming) model.live.collectAsStateWithLifecycle().value?.takeIf { it.id == turn.id } else null
     val text = if (turn.status == "streaming") live?.text ?: turn.content else turn.content
     val quoteMessage = {
         val source = text.trim().take(4000).lineSequence().joinToString("\n") { "> $it" }
