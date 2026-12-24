@@ -595,7 +595,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                         }) else null,
                          onSend = {
                              if (busy) { requestedPlayback = false; model.stop() }
-                             else if (model.send(draft, imageInput, encodePhotoOptions(com.anychat.app.nativeui.network.PhotoOptions(imageSize, imageQuality, imageAspect, imageResolution)), freshImage,
+                             else if (model.send(draft, imageInput, encodePhotoOptions(PhotoOptions(imageSize, imageQuality, imageAspect, imageResolution)), freshImage,
                                      video = videoInput, videoSeconds = videoSeconds, videoAspect = videoAspect, videoResolution = videoResolution)) {
                                  voiceBaseline = latestSpeechTurn?.id
                                  requestedPlayback = !imageInput && !videoInput && (autoSpeech == AutoSpeech.ALWAYS || autoSpeech == AutoSpeech.AFTER_DICTATION && dictatedDraft == draft)

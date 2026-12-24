@@ -472,7 +472,7 @@ object ProviderProtocol {
 
     fun imageRequest(model: String, prompt: String, size: String): JsonObject = imageRequest(model, prompt, decodePhotoOptions(size))
 
-    fun imageRequest(model: String, prompt: String, options: PhotoOptions): JsonObject = jsonObject {
+    internal fun imageRequest(model: String, prompt: String, options: PhotoOptions): JsonObject = jsonObject {
         if (model.isNotBlank()) addProperty("model", model)
         addProperty("prompt", prompt)
         addProperty("n", 1)
