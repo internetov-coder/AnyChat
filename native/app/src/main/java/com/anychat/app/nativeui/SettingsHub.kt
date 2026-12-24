@@ -17,6 +17,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.anychat.app.nativeui.data.BackupSection
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 
 private data class SettingDestination(val route: String, val title: Int, val description: Int, val icon: ImageVector)
 
@@ -61,6 +65,7 @@ internal fun BackupMigrationScreen(model: ConversationViewModel, onPreview: () -
     val state by model.legacyImport.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val exporting by model.backupExport.collectAsStateWithLifecycle()
+    val preview by model.backupPreview.collectAsStateWithLifecycle()
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { uri -> uri?.let(model::exportWorkspaceBackup) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(model::importLegacyBackup) }
     val importing = state.state == ImportState.LOADING
@@ -103,5 +108,31 @@ internal fun BackupMigrationScreen(model: ConversationViewModel, onPreview: () -
         FilledTonalButton(onClick = onPreview, enabled = !importing && !busy && !writing, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.imported_history))
         }
+    }
+    preview?.let { backup ->
+        val available = remember(backup.digest) { backup.counts.filterValues { it > 0 }.keys.toSet() }
+        var choices by remember(backup.digest) { mutableStateOf(available) }
+        AlertDialog(onDismissRequest = model::dismissBackupPreview, title = { Text(stringResource(R.string.backup_preview_title)) },
+            text = { Column(Modifier.heightIn(max = 350.dp).verticalScroll(rememberScrollState())) {
+                Text(stringResource(R.string.backup_preview_detail), style = MaterialTheme.typography.bodyMedium)
+                BackupSection.entries.forEach { section ->
+                    val count = backup.counts[section] ?: 0
+                    if (count > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = section in choices, onCheckedChange = { checked -> choices = if (checked) choices + section else choices - section })
+                        val title = stringResource(when (section) {
+                            BackupSection.CHATS -> R.string.history_chats
+                            BackupSection.PROJECTS -> R.string.projects
+                            BackupSection.PROFILES -> R.string.assistant_profiles
+                            BackupSection.SKILLS -> R.string.backup_section_skills
+                            BackupSection.USAGE -> R.string.usage_title
+                        })
+                        Text(stringResource(R.string.backup_preview_count, title, count))
+                    }
+                }
+            } },
+            confirmButton = { Button(onClick = { model.restorePreviewedBackup(if (choices == available) BackupSection.entries.toSet() else choices) }, enabled = choices.isNotEmpty() && !busy && !importing && !writing) {
+                Text(stringResource(R.string.backup_import_selected))
+            } },
+            dismissButton = { TextButton(onClick = model::dismissBackupPreview) { Text(stringResource(R.string.cancel)) } })
     }
 }

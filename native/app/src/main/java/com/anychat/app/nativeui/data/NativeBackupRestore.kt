@@ -18,7 +18,8 @@ import java.util.UUID
 internal class NativeBackupRestore(private val db: ConversationDatabase, private val agents: AgentDao, private val store: AttachmentStore) {
     private val dao = db.dao()
 
-    suspend fun restore(input: InputStream): LegacyMigrationResult = withContext(Dispatchers.IO) {
+    suspend fun restore(input: InputStream, selection: Set<BackupSection> = BackupSection.entries.toSet(), expectedDigest: String? = null): LegacyMigrationResult = withContext(Dispatchers.IO) {
+        require(selection.isNotEmpty())
         val coroutine = currentCoroutineContext()
         val runId = UUID.randomUUID().toString()
         val payloads = linkedMapOf<String, File>()
@@ -30,12 +31,30 @@ internal class NativeBackupRestore(private val db: ConversationDatabase, private
             val referenced = dao.legacyAttachmentPaths().toHashSet()
             for (file in store.legacyFiles()) if (file.absolutePath !in referenced) file.delete()
             for (file in store.restoredImages()) if (dao.imageReferences(file.absolutePath) == 0) file.delete()
-            val archive = input.use { source -> NativeBackupReader.read(source, LegacyPayloadSink { hash, data ->
+            val original = input.use { source -> NativeBackupReader.read(source, LegacyPayloadSink { hash, data ->
                 coroutine.ensureActive()
                 payloads[hash] = store.stageLegacyPayload(data, runId, hash)
             }) }
-            digest = archive.digest
-            fun id(kind: String, original: String): String = UUID.nameUUIDFromBytes("${archive.digest}:$kind:$original".toByteArray(Charsets.UTF_8)).toString()
+            require(expectedDigest == null || original.digest == expectedDigest) { "Backup changed after preview" }
+            val archive = original.copy(
+                projects = original.projects.takeIf { BackupSection.PROJECTS in selection }.orEmpty(),
+                folders = original.folders.takeIf { BackupSection.CHATS in selection }.orEmpty(),
+                profiles = original.profiles.takeIf { BackupSection.PROFILES in selection }.orEmpty(),
+                memories = original.memories.takeIf { BackupSection.PROFILES in selection }.orEmpty(),
+                conversations = original.conversations.takeIf { BackupSection.CHATS in selection }.orEmpty(),
+                turns = original.turns.takeIf { BackupSection.CHATS in selection }.orEmpty(),
+                attachments = original.attachments.filter {
+                    when {
+                        it.value.projectId != null -> BackupSection.PROJECTS in selection
+                        else -> BackupSection.CHATS in selection
+                    }
+                },
+                skills = original.skills.takeIf { BackupSection.SKILLS in selection }.orEmpty(),
+                usage = original.usage.takeIf { BackupSection.USAGE in selection }.orEmpty(),
+            )
+            val importKey = if (selection.size == BackupSection.entries.size) archive.digest else backupHash("${archive.digest}:${selection.sortedBy { it.name }.joinToString()}")
+            digest = importKey
+            fun id(kind: String, original: String): String = UUID.nameUUIDFromBytes("$importKey:$kind:$original".toByteArray(Charsets.UTF_8)).toString()
             fun image(value: BackupImage?): String? = value?.let { image ->
                 images.getOrPut(image) { store.restoreImage(payloads.getValue(image.hash), image.extension) }.absolutePath
             }
@@ -47,7 +66,7 @@ internal class NativeBackupRestore(private val db: ConversationDatabase, private
             }
             val gson = Gson()
             val result = db.withTransaction {
-                dao.importedArchive(archive.digest)?.let { return@withTransaction LegacyMigrationResult(it.conversations, duplicate = true) }
+                dao.importedArchive(importKey)?.let { return@withTransaction LegacyMigrationResult(it.conversations, duplicate = true) }
                 val projects = archive.projects.associate { it.id to id("project", it.id) }
                 val folders = archive.folders.associate { it.id to id("folder", it.id) }
                 val profiles = archive.profiles.associate { it.id to id("profile", it.id) }
@@ -119,7 +138,7 @@ internal class NativeBackupRestore(private val db: ConversationDatabase, private
                     insertedSkills.add(restored.id)
                     names[name.lowercase(java.util.Locale.ROOT)] = restored
                 }
-                dao.recordImport(LegacyImportRecord(archive.digest, System.currentTimeMillis(), conversations.size))
+                dao.recordImport(LegacyImportRecord(importKey, System.currentTimeMillis(), conversations.size))
                 LegacyMigrationResult(conversations.size)
             }
             result
@@ -137,3 +156,10 @@ internal class NativeBackupRestore(private val db: ConversationDatabase, private
         }
     }
 }
+
+internal enum class BackupSection { CHATS, PROJECTS, PROFILES, SKILLS, USAGE }
+
+internal fun NativeArchive.sectionCounts(): Map<BackupSection, Int> = mapOf(
+    BackupSection.CHATS to (conversations.size + folders.size + attachments.count { it.value.draftKey == "new" }), BackupSection.PROJECTS to projects.size,
+    BackupSection.PROFILES to profiles.size, BackupSection.SKILLS to skills.size, BackupSection.USAGE to usage.size,
+)

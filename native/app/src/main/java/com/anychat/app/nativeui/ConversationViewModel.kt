@@ -16,6 +16,8 @@ import com.anychat.app.nativeui.agent.McpServer
 import com.anychat.app.nativeui.agent.ToolOutcome
 import com.anychat.app.nativeui.data.ProfileTool
 import com.anychat.app.nativeui.data.ProfilePrompt
+import com.anychat.app.nativeui.data.BackupSection
+import com.anychat.app.nativeui.data.sectionCounts
 import com.anychat.app.nativeui.data.SavedQueuedMessage
 import com.anychat.app.nativeui.agent.PreparedAgent
 import com.anychat.app.nativeui.linux.NativeLinuxEnvironment
@@ -345,8 +347,21 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     internal val legacyImport = mutableLegacyImport.asStateFlow()
     private val mutableBackupExport = MutableStateFlow(ImportState.IDLE)
     internal val backupExport = mutableBackupExport.asStateFlow()
+    internal data class BackupPreview(val uri: Uri, val digest: String, val counts: Map<BackupSection, Int>)
+    private val mutableBackupPreview = MutableStateFlow<BackupPreview?>(null)
+    internal val backupPreview = mutableBackupPreview.asStateFlow()
+    internal fun dismissBackupPreview() { mutableBackupPreview.value = null }
 
-    fun importLegacyBackup(uri: Uri) {
+    internal fun restorePreviewedBackup(selection: Set<BackupSection>) {
+        val source = mutableBackupPreview.value ?: return
+        if (selection.isEmpty() || mutableBusy.value) return
+        dismissBackupPreview()
+        importBackup(source.uri, selection, source.digest)
+    }
+
+    fun importLegacyBackup(uri: Uri) = importBackup(uri, null, null)
+
+    private fun importBackup(uri: Uri, selection: Set<BackupSection>?, expectedDigest: String?) {
         if (mutableLegacyImport.value.state == ImportState.LOADING || mutableBackupExport.value == ImportState.LOADING || mutableBusy.value) return
         mutableLegacyImport.value = LegacyImportUiState(ImportState.LOADING)
         viewModelScope.launch {
@@ -368,13 +383,18 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                             }
                         } } ?: error("Backup cannot be opened")
                         val format = temp.inputStream().use(NativeBackupReader::detect)
-                        temp.inputStream().use { input ->
-                            if (format == NATIVE_BACKUP_FORMAT) NativeBackupRestore(db, agent.dao, attachmentStore).restore(input)
-                            else LegacyMigration(db, attachmentStore).import(input)
+                        if (format == NATIVE_BACKUP_FORMAT && selection == null) {
+                            val archive = temp.inputStream().use { NativeBackupReader.read(it) { _, _ -> } }
+                            mutableBackupPreview.value = BackupPreview(uri, archive.digest, archive.sectionCounts())
+                            null
+                        } else temp.inputStream().use { input ->
+                            if (format == NATIVE_BACKUP_FORMAT) NativeBackupRestore(db, agent.dao, attachmentStore).restore(input, requireNotNull(selection), expectedDigest)
+                            else { require(selection == null); LegacyMigration(db, attachmentStore).import(input) }
                         }
                     } finally { temp.delete() }
                 }
-                mutableLegacyImport.value = LegacyImportUiState(if (result.duplicate) ImportState.DUPLICATE else ImportState.SUCCESS, result)
+                mutableLegacyImport.value = if (result == null) LegacyImportUiState()
+                    else LegacyImportUiState(if (result.duplicate) ImportState.DUPLICATE else ImportState.SUCCESS, result)
             } catch (cancelled: CancellationException) {
                 mutableLegacyImport.value = LegacyImportUiState()
                 throw cancelled
