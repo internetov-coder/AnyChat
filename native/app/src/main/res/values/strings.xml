@@ -519,4 +519,6 @@
     <string name="callout_important">Important</string>
     <string name="callout_warning">Warning</string>
     <string name="callout_caution">Caution</string>
+    <string name="rewind_chat">Rewind to this message</string>
+    <string name="rewind_detail">All later messages in this chat will be permanently removed. Existing branches will be kept.</string>
 </resources>

@@ -982,6 +982,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
     val reasoning = if (turn.status == "streaming") live?.reasoning ?: turn.reasoning else turn.reasoning
     var expanded by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
+    var rewinding by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
         if (user) {
             Surface(
@@ -996,6 +997,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
             }
             if (!busy) Row {
                 if (text.isNotBlank()) QuoteMessageButton(quoteMessage)
+                if (!latest) RewindMessageButton { rewinding = true }
                 IconButton(onClick = { editing = true }, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Default.Edit, stringResource(R.string.edit_message), Modifier.size(16.dp))
                 }
@@ -1107,6 +1109,7 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
                     IconButton(onClick = { model.retry(turn.id) }, modifier = Modifier.size(40.dp)) {
                         Icon(Icons.Default.Refresh, stringResource(if (latest) R.string.retry else R.string.retry_in_branch), Modifier.size(20.dp))
                     }
+                    if (!latest) RewindMessageButton { rewinding = true }
                 }
             }
         }
@@ -1120,6 +1123,11 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
             } },
             dismissButton = { TextButton(onClick = { editing = false }) { Text(stringResource(R.string.cancel)) } })
     }
+    if (rewinding) AlertDialog(onDismissRequest = { rewinding = false }, title = { Text(stringResource(R.string.rewind_chat)) },
+        text = { Text(stringResource(R.string.rewind_detail)) },
+        confirmButton = { TextButton(enabled = !busy, onClick = { rewinding = false; model.rewindChat(turn.conversationId, turn.id) }) {
+            Text(stringResource(R.string.rewind_chat), color = MaterialTheme.colorScheme.error)
+        } }, dismissButton = { TextButton(onClick = { rewinding = false }) { Text(stringResource(R.string.cancel)) } })
 
 }
 
@@ -1127,6 +1135,13 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
 private fun QuoteMessageButton(onQuote: () -> Unit) {
     IconButton(onClick = onQuote, modifier = Modifier.size(40.dp)) {
         Icon(painterResource(R.drawable.ic_quote), stringResource(R.string.quote_message), Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun RewindMessageButton(onRewind: () -> Unit) {
+    IconButton(onClick = onRewind, modifier = Modifier.size(40.dp)) {
+        Icon(Icons.Default.ArrowBack, stringResource(R.string.rewind_chat), Modifier.size(18.dp))
     }
 }
 

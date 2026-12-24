@@ -303,6 +303,16 @@ interface ConversationDao {
 
     @Query("SELECT COUNT(*) FROM turns WHERE conversationId = :chatId AND id > :turnId")
     suspend fun turnsAfter(chatId: String, turnId: Long): Int
+    @Query("SELECT id FROM turns WHERE conversationId = :chatId AND id > :turnId")
+    suspend fun turnIdsAfter(chatId: String, turnId: Long): List<Long>
+    @Query("SELECT imagePath FROM turns WHERE conversationId = :chatId AND id > :turnId AND imagePath IS NOT NULL UNION SELECT imagePath FROM answer_variants WHERE imagePath IS NOT NULL AND turnId IN (SELECT id FROM turns WHERE conversationId = :chatId AND id > :turnId)")
+    suspend fun imagesAfter(chatId: String, turnId: Long): List<String>
+    @Query("SELECT path FROM attachments WHERE turnId IN (SELECT id FROM turns WHERE conversationId = :chatId AND id > :turnId)")
+    suspend fun attachmentPathsAfter(chatId: String, turnId: Long): List<String>
+    @Query("UPDATE conversations SET forkedFromTurnId = NULL WHERE parentId = :chatId AND forkedFromTurnId IN (SELECT id FROM turns WHERE conversationId = :chatId AND id > :turnId)")
+    suspend fun unlinkForkAnchorsAfter(chatId: String, turnId: Long)
+    @Query("DELETE FROM turns WHERE conversationId = :chatId AND id > :turnId")
+    suspend fun deleteTurnsAfter(chatId: String, turnId: Long)
 
     @Query("SELECT * FROM queued_messages WHERE chatId = :chatId ORDER BY position, id")
     fun observeQueuedMessages(chatId: String): Flow<List<SavedQueuedMessage>>

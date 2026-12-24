@@ -521,4 +521,6 @@
     <string name="callout_important">Важно</string>
     <string name="callout_warning">Предупреждение</string>
     <string name="callout_caution">Осторожно</string>
+    <string name="rewind_chat">Вернуться к этому сообщению</string>
+    <string name="rewind_detail">Все более поздние сообщения этого чата будут удалены навсегда. Существующие ветки сохранятся.</string>
 </resources>

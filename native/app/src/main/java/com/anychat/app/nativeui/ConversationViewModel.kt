@@ -806,6 +806,33 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         if (title.isNotBlank()) viewModelScope.launch { dao.renameConversation(id, title.trim()) }
     }
 
+    fun rewindChat(chatId: String, turnId: Long) {
+        if (selected.value != chatId || mutableBusy.value || mutableImporting.value || mutableLegacyImport.value.state == ImportState.LOADING) return
+        mutableBusy.value = true
+        queuePaused = true
+        viewModelScope.launch {
+            try {
+                val cleanup = db.withTransaction {
+                    if (dao.turn(turnId)?.conversationId != chatId || dao.conversation(chatId)?.trashedAt != null) return@withTransaction null
+                    val removed = dao.turnIdsAfter(chatId, turnId)
+                    if (removed.isEmpty()) return@withTransaction null
+                    val images = dao.imagesAfter(chatId, turnId)
+                    val attachments = dao.attachmentPathsAfter(chatId, turnId)
+                    dao.unlinkForkAnchorsAfter(chatId, turnId)
+                    dao.deleteTurnsAfter(chatId, turnId)
+                    Triple(removed, images, attachments)
+                }
+                if (cleanup != null) withContext(NonCancellable) {
+                    cleanup.first.chunked(400).forEach { agent.dao.deleteTurnSteps(chatId, it) }
+                    deleteUnusedAttachments(cleanup.third)
+                    for (path in cleanup.second) if (dao.imageReferences(path) == 0) withContext(Dispatchers.IO) { File(path).delete() }
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { mutableNotice.value = WorkspaceNotice.SAVE_FAILED }
+            finally { mutableBusy.value = false }
+        }
+    }
+
     fun assignProject(chatId: String, projectId: String?) {
         if (!mutableBusy.value) viewModelScope.launch { dao.assignProject(chatId, projectId) }
     }

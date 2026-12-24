@@ -84,6 +84,7 @@ interface AgentDao {
     suspend fun historySteps(id: String, from: Long, before: Long): List<AgentStep>
     @Upsert suspend fun saveStep(value: AgentStep)
     @Query("DELETE FROM agent_steps WHERE conversationId = :id") suspend fun deleteConversationSteps(id: String)
+    @Query("DELETE FROM agent_steps WHERE conversationId = :id AND turnId IN (:turnIds)") suspend fun deleteTurnSteps(id: String, turnIds: List<Long>)
 }
 
 @Database(entities = [AgentPreferences::class, Skill::class, McpServer::class, AgentStep::class], version = 3, exportSchema = true)
