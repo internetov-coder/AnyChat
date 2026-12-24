@@ -1320,7 +1320,15 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         context.addAll(bounded.messages)
                     }
                     collector = ResponseCollector(pending.id, mutableLive, config.wireFormat, accumulated, lastRequestUsage, contextTrimmed)
-                    val calls = api.chat(config, key, addTrimmedContextNotice(context, contextTrimmed), prepared?.definitions.orEmpty(), options, collector::accept)
+                    val messages = addTrimmedContextNotice(context, contextTrimmed)
+                    val calls = try {
+                        api.chat(config, key, messages, prepared?.definitions.orEmpty(), options, collector::accept)
+                    } catch (failure: ProviderFailure) {
+                        if (!collector.canRetry(failure)) throw failure
+                        delay(1_500)
+                        collector = ResponseCollector(pending.id, mutableLive, config.wireFormat, accumulated, lastRequestUsage, contextTrimmed)
+                        api.chat(config, key, messages, prepared?.definitions.orEmpty(), options, collector::accept)
+                    }
                     val snapshot = collector.snapshot()
                     val replay = collector.replayItems()
                     accumulated = snapshot.usage
@@ -1661,8 +1669,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         private val replay = ReasoningReplay(format)
         private var usage = TokenUsage()
         private var lastPublish = 0L
+        private var receivedOutput = false
 
         @Synchronized fun accept(update: StreamUpdate) {
+            receivedOutput = receivedOutput || update.text.isNotEmpty() || update.thinking.isNotEmpty() || update.tools.isNotEmpty() || update.replay.isNotEmpty()
             usage = usage.merge(update.usage)
             replay.accept(update.replay)
             val remaining = 512 * 1024 - text.length - reasoning.length
@@ -1682,6 +1692,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         }
 
         @Synchronized fun replayItems(): List<ReplayItem> = replay.snapshot()
+        @Synchronized fun canRetry(failure: ProviderFailure): Boolean = !receivedOutput && usage == TokenUsage() &&
+            (failure.status in setOf(429, 502, 503, 504, 529) || (failure.status == null && failure.detail.isBlank()))
 
         @Synchronized fun snapshot() = LiveTurn(id, text.toString(), reasoning.toString(), previousUsage + usage, if (usage.input != null) usage else previousRequestUsage, contextTrimmed)
     }
