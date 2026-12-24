@@ -211,6 +211,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     var profilePicker by rememberSaveable { mutableStateOf(false) }
     var pickerForImages by rememberSaveable { mutableStateOf(false) }
     var voicePanel by rememberSaveable { mutableStateOf(false) }
+    var assistPanel by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(navigationRequest) {
         val request = navigationRequest ?: return@LaunchedEffect
         val inPrivateFlow = screen == "private" || (screen in listOf("providers", "edit") && providerParent == "private")
@@ -220,7 +221,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                 request == "new_chat" && !busy && !importing -> { model.openChat(null); imageMode = false; navigate("chat") }
                 request == "private_chat" && !busy && !importing -> { privateModel.start(); navigate("private") }
                 request == "voice_chat" -> { imageMode = false; navigate("chat") }
-                request == "system_assist" && !busy && !importing -> { model.openChat(null); imageMode = false; navigate("chat") }
+                request == "system_assist" -> {
+                    if (!busy && !importing) model.openChat(null)
+                    imageMode = false
+                    navigate("home")
+                    assistPanel = true
+                }
                 request.startsWith("chat:") -> {
                     pendingSearchTurn = null
                     model.openNotificationChat(request.removePrefix("chat:"))
@@ -569,6 +575,14 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
              }
     }
     if (voicePanel) VoiceConversation(model, speech, turns, profiles.firstOrNull { it.id == profileId }) { voicePanel = false }
+    if (assistPanel) AssistantQuickSheet(
+        provider = provider, profile = profiles.firstOrNull { it.id == profileId }, draft = draft,
+        busy = busy, canSend = !importing && draftFiles.isEmpty(), onDraft = model::updateDraft,
+        onDismiss = { assistPanel = false }, onOpenChat = { assistPanel = false; navigate("chat") },
+        onSend = {
+            if (model.send(draft, false, "")) { model.updateDraft(""); assistPanel = false; navigate("chat") }
+        },
+    )
     if (profilePicker) ChatProfilePicker(profiles, profileId, onDismiss = { profilePicker = false }, onChoose = { id ->
         profilePicker = false
         model.chooseProfile(id)

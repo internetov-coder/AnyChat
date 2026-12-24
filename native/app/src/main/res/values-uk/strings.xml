@@ -528,4 +528,5 @@
     <string name="reminder_new">Нове нагадування</string>
     <string name="reminder_label">Нагадування</string>
     <string name="reminder_details">Нотатка (необов’язково)</string>
+    <string name="assist_open_chat">Відкрити повний чат</string>
 </resources>

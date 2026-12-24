@@ -526,4 +526,5 @@
     <string name="reminder_new">New reminder</string>
     <string name="reminder_label">Reminder</string>
     <string name="reminder_details">Note (optional)</string>
+    <string name="assist_open_chat">Open full chat</string>
 </resources>
