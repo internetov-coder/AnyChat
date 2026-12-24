@@ -36,6 +36,14 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private const val TAB_HOST = "workspace_tabs"
+internal val LocalWorkspaceHaptics = staticCompositionLocalOf { true }
+
+@Composable
+internal fun workspaceHaptic(): (HapticFeedbackType) -> Unit {
+    val platform = LocalHapticFeedback.current
+    val enabled = LocalWorkspaceHaptics.current
+    return remember(platform, enabled) { { type -> if (enabled) platform.performHapticFeedback(type) } }
+}
 
 @Composable
 internal fun workspaceToolbarScroll(onExpanded: (Boolean) -> Unit): NestedScrollConnection {
@@ -104,7 +112,7 @@ private fun WorkspacePager(selected: WorkspaceTab?, gestures: Boolean, onTabSwip
     val pager = rememberPagerState(initialPage = selected?.ordinal ?: 0) { tabs.size }
     val callback by rememberUpdatedState(onTabSwipe)
     val currentSelection by rememberUpdatedState(selected)
-    val haptics = LocalHapticFeedback.current
+    val haptics = workspaceHaptic()
     LaunchedEffect(selected) {
         if (selected != null && pager.settledPage != selected.ordinal) pager.animateScrollToPage(selected.ordinal)
     }
@@ -121,7 +129,7 @@ private fun WorkspacePager(selected: WorkspaceTab?, gestures: Boolean, onTabSwip
                         snapshotFlow { !pager.isScrollInProgress }.first { it }
                         val settled = tabs[pager.settledPage]
                         if (currentSelection != null && settled != currentSelection) {
-                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            haptics(HapticFeedbackType.SegmentTick)
                             callback(settled)
                         }
                     }

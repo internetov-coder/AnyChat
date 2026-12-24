@@ -32,7 +32,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
@@ -68,7 +67,7 @@ internal fun WorkspaceNavigation(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val haptics = LocalHapticFeedback.current
+    val haptics = workspaceHaptic()
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Surface(shape = CircleShape, color = colors.primaryContainer, shadowElevation = 4.dp) {
             Row(Modifier.padding(6.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
@@ -80,7 +79,7 @@ internal fun WorkspaceNavigation(
                     val background by animateColorAsState(if (active) colors.primary else colors.primaryContainer, tween(180), label = "Selected tab")
                     Row(Modifier.height(48.dp).clip(CircleShape).background(background)
                         .selectable(selected = active, role = Role.Tab, onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            haptics(HapticFeedbackType.SegmentTick)
                             onSelect(tab)
                         }).padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -98,7 +97,7 @@ internal fun WorkspaceNavigation(
                 }
             }
         }
-        FilledIconButton(onClick = { haptics.performHapticFeedback(HapticFeedbackType.VirtualKey); onNewChat() }, enabled = canCreate, modifier = Modifier.size(56.dp),
+        FilledIconButton(onClick = { haptics(HapticFeedbackType.VirtualKey); onNewChat() }, enabled = canCreate, modifier = Modifier.size(56.dp),
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer)) {
             Icon(Icons.Default.Edit, stringResource(R.string.new_chat))
         }

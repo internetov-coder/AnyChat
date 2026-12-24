@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
             val latex = remember { LatexRenderer(applicationContext) }
             DisposableEffect(mermaid, latex) { onDispose { mermaid.close(); latex.close() } }
             AnyChatTheme(appearance) {
-                CompositionLocalProvider(LocalMermaidRenderer provides mermaid, LocalLatexRenderer provides latex) {
+                CompositionLocalProvider(LocalMermaidRenderer provides mermaid, LocalLatexRenderer provides latex, LocalWorkspaceHaptics provides appearance.haptics) {
                     var history by rememberSaveable { mutableStateOf(false) }
                     LaunchedEffect(incoming?.id, navigation) { if (incoming != null || navigation != null) history = false }
                     if (history) PreviewApp(model, appearance) { history = false }
@@ -406,6 +406,12 @@ internal fun AppearanceScreen(appearance: Appearance, model: PreviewViewModel) {
                     Text(stringResource(R.string.dynamic_description), style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = appearance.dynamicColors, onCheckedChange = model::setDynamicColors, enabled = Build.VERSION.SDK_INT >= 31)
+            }
+        }
+        Card {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.appearance_haptics), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Switch(checked = appearance.haptics, onCheckedChange = model::setHaptics)
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {

@@ -76,6 +76,8 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { preferences.setTheme(theme) }
     }
 
+    fun setHaptics(enabled: Boolean) { viewModelScope.launch { preferences.setHaptics(enabled) } }
+
     fun setAccent(accent: AccentPreference) {
         viewModelScope.launch { preferences.setAccent(accent) }
     }

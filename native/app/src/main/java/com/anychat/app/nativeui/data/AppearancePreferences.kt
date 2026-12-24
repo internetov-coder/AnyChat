@@ -16,6 +16,7 @@ data class Appearance(
     val theme: ThemePreference = ThemePreference.SYSTEM,
     val dynamicColors: Boolean = true,
     val accent: AccentPreference = AccentPreference.VIOLET,
+    val haptics: Boolean = true,
 )
 
 class AppearancePreferences(context: Context) {
@@ -23,12 +24,14 @@ class AppearancePreferences(context: Context) {
     private val themeKey = stringPreferencesKey("theme")
     private val dynamicKey = booleanPreferencesKey("dynamic_colors")
     private val accentKey = stringPreferencesKey("accent")
+    private val hapticsKey = booleanPreferencesKey("haptics")
 
     val appearance = store.data.map { values ->
         Appearance(
             ThemePreference.entries.firstOrNull { it.name == values[themeKey] } ?: ThemePreference.SYSTEM,
             values[dynamicKey] ?: true,
             AccentPreference.entries.firstOrNull { it.name == values[accentKey] } ?: AccentPreference.VIOLET,
+            values[hapticsKey] ?: true,
         )
     }
 
@@ -43,4 +46,6 @@ class AppearancePreferences(context: Context) {
     suspend fun setDynamicColors(enabled: Boolean) {
         store.edit { it[dynamicKey] = enabled }
     }
+
+    suspend fun setHaptics(enabled: Boolean) { store.edit { it[hapticsKey] = enabled } }
 }

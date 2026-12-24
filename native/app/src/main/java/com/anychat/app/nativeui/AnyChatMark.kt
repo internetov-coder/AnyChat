@@ -27,7 +27,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.Dp
 import com.anychat.app.nativeui.data.AssistantProfile
@@ -76,7 +75,7 @@ internal fun AnyChatMark(size: Dp, modifier: Modifier = Modifier, profile: Assis
     val blink = remember { Animatable(1f) }
     val bounce = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
+    val haptics = workspaceHaptic()
     val gaze by animateFloatAsState(if (typedCharacters == 0) 0f else ((typedCharacters % 11) - 5) * .17f,
         spring(dampingRatio = .76f, stiffness = 510f), label = "Pebble gaze")
     LaunchedEffect(lively) {
@@ -88,7 +87,7 @@ internal fun AnyChatMark(size: Dp, modifier: Modifier = Modifier, profile: Assis
     }
     val touch = if (lively) Modifier.pointerInput(onPress, haptics) {
         detectTapGestures(onTap = {
-            haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
+            haptics(HapticFeedbackType.VirtualKey)
             scope.launch { bounce.snapTo(.86f); bounce.animateTo(1f, spring(dampingRatio = .43f, stiffness = 405f)) }
             onPress?.invoke()
         })

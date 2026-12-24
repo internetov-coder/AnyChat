@@ -537,4 +537,5 @@
     <string name="anychat_about_summary">App version and Pebble</string>
     <string name="pebble_playground">Pebble playground</string>
     <string name="pebble_playground_hint">Tilt your phone or give a pebble a flick</string>
+    <string name="appearance_haptics">Touch feedback</string>
 </resources>

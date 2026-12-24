@@ -28,7 +28,6 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlin.math.sqrt
@@ -117,7 +116,7 @@ internal fun PebblePlayground() {
     val palette = listOf(colors.primary to colors.onPrimary, colors.secondary to colors.onSecondary,
         colors.tertiary to colors.onTertiary, colors.primaryContainer to colors.onPrimaryContainer)
     val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
+    val haptics = workspaceHaptic()
     var frame by remember { mutableIntStateOf(0) }
     DisposableEffect(context, world) {
         val sensors = context.getSystemService(SensorManager::class.java)
@@ -153,7 +152,7 @@ internal fun PebblePlayground() {
                 val piece = world.pieces.lastOrNull { (Offset(it.x, it.y) - down.position).getDistance() <= it.radius }
                     ?: return@awaitEachGesture
                 down.consume()
-                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                haptics(HapticFeedbackType.SegmentTick)
                 val tracker = VelocityTracker()
                 tracker.addPosition(down.uptimeMillis, down.position)
                 piece.held = true
