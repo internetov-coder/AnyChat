@@ -709,7 +709,7 @@ internal fun HistoryChatRow(chat: Conversation, enabled: Boolean, actionsEnabled
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).heightIn(min = 72.dp).combinedClickable(enabled = if (selectionMode || section == HistorySection.TRASH) actionsEnabled else enabled,
-                onLongClick = if (actionsEnabled) onToggle else null,
+                 onLongClick = if (actionsEnabled && !selectionMode) onToggle else null,
                 onLongClickLabel = stringResource(R.string.history_select),
                 onClick = if (selectionMode || section == HistorySection.TRASH) onToggle else onOpen)
                 .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,

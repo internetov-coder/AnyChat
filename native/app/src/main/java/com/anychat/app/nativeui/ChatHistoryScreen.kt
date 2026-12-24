@@ -2,6 +2,7 @@ package com.anychat.app.nativeui
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -20,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
@@ -191,7 +194,31 @@ internal fun ChatHistoryScreen(
                 if (single != null) ChatManagementItems(onRename = { close(); onRename(single) }, onAssign = { close(); onAssign(single) },
                     onExport = { close(); onExport(single, false) }, onExportMarkdown = { close(); onExport(single, true) })
             }) else null)
-        LazyColumn(state = state, modifier = Modifier.weight(1f),
+        val latestMarks by rememberUpdatedState(marks)
+        val latestToggle by rememberUpdatedState(onToggle)
+        val dragSelect = if (marks.isNotEmpty() && !busy) Modifier.pointerInput(state, section) {
+            var origin = Offset.Zero
+            val visited = hashSetOf<String>()
+            fun chatAt(y: Float): String? = state.layoutInfo.visibleItemsInfo.firstOrNull {
+                y >= it.offset && y < it.offset + it.size
+            }?.key?.let { it as? String }?.takeUnless { it.startsWith("heading-") }
+            detectDragGesturesAfterLongPress(onDragStart = { point ->
+                origin = point
+                visited.clear()
+                chatAt(point.y)?.let { id -> visited.add(id); if (id !in latestMarks) latestToggle(id) }
+            }, onDrag = { change, delta ->
+                change.consume()
+                val next = origin + delta
+                val from = minOf(origin.y, next.y)
+                val to = maxOf(origin.y, next.y)
+                state.layoutInfo.visibleItemsInfo.forEach { item ->
+                    val id = (item.key as? String)?.takeUnless { it.startsWith("heading-") } ?: return@forEach
+                    if (item.offset <= to && item.offset + item.size > from && visited.add(id) && id !in latestMarks) latestToggle(id)
+                }
+                origin = next
+            })
+        } else Modifier
+        LazyColumn(state = state, modifier = Modifier.weight(1f).then(dragSelect),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomSpace), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (included.isEmpty() && !pendingSearch) item {
                 Text(stringResource(when {
