@@ -24,13 +24,14 @@ internal class NativeBackupRestore(private val db: ConversationDatabase, private
         val runId = UUID.randomUUID().toString()
         val payloads = linkedMapOf<String, File>()
         val images = linkedMapOf<BackupImage, File>()
+        val videos = linkedMapOf<BackupImage, File>()
         val insertedSkills = arrayListOf<String>()
         val insertedConversations = arrayListOf<String>()
         var digest: String? = null
         try {
             val referenced = dao.legacyAttachmentPaths().toHashSet()
             for (file in store.legacyFiles()) if (file.absolutePath !in referenced) file.delete()
-            for (file in store.restoredImages()) if (dao.imageReferences(file.absolutePath) == 0) file.delete()
+            for (file in store.restoredImages()) if (dao.imageReferences(file.absolutePath) == 0 && dao.videoReferences(file.absolutePath) == 0) file.delete()
             val original = input.use { source -> NativeBackupReader.read(source, LegacyPayloadSink { hash, data ->
                 coroutine.ensureActive()
                 payloads[hash] = store.stageLegacyPayload(data, runId, hash)
@@ -57,6 +58,9 @@ internal class NativeBackupRestore(private val db: ConversationDatabase, private
             fun id(kind: String, original: String): String = UUID.nameUUIDFromBytes("$importKey:$kind:$original".toByteArray(Charsets.UTF_8)).toString()
             fun image(value: BackupImage?): String? = value?.let { image ->
                 images.getOrPut(image) { store.restoreImage(payloads.getValue(image.hash), image.extension) }.absolutePath
+            }
+            fun video(value: BackupImage?): String? = value?.let { video ->
+                videos.getOrPut(video) { store.restoreVideo(payloads.getValue(video.hash), video.extension) }.absolutePath
             }
             val providers = mutableMapOf<String, String?>()
             suspend fun existingProvider(original: String?): String? {
@@ -95,12 +99,12 @@ internal class NativeBackupRestore(private val db: ConversationDatabase, private
                     coroutine.ensureActive()
                     val old = entry.value
                     val destination = conversations.getValue(old.conversationId)
-                    val restored = old.copy(id = 0, conversationId = destination, imagePath = image(entry.image),
+                    val restored = old.copy(id = 0, conversationId = destination, imagePath = image(entry.image), videoPath = video(entry.video),
                         status = if (old.status == "streaming") "stopped" else old.status)
                     val newId = dao.insertTurn(restored)
                     turns[old.id] = newId
                     for (variant in entry.variants) dao.saveVariant(variant.value.copy(turnId = newId, imagePath = image(variant.image),
-                        status = if (variant.value.status == "streaming") "stopped" else variant.value.status))
+                        videoPath = video(variant.video), status = if (variant.value.status == "streaming") "stopped" else variant.value.status))
                     for (step in entry.steps) {
                         val calls = step.calls()
                         val outcomes = step.results()
@@ -152,6 +156,7 @@ internal class NativeBackupRestore(private val db: ConversationDatabase, private
                 val referenced = dao.legacyAttachmentPaths().toHashSet()
                 for (file in payloads.values) if (file.absolutePath !in referenced) file.delete()
                 for (file in images.values) if (dao.imageReferences(file.absolutePath) == 0) file.delete()
+                for (file in videos.values) if (dao.videoReferences(file.absolutePath) == 0) file.delete()
             }
         }
     }

@@ -38,8 +38,8 @@ internal val backupHashPattern = Regex("[a-f0-9]{64}")
 internal fun backupHash(data: String): String = MessageDigest.getInstance("SHA-256").digest(data.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
 
 internal data class BackupImage(val hash: String, val extension: String)
-internal data class BackupVariant(val value: AnswerVariant, val image: BackupImage?)
-internal data class BackupTurn(val value: Turn, val image: BackupImage?, val variants: List<BackupVariant>, val steps: List<AgentStep>)
+internal data class BackupVariant(val value: AnswerVariant, val image: BackupImage?, val video: BackupImage? = null)
+internal data class BackupTurn(val value: Turn, val image: BackupImage?, val variants: List<BackupVariant>, val steps: List<AgentStep>, val video: BackupImage? = null)
 internal data class BackupAttachment(val value: StoredAttachment, val hash: String)
 internal data class NativeArchive(
     val digest: String,
@@ -72,6 +72,10 @@ internal class NativeBackupWriter(private val db: ConversationDatabase, private 
         }
         fun image(path: String?): BackupImage? = path?.let {
             val file = store.backupImage(it)
+            BackupImage(addPayload(file), file.extension.lowercase(Locale.ROOT))
+        }
+        fun video(path: String?): BackupImage? = path?.let {
+            val file = store.backupVideo(it)
             BackupImage(addPayload(file), file.extension.lowercase(Locale.ROOT))
         }
         JsonWriter(OutputStreamWriter(BoundedBackupOutput(GZIPOutputStream(BoundedBackupOutput(output))), Charsets.UTF_8)).use { writer ->
@@ -111,8 +115,8 @@ internal class NativeBackupWriter(private val db: ConversationDatabase, private 
                         if (page.isEmpty()) break
                         for (turn in page) {
                             require(++turnCount <= MAX_ROWS)
-                            val variants = dao.variants(turn.id).map { variant -> BackupVariant(variant.copy(imagePath = null), image(variant.imagePath)) }
-                            row(BackupTurn(turn.copy(imagePath = null), image(turn.imagePath), variants, steps[turn.id].orEmpty()))
+                            val variants = dao.variants(turn.id).map { variant -> BackupVariant(variant.copy(imagePath = null, videoPath = null), image(variant.imagePath), video(variant.videoPath)) }
+                            row(BackupTurn(turn.copy(imagePath = null, videoPath = null), image(turn.imagePath), variants, steps[turn.id].orEmpty(), video(turn.videoPath)))
                         }
                         after = page.last().id
                     }
@@ -256,20 +260,24 @@ internal object NativeBackupReader {
         requireBackupNative(archive.memories.groupingBy { it.profileId }.eachCount().values.all { it <= 256 }, "Too many profile memories")
         requireBackupNative(archive.memories.filter { it.pinned }.groupingBy { it.profileId }.eachCount().values.all { it <= MemoryRecall.PIN_LIMIT }, "Too many pinned memories")
         val referenced = hashSetOf<String>()
-        fun image(image: BackupImage?) {
-            if (image == null) return
-            requireBackupNative(image.hash in hashes && image.extension in setOf("jpg", "jpeg", "png", "webp"), "Missing image payload")
-            referenced.add(image.hash)
+        fun media(media: BackupImage?, extensions: Set<String>, label: String) {
+            if (media == null) return
+            requireBackupNative(media.hash in hashes && media.extension in extensions, "Missing $label payload")
+            referenced.add(media.hash)
         }
+        fun image(image: BackupImage?) = media(image, setOf("jpg", "jpeg", "png", "webp"), "image")
+        fun video(video: BackupImage?) = media(video, setOf("mp4", "webm"), "video")
         for (entry in archive.turns) {
             val turn = entry.value
             requireBackupNative(turn.id > 0 && turn.conversationId in conversations && turn.role in setOf("user", "assistant", "tool", "system") &&
                 turn.variantCount in 1..10000 && turn.variantIndex in 0 until turn.variantCount && turn.status in setOf("complete", "failed", "stopped", "streaming"), "Invalid turn")
             image(entry.image)
+            video(entry.video)
             unique(entry.variants.map { it.value.variantIndex }, "variant")
             for (variant in entry.variants) {
                 requireBackupNative(variant.value.turnId == turn.id && variant.value.variantIndex in 0 until turn.variantCount, "Invalid variant")
                 image(variant.image)
+                video(variant.video)
             }
             unique(entry.steps.map { it.variantIndex to it.step }, "agent step")
             requireBackupNative(entry.steps.all { it.turnId == turn.id && it.conversationId == turn.conversationId && it.variantIndex in 0 until turn.variantCount && it.step in 0..14 }, "Invalid agent history")

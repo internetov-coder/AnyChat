@@ -114,11 +114,23 @@ class AttachmentStore(private val context: Context, privateDirectory: File? = nu
         require(it.parentFile == File(context.filesDir, "generated").canonicalFile && it.isFile && it.length() <= MAX_BYTES)
     }
 
+    internal fun backupVideo(path: String): File = File(path).canonicalFile.also {
+        require(it.parentFile == File(context.filesDir, "generated").canonicalFile && it.isFile && it.length() <= MAX_VIDEO_BYTES)
+    }
+
     internal fun restoreImage(source: File, extension: String): File {
         require(extension in setOf("jpg", "jpeg", "png", "webp") && ownedFile(source.path).isFile)
         val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         android.graphics.BitmapFactory.decodeFile(source.path, options)
         require(options.outWidth in 1..16384 && options.outHeight in 1..16384) { "Invalid backup image" }
+        val directory = File(context.filesDir, "generated").apply { mkdirs() }
+        val target = File(directory, "restored-${UUID.randomUUID()}.$extension")
+        try { source.copyTo(target, false); return target }
+        catch (failure: Exception) { target.delete(); throw failure }
+    }
+
+    internal fun restoreVideo(source: File, extension: String): File {
+        require(extension in setOf("mp4", "webm") && ownedFile(source.path).isFile && source.length() <= MAX_VIDEO_BYTES)
         val directory = File(context.filesDir, "generated").apply { mkdirs() }
         val target = File(directory, "restored-${UUID.randomUUID()}.$extension")
         try { source.copyTo(target, false); return target }
@@ -224,6 +236,7 @@ class AttachmentStore(private val context: Context, privateDirectory: File? = nu
         }
 
         const val MAX_BYTES = 20L * 1024 * 1024
+        const val MAX_VIDEO_BYTES = 128L * 1024 * 1024
         const val MAX_REQUEST_BYTES = 24L * 1024 * 1024
     }
 }
