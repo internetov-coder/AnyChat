@@ -8,7 +8,9 @@ import android.os.LocaleList
 import androidx.annotation.RequiresApi
 import java.util.Locale
 
-internal enum class AppLanguage(val tag: String) { SYSTEM(""), ENGLISH("en"), RUSSIAN("ru"), UKRAINIAN("uk") }
+internal enum class AppLanguage(val tag: String, val nativeName: String? = null) {
+    SYSTEM(""), ENGLISH("en", "English"), RUSSIAN("ru", "Русский"), UKRAINIAN("uk", "Українська"),
+}
 
 internal object AppLanguages {
     private const val PREFS = "app_language"

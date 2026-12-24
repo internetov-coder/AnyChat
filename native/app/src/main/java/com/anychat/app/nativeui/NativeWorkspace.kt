@@ -214,6 +214,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         model.finishHistoryUndo(action, result == SnackbarResult.ActionPerformed)
     }
     var screen by rememberSaveable { mutableStateOf("home") }
+    var settingsQuery by rememberSaveable { mutableStateOf("") }
     var setupStep by rememberSaveable { mutableStateOf(SetupStep.WELCOME) }
     var setupDraft by rememberSaveable(stateSaver = SetupDraft.Saver) { mutableStateOf(SetupDraft()) }
     var setupRetake by rememberSaveable { mutableStateOf(false) }
@@ -390,6 +391,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         voicePanel = true
     }
     fun back() {
+        if (screen == "settings" && settingsQuery.isNotBlank()) { focus.clearFocus(); settingsQuery = ""; return }
         if (screen == "setup") {
             val previous = setupPages.getOrNull(setupPages.indexOf(setupStep) - 1)
             if (previous != null) { setupStep = previous; return }
@@ -616,7 +618,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                               if (completed && !settingsParent && !busy && !importing) openNewChat()
                               else navigate(if (settingsParent) "settings" else "home")
                           })
-                      "settings" -> SettingsHub(bottomSpace = WorkspaceNavigationClearance) { target ->
+                       "settings" -> SettingsHub(WorkspaceNavigationClearance, settingsQuery, { settingsQuery = it }) { target ->
                           settingsParent = true
                            if (target == "setup") {
                                setupRetake = true

@@ -456,12 +456,7 @@ internal fun AppearanceScreen(appearance: Appearance, model: PreviewViewModel) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(stringResource(R.string.app_language), style = MaterialTheme.typography.titleMedium)
                 AppLanguage.entries.forEach { language ->
-                    val label = when (language) {
-                        AppLanguage.SYSTEM -> stringResource(R.string.theme_system)
-                        AppLanguage.ENGLISH -> "English"
-                        AppLanguage.RUSSIAN -> "Русский"
-                        AppLanguage.UKRAINIAN -> "Українська"
-                    }
+                    val label = language.nativeName ?: stringResource(R.string.theme_system)
                     Surface(onClick = { (context as? MainActivity)?.selectLanguage(language) },
                         shape = MaterialTheme.shapes.medium, color = if (selected == language) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

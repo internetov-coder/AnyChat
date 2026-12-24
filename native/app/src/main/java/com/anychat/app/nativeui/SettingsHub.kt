@@ -8,18 +8,29 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,7 +39,43 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 
-private data class SettingDestination(val route: String, val title: Int, val description: Int, val icon: ImageVector)
+private data class SettingDestination(
+    val route: String, val title: Int, val icon: ImageVector, val description: Int? = null, val topics: List<Int> = emptyList(),
+)
+
+private data class SettingsGroup(val title: Int, val entries: List<SettingDestination>)
+private data class SettingsMatch(val destination: SettingDestination, val title: Int, val path: Int, val score: Int)
+
+private val settingsGroups = listOf(
+    SettingsGroup(R.string.settings_group_workspace, listOf(
+        SettingDestination("providers", R.string.provider_settings, Icons.Default.Settings, R.string.settings_providers_summary,
+            listOf(R.string.select_model, R.string.api_key, R.string.add_provider)),
+        SettingDestination("profiles", R.string.assistant_profiles, Icons.Default.Person, R.string.settings_profiles_summary,
+            listOf(R.string.profile_memory, R.string.profile_default_new_chat, R.string.profile_model_settings)),
+        SettingDestination("projects", R.string.projects, Icons.Default.List),
+    )),
+    SettingsGroup(R.string.settings_group_experience, listOf(
+        SettingDestination("setup", R.string.setup_retake, Icons.Default.Star, R.string.setup_retake_detail, listOf(R.string.setup_mode_title)),
+        SettingDestination("appearance", R.string.appearance, Icons.Default.FavoriteBorder, R.string.settings_appearance_summary,
+            listOf(R.string.theme, R.string.accent_color, R.string.dynamic_colors, R.string.app_language, R.string.appearance_haptics)),
+        SettingDestination("chat_settings", R.string.chat_settings, Icons.Default.Notifications, R.string.chat_settings_summary,
+            listOf(R.string.chat_header_style, R.string.chat_context_display, R.string.response_notifications, R.string.swipe_start, R.string.swipe_end, R.string.trash_auto_empty)),
+        SettingDestination("voice_settings", R.string.voice_settings, Icons.Default.PlayArrow, R.string.voice_provider_detail,
+            listOf(R.string.voice_input, R.string.voice_preview, R.string.voice_auto_title)),
+    )),
+    SettingsGroup(R.string.agent_tools, listOf(
+        SettingDestination("agent", R.string.agent_tools, Icons.Default.Build, R.string.settings_agent_summary,
+            listOf(R.string.search_provider, R.string.skills, R.string.mcp_servers, R.string.workspace_select)),
+        SettingDestination("tasks", R.string.tasks, Icons.Default.DateRange),
+        SettingDestination("system_assistant", R.string.system_assistant, Icons.Default.Phone, R.string.setup_assistant_detail),
+    )),
+    SettingsGroup(R.string.settings_group_data, listOf(
+        SettingDestination("usage", R.string.usage_title, Icons.Default.Info, R.string.usage_settings_summary),
+        SettingDestination("backup", R.string.backup_migration, Icons.Default.List, R.string.settings_backup_summary,
+            listOf(R.string.backup_export_title, R.string.restore_legacy_backup)),
+        SettingDestination("about", R.string.anychat_about, Icons.Default.Info, R.string.anychat_about_summary),
+    )),
+)
 
 internal fun assistantRoleIntent(context: Context): Intent {
     val role = if (Build.VERSION.SDK_INT >= 29) context.getSystemService(RoleManager::class.java)?.let { manager ->
@@ -40,45 +87,83 @@ internal fun assistantRoleIntent(context: Context): Intent {
 }
 
 @Composable
-internal fun SettingsHub(bottomSpace: Dp, onOpen: (String) -> Unit) {
+internal fun SettingsHub(bottomSpace: Dp, query: String, onQuery: (String) -> Unit, onOpen: (String) -> Unit) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val roleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
-    val items = listOf(
-        SettingDestination("providers", R.string.provider_settings, R.string.settings_providers_summary, Icons.Default.Settings),
-        SettingDestination("chat_settings", R.string.chat_settings, R.string.chat_settings_summary, Icons.Default.Notifications),
-        SettingDestination("voice_settings", R.string.voice_settings, R.string.voice_provider_detail, Icons.Default.PlayArrow),
-        SettingDestination("appearance", R.string.appearance, R.string.settings_appearance_summary, Icons.Default.FavoriteBorder),
-        SettingDestination("agent", R.string.agent_tools, R.string.settings_agent_summary, Icons.Default.Settings),
-        SettingDestination("usage", R.string.usage_title, R.string.usage_settings_summary, Icons.Default.Info),
-        SettingDestination("backup", R.string.backup_migration, R.string.settings_backup_summary, Icons.Default.List),
-        SettingDestination("about", R.string.anychat_about, R.string.anychat_about_summary, Icons.Default.Info),
-        SettingDestination("setup", R.string.setup_retake, R.string.setup_retake_detail, Icons.Default.Star),
-    )
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomSpace),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        items.forEach { item ->
-            Surface(onClick = { onOpen(item.route) }, color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(44.dp)) {
-                        Box(contentAlignment = Alignment.Center) { Icon(item.icon, null) }
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(item.title), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(item.description), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(Icons.Default.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    val listState = rememberLazyListState()
+    val searching = query.isNotBlank()
+    LaunchedEffect(searching) { if (searching) listState.scrollToItem(0) }
+    val matches = remember(query, context, configuration) {
+        val words = query.lowercase().split(Regex("\\s+")).filter(String::isNotBlank)
+        if (words.isEmpty()) emptyList() else settingsGroups.flatMap { group ->
+            group.entries.flatMap { entry ->
+                val destination = context.getString(entry.title).lowercase()
+                val description = entry.description?.let { context.getString(it) }.orEmpty().lowercase()
+                val section = context.getString(group.title).lowercase()
+                (listOf(entry.title) + entry.topics).mapNotNull { title ->
+                    val label = context.getString(title).lowercase()
+                    val isPage = title == entry.title
+                    val haystack = if (isPage) "$label $description $section" else "$label $destination"
+                    if (words.all(haystack::contains) && (isPage || words.any(label::contains))) {
+                        SettingsMatch(entry, title, if (isPage) group.title else entry.title, if (words.all(label::contains)) 0 else 1)
+                    } else null
+                }
+            }
+        }.sortedBy { it.score }
+    }
+    fun open(route: String) {
+        focus.clearFocus()
+        keyboard?.hide()
+        if (route == "system_assistant") runCatching { roleRequest.launch(assistantRoleIntent(context)) }
+        else onOpen(route)
+    }
+    Column(Modifier.fillMaxSize()) {
+        OutlinedTextField(query, { onQuery(it.take(100)) }, placeholder = { Text(stringResource(R.string.settings_search)) },
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Close, stringResource(R.string.settings_search_clear)) } }) else null,
+            singleLine = true, shape = CircleShape, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
+        LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth().imePadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomSpace),
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (searching) {
+                if (matches.isEmpty()) item { Text(stringResource(R.string.no_results), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                itemsIndexed(matches, key = { _, match -> "${match.destination.route}:${match.title}" }) { index, match ->
+                    SettingsRow(match.destination, match.title, match.path, index, matches.lastIndex) { open(match.destination.route) }
+                }
+            } else settingsGroups.forEach { group ->
+                item(key = "group:${group.title}") {
+                    Text(stringResource(group.title), Modifier.padding(start = 12.dp, top = 14.dp, bottom = 5.dp),
+                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                itemsIndexed(group.entries, key = { _, entry -> entry.route }) { index, entry ->
+                    SettingsRow(entry, entry.title, entry.description, index, group.entries.lastIndex) { open(entry.route) }
                 }
             }
         }
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        listOf("profiles" to R.string.assistant_profiles, "projects" to R.string.projects, "tasks" to R.string.tasks).forEach { (route, label) ->
-            ListItem(headlineContent = { Text(stringResource(label)) }, modifier = Modifier.fillMaxWidth(),
-                trailingContent = { IconButton(onClick = { onOpen(route) }) { Icon(Icons.Default.ArrowForward, stringResource(label)) } })
+    }
+}
+
+@Composable
+private fun SettingsRow(entry: SettingDestination, title: Int, summary: Int?, index: Int, last: Int, onClick: () -> Unit) {
+    val top = if (index == 0) 25.dp else 7.dp
+    val bottom = if (index == last) 25.dp else 7.dp
+    Surface(onClick = onClick, color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(top, top, bottom, bottom), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(40.dp)) {
+                Box(contentAlignment = Alignment.Center) { Icon(entry.icon, null, Modifier.size(21.dp)) }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+                summary?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        TextButton(onClick = {
-            runCatching { roleRequest.launch(assistantRoleIntent(context)) }
-        }) { Text(stringResource(R.string.system_assistant)) }
     }
 }
 

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.LocalActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -33,6 +34,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -40,6 +42,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
+import com.anychat.app.nativeui.data.AppLanguage
+import com.anychat.app.nativeui.data.AppLanguages
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
@@ -113,9 +117,6 @@ internal fun SetupScreen(
         SetupBackdrop { (pager.currentPage + pager.currentPageOffsetFraction) / (steps.size - 1).coerceAtLeast(1) }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (page > 0) IconButton(onClick = { go(page - 1) }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
-                }
                 Spacer(Modifier.weight(1f))
                 if (step != SetupStep.DONE) TextButton(onClick = {
                     val providerPage = steps.indexOf(SetupStep.PROVIDER)
@@ -221,11 +222,41 @@ internal fun SetupScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                    Button(onClick = { if (page == steps.lastIndex) onFinish(true) else go(page + 1) },
-                        enabled = !pager.isScrollInProgress, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(if (page == steps.lastIndex) R.string.setup_finish else R.string.setup_next))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (page > 0) FilledTonalIconButton(onClick = { go(page - 1) }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+                        } else if (step == SetupStep.WELCOME) SetupLanguageButton()
+                        Button(onClick = { if (page == steps.lastIndex) onFinish(true) else go(page + 1) },
+                            enabled = !pager.isScrollInProgress, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                            Text(stringResource(when {
+                                page == steps.lastIndex -> R.string.setup_finish
+                                step == SetupStep.WELCOME -> R.string.setup_start
+                                else -> R.string.setup_next
+                            }))
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupLanguageButton() {
+    val activity = LocalActivity.current as? MainActivity ?: return
+    val context = LocalContext.current
+    val language = AppLanguages.selected(context)
+    val label = stringResource(R.string.app_language)
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        FilledTonalButton(onClick = { expanded = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            AppLanguage.entries.forEach { option ->
+                DropdownMenuItem(text = { Text(option.nativeName ?: stringResource(R.string.theme_system)) },
+                    trailingIcon = if (option == language) ({ Icon(Icons.Default.Check, null) }) else null,
+                    onClick = { expanded = false; activity.selectLanguage(option) })
             }
         }
     }

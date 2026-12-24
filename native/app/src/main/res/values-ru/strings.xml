@@ -597,7 +597,14 @@
     <string name="setup_permissions_detail">Включите уведомления, чтобы узнать о готовом ответе или остановить генерацию из уведомления.</string>
     <string name="setup_skip">Пропустить настройку</string>
     <string name="setup_next">Продолжить</string>
+    <string name="setup_start">Начать</string>
     <string name="setup_finish">Готово</string>
+    <string name="settings_search">Поиск по настройкам</string>
+    <string name="settings_search_clear">Очистить поиск по настройкам</string>
+    <string name="settings_group_workspace">Модели и рабочее пространство</string>
+    <string name="settings_group_experience">Чат и оформление</string>
+    <string name="settings_group_data">Данные и приложение</string>
+    <string name="settings_profiles_summary">Характер, предпочитаемые модели и память</string>
     <string name="message_actions">Действия с сообщением</string>
     <string name="history_empty_trash">Очистить корзину</string>
 </resources>

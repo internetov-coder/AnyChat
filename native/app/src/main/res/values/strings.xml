@@ -595,7 +595,14 @@
     <string name="setup_permissions_detail">Enable notifications if you want to see when a reply is ready or stop it from the notification.</string>
     <string name="setup_skip">Skip setup</string>
     <string name="setup_next">Continue</string>
+    <string name="setup_start">Get started</string>
     <string name="setup_finish">Finish</string>
+    <string name="settings_search">Search settings</string>
+    <string name="settings_search_clear">Clear settings search</string>
+    <string name="settings_group_workspace">Models and workspace</string>
+    <string name="settings_group_experience">Chat and appearance</string>
+    <string name="settings_group_data">Data and app</string>
+    <string name="settings_profiles_summary">Personalities, preferred models and memory</string>
     <string name="message_actions">Message actions</string>
     <string name="history_empty_trash">Empty trash</string>
 </resources>

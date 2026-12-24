@@ -597,7 +597,14 @@
     <string name="setup_permissions_detail">Увімкніть сповіщення, щоб дізнатися про готову відповідь або зупинити генерацію зі сповіщення.</string>
     <string name="setup_skip">Пропустити налаштування</string>
     <string name="setup_next">Продовжити</string>
+    <string name="setup_start">Почати</string>
     <string name="setup_finish">Готово</string>
+    <string name="settings_search">Пошук у налаштуваннях</string>
+    <string name="settings_search_clear">Очистити пошук у налаштуваннях</string>
+    <string name="settings_group_workspace">Моделі та робочий простір</string>
+    <string name="settings_group_experience">Чат і оформлення</string>
+    <string name="settings_group_data">Дані й застосунок</string>
+    <string name="settings_profiles_summary">Характер, бажані моделі й пам’ять</string>
     <string name="message_actions">Дії з повідомленням</string>
     <string name="history_empty_trash">Очистити кошик</string>
 </resources>
