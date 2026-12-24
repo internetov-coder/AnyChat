@@ -206,6 +206,12 @@ internal class AgentCoordinator(private val context: Context) {
             }
         }
         if (toolsAllowed && allows(ProfileTool.WEB) && settings.searchEnabled) {
+            register(ToolDefinition("get_weather", "Get the current weather and a 1–7 day forecast for a user-requested city. The city is sent to Open-Meteo. Never claim access to the user's location.",
+                JsonParser.parseString("""{"type":"object","properties":{"city":{"type":"string","maxLength":100},"days":{"type":"integer","minimum":1,"maximum":7}},"required":["city"]}""").asJsonObject)) { call, args ->
+                val city = args.str("city").orEmpty().trim()
+                val days = args.get("days")?.asInt ?: 3
+                ToolOutcome(call.id, call.name, WeatherTool(http).forecast(city, days).toString())
+            }
             val encrypted = if (settings.searchProvider == "exa") settings.exaKey else settings.braveKey
             val key = withContext(Dispatchers.IO) { runCatching { vault.decrypt(encrypted) }.getOrDefault("") }
             if (key.isNotBlank()) register(ToolDefinition("web_search", "Find relevant web sources and return actual query, titles, URLs and excerpts.", stringSchema("query"))) { call, arguments ->
