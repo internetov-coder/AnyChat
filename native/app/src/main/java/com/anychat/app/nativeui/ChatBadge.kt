@@ -19,14 +19,33 @@ internal data class ChatBadge(val icon: Int, val shape: Int, val tone: Int) {
     fun encode(): String = "$icon:$shape:$tone"
 
     companion object {
+        const val ICON_COUNT = 15
+        const val SHAPE_COUNT = 8
+        const val TONE_COUNT = 10
+        fun defaultForTitle(id: String, title: String): ChatBadge {
+            val words = Regex("[\\p{L}\\p{N}]+").findAll(title.lowercase(java.util.Locale.ROOT)).map { it.value }.toSet()
+            val fallback = resolve(id, null)
+            val icon = when {
+                words.any { it in setOf("kotlin", "python", "javascript", "flutter", "compose", "код", "програмування") } -> 7
+                words.any { it in setOf("trip", "travel", "flight", "weather", "поездка", "погода", "подорож") } -> 6
+                words.any { it in setOf("email", "letter", "письмо", "лист") } -> 8
+                words.any { it in setOf("calendar", "schedule", "план", "расписание", "розклад") } -> 5
+                words.any { it in setOf("recipe", "shopping", "рецепт", "покупки") } -> 14
+                else -> fallback.icon
+            }
+            return fallback.copy(icon = icon)
+        }
+
+        fun forChat(chat: Conversation): ChatBadge = if (chat.badge == null) defaultForTitle(chat.id, chat.title) else resolve(chat.id, chat.badge)
+
         fun resolve(id: String, stored: String?): ChatBadge {
             val parts = stored?.split(':', limit = 4)
             val values = parts?.takeIf { it.size == 3 }?.mapNotNull { it.toIntOrNull() }
-            if (values?.size == 3 && values[0] in 0..6 && values[1] in 0..4 && values[2] in 0..5) {
+            if (values?.size == 3 && values[0] in 0 until ICON_COUNT && values[1] in 0 until SHAPE_COUNT && values[2] in 0 until TONE_COUNT) {
                 return ChatBadge(values[0], values[1], values[2])
             }
             val seed = id.hashCode().toUInt()
-            return ChatBadge(((seed / 12u) % 4u).toInt(), ((seed / 4u) % 3u).toInt(), (seed % 6u).toInt())
+            return ChatBadge(((seed / 11u) % ICON_COUNT.toUInt()).toInt(), ((seed / 17u) % SHAPE_COUNT.toUInt()).toInt(), (seed % TONE_COUNT.toUInt()).toInt())
         }
     }
 }
@@ -34,7 +53,7 @@ internal data class ChatBadge(val icon: Int, val shape: Int, val tone: Int) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatBadgeEditor(chat: Conversation, onDismiss: () -> Unit, onSave: (String?) -> Unit) {
-    val original = remember(chat.id, chat.badge) { ChatBadge.resolve(chat.id, chat.badge) }
+    val original = remember(chat.id, chat.title, chat.badge) { ChatBadge.forChat(chat) }
     var icon by rememberSaveable(chat.id) { mutableIntStateOf(original.icon) }
     var shape by rememberSaveable(chat.id) { mutableIntStateOf(original.shape) }
     var tone by rememberSaveable(chat.id) { mutableIntStateOf(original.tone) }
@@ -48,9 +67,9 @@ internal fun ChatBadgeEditor(chat: Conversation, onDismiss: () -> Unit, onSave: 
                     Text(chat.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
-            BadgeOptions(chat, R.string.chat_badge_icon, 7, icon, { icon = it }) { look.copy(icon = it) }
-            BadgeOptions(chat, R.string.chat_badge_shape, 5, shape, { shape = it }) { look.copy(shape = it) }
-            BadgeOptions(chat, R.string.chat_badge_color, 6, tone, { tone = it }) { look.copy(tone = it) }
+            BadgeOptions(chat, R.string.chat_badge_icon, ChatBadge.ICON_COUNT, icon, { icon = it }) { look.copy(icon = it) }
+            BadgeOptions(chat, R.string.chat_badge_shape, ChatBadge.SHAPE_COUNT, shape, { shape = it }) { look.copy(shape = it) }
+            BadgeOptions(chat, R.string.chat_badge_color, ChatBadge.TONE_COUNT, tone, { tone = it }) { look.copy(tone = it) }
             Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { onSave(null) }, enabled = chat.badge != null) { Text(stringResource(R.string.chat_badge_reset)) }
                 Button(onClick = { onSave(look.encode()) }, enabled = look != original) { Text(stringResource(R.string.save)) }

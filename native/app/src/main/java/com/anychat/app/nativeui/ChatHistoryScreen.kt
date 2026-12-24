@@ -290,7 +290,8 @@ private fun highlighted(text: String, term: String, color: Color): AnnotatedStri
 }
 
 @Composable
-internal fun ConversationBadge(chat: Conversation, size: Dp, appearance: ChatBadge = ChatBadge.resolve(chat.id, chat.badge)) {
+internal fun ConversationBadge(chat: Conversation, size: Dp, override: ChatBadge? = null) {
+    val appearance = override ?: remember(chat.id, chat.title, chat.badge) { ChatBadge.forChat(chat) }
     val colors = MaterialTheme.colorScheme
     val (background, foreground) = when (appearance.tone) {
         0 -> Color(0xFF184F72) to Color(0xFFB7E5FF)
@@ -298,6 +299,11 @@ internal fun ConversationBadge(chat: Conversation, size: Dp, appearance: ChatBad
         2 -> Color(0xFF763C58) to Color(0xFFFFD8EA)
         3 -> Color(0xFF235744) to Color(0xFFB1F1D2)
         4 -> Color(0xFF70451F) to Color(0xFFFFDEB6)
+        5 -> colors.primaryContainer to colors.onPrimaryContainer
+        6 -> Color(0xFF175A62) to Color(0xFFABF1EE)
+        7 -> Color(0xFF5C4E18) to Color(0xFFFFEA98)
+        8 -> Color(0xFF694274) to Color(0xFFF9D1FF)
+        9 -> Color(0xFF394954) to Color(0xFFCFE9F7)
         else -> colors.primaryContainer to colors.onPrimaryContainer
     }
     val shape = when (appearance.shape) {
@@ -305,6 +311,9 @@ internal fun ConversationBadge(chat: Conversation, size: Dp, appearance: ChatBad
         1 -> RoundedCornerShape(34)
         3 -> RoundedCornerShape(topStartPercent = 16, topEndPercent = 48, bottomEndPercent = 16, bottomStartPercent = 48)
         4 -> RoundedCornerShape(18)
+        5 -> RoundedCornerShape(topStartPercent = 50, topEndPercent = 50, bottomEndPercent = 12, bottomStartPercent = 50)
+        6 -> RoundedCornerShape(topStartPercent = 50, topEndPercent = 12, bottomEndPercent = 50, bottomStartPercent = 50)
+        7 -> RoundedCornerShape(topStartPercent = 12, topEndPercent = 50, bottomEndPercent = 20, bottomStartPercent = 50)
         else -> RoundedCornerShape(topStartPercent = 48, topEndPercent = 24, bottomEndPercent = 48, bottomStartPercent = 24)
     }
     Surface(Modifier.size(size), shape = shape, color = background, contentColor = foreground) {
@@ -317,6 +326,14 @@ internal fun ConversationBadge(chat: Conversation, size: Dp, appearance: ChatBad
                 3 -> Icon(Icons.Default.FavoriteBorder, null, iconSize)
                 4 -> Icon(painterResource(R.drawable.ic_folder_outline), null, iconSize)
                 5 -> Icon(Icons.Default.DateRange, null, iconSize)
+                7 -> Icon(Icons.Default.Build, null, iconSize)
+                8 -> Icon(Icons.Default.Email, null, iconSize)
+                9 -> Icon(Icons.Default.Home, null, iconSize)
+                10 -> Icon(Icons.Default.Face, null, iconSize)
+                11 -> Icon(Icons.Default.Lock, null, iconSize)
+                12 -> Icon(Icons.Default.Notifications, null, iconSize)
+                13 -> Icon(Icons.Default.Search, null, iconSize)
+                14 -> Icon(Icons.Default.ShoppingCart, null, iconSize)
                 else -> Icon(Icons.Default.Place, null, iconSize)
             }
         }
