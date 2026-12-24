@@ -35,6 +35,7 @@ internal fun TasksScreen(model: ConversationViewModel) {
     val providers by model.providers.collectAsStateWithLifecycle()
     val current by model.provider.collectAsStateWithLifecycle()
     var creating by remember { mutableStateOf(false) }
+    var reminder by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<ScheduledTask?>(null) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -45,13 +46,14 @@ internal fun TasksScreen(model: ConversationViewModel) {
                 Text(stringResource(R.string.new_task))
             }
             if (providers.isEmpty()) Text(stringResource(R.string.task_no_provider), style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { reminder = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.reminder_new)) }
         }
         items(tasks, key = { it.id }) { task ->
             var expanded by rememberSaveable(task.id) { mutableStateOf(false) }
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(task.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(task.model + " · " + stringResource(statusLabel(task.status)), style = MaterialTheme.typography.labelMedium,
+                     Text((if (task.isReminder) stringResource(R.string.reminder_label) else task.model) + " · " + stringResource(statusLabel(task.status)), style = MaterialTheme.typography.labelMedium,
                         color = if (task.status == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(task.lastRun ?: task.scheduledAt)),
                         style = MaterialTheme.typography.labelSmall)
@@ -63,7 +65,7 @@ internal fun TasksScreen(model: ConversationViewModel) {
                         if (expanded) RichMarkdown(task.result, false)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { model.runTask(task.id) }, enabled = task.status != "running") { Text(stringResource(R.string.task_run_now)) }
+                         TextButton(onClick = { model.runTask(task.id) }, enabled = task.status != "running") { Text(stringResource(R.string.task_run_now)) }
                         TextButton(onClick = { model.cancelTask(task.id) }, enabled = task.status != "cancelled") { Text(stringResource(R.string.task_cancel)) }
                         TextButton(onClick = { deleting = task }) { Text(stringResource(R.string.task_delete), color = MaterialTheme.colorScheme.error) }
                     }
@@ -76,11 +78,35 @@ internal fun TasksScreen(model: ConversationViewModel) {
         model.scheduleTask(task)
         creating = false
     }
+    if (reminder) ReminderEditor(onDismiss = { reminder = false }) { task ->
+        if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        model.scheduleTask(task)
+        reminder = false
+    }
     deleting?.let { task ->
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text(stringResource(R.string.task_cancel_title)) }, text = { Text(task.title) },
             confirmButton = { TextButton(onClick = { model.deleteTask(task.id); deleting = null }) { Text(stringResource(R.string.task_delete)) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.cancel)) } })
     }
+}
+
+@Composable
+private fun ReminderEditor(onDismiss: () -> Unit, onSave: (ScheduledTask) -> Unit) {
+    var title by rememberSaveable { mutableStateOf("") }
+    var details by rememberSaveable { mutableStateOf("") }
+    var delay by rememberSaveable { mutableStateOf("15") }
+    val minutes = delay.toLongOrNull()?.takeIf { it in 1..525_600 }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.reminder_new)) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(title, { title = it.take(100) }, singleLine = true, label = { Text(stringResource(R.string.task_title)) })
+            OutlinedTextField(details, { details = it.take(800) }, label = { Text(stringResource(R.string.reminder_details)) })
+            OutlinedTextField(delay, { delay = it.take(6) }, singleLine = true, label = { Text(stringResource(R.string.task_delay_minutes)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+        } }, confirmButton = { Button(enabled = title.isNotBlank() && minutes != null, onClick = {
+            if (minutes != null) onSave(ScheduledTask(title = title.trim(), prompt = details.trim(), providerId = "", model = "",
+                scheduledAt = System.currentTimeMillis() + minutes * 60_000))
+        }) { Text(stringResource(R.string.task_schedule)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
 }
 
 @Composable

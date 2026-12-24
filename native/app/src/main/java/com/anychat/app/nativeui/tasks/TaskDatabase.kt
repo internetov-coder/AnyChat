@@ -20,7 +20,9 @@ data class ScheduledTask(
     val error: String = "",
     val lastRun: Long? = null,
     val runToken: String? = null,
-)
+) {
+    @get:Ignore val isReminder: Boolean get() = providerId.isEmpty()
+}
 
 @Dao
 interface TaskDao {

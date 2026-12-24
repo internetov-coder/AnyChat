@@ -525,4 +525,7 @@
     <string name="rewind_detail">Все более поздние сообщения этого чата будут удалены навсегда. Существующие ветки сохранятся.</string>
     <string name="system_assistant">Цифровой помощник Android</string>
     <string name="library_generated">Созданные</string>
+    <string name="reminder_new">Новое напоминание</string>
+    <string name="reminder_label">Напоминание</string>
+    <string name="reminder_details">Заметка (необязательно)</string>
 </resources>

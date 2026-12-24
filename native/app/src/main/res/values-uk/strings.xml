@@ -525,4 +525,7 @@
     <string name="rewind_detail">Усі пізніші повідомлення цього чату буде видалено назавжди. Наявні гілки збережуться.</string>
     <string name="system_assistant">Цифровий помічник Android</string>
     <string name="library_generated">Створені</string>
+    <string name="reminder_new">Нове нагадування</string>
+    <string name="reminder_label">Нагадування</string>
+    <string name="reminder_details">Нотатка (необов’язково)</string>
 </resources>
