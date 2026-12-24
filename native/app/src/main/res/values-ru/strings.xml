@@ -707,4 +707,11 @@
     <string name="block_screenshots">Блокировать скриншоты</string>
     <string name="block_screenshots_desc">Скрывать содержимое приложения на скриншотах и в списке недавних.</string>
     <string name="token_usage_inline">↑%1$d ↓%2$d</string>
+    <string name="model_tools_filter">Инструменты</string>
+    <string name="image_quality">Качество: %1$s</string>
+    <string name="image_quality_label">Качество фото</string>
+    <string name="image_aspect">Соотношение сторон: %1$s</string>
+    <string name="image_aspect_label">Соотношение сторон фото</string>
+    <string name="image_resolution">Разрешение: %1$s</string>
+    <string name="image_resolution_label">Разрешение фото</string>
 </resources>

@@ -705,4 +705,11 @@
     <string name="block_screenshots">Block screenshots</string>
     <string name="block_screenshots_desc">Hide app content in screenshots and the recent-apps preview.</string>
     <string name="token_usage_inline">↑%1$d ↓%2$d</string>
+    <string name="model_tools_filter">Tools</string>
+    <string name="image_quality">Quality: %1$s</string>
+    <string name="image_quality_label">Photo quality</string>
+    <string name="image_aspect">Aspect ratio: %1$s</string>
+    <string name="image_aspect_label">Photo aspect ratio</string>
+    <string name="image_resolution">Resolution: %1$s</string>
+    <string name="image_resolution_label">Photo resolution</string>
 </resources>

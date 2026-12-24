@@ -64,6 +64,8 @@ import com.anychat.app.nativeui.network.ProviderFailure
 import com.anychat.app.nativeui.network.StreamUpdate
 import com.anychat.app.nativeui.network.TokenUsage
 import com.anychat.app.nativeui.network.ReasoningReplay
+import com.anychat.app.nativeui.network.PhotoOptions
+import com.anychat.app.nativeui.network.encodePhotoOptions
 import com.anychat.app.nativeui.network.ReplayItem
 import com.anychat.app.nativeui.network.decodeReplay
 import com.anychat.app.nativeui.network.encodeReplay
@@ -1448,7 +1450,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     val supplied = dao.chatAttachments(pending.conversationId).filter { it.turnId == user?.id && it.kind == "image" }.lastOrNull()
                     val previousImage = dao.lastGeneratedImageBefore(pending.conversationId, pending.id)
                     val imageLock = Mutex()
-                    AgentImageTool("${destination.name} · ${destination.imageModel}", supplied != null || previousImage != null) { description, size, edit ->
+                    AgentImageTool("${destination.name} · ${destination.imageModel}", supplied != null || previousImage != null) { description, toolSize, toolQuality, toolAspect, toolResolution, edit ->
                         imageLock.withLock {
                             check(!imageDelivered) { "An image was already created for this reply" }
                             val references = if (!edit) emptyList() else withContext(Dispatchers.IO) {
@@ -1456,8 +1458,14 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                                 else attachmentStore.backupImage(requireNotNull(previousImage)).let { file -> file to generatedImageMime(file.extension) })
                             }
                             val secret = if (destination.id == config.id) key else withContext(Dispatchers.IO) { vault.decrypt(destination.encryptedKey) }
-                            val generated = if (references.isEmpty()) api.generateImage(destination, secret, description, size)
-                                else api.editImage(destination, secret, description, size, references)
+                            val photoSize = encodePhotoOptions(PhotoOptions(
+                                size = toolSize.ifBlank { imageSize.value },
+                                quality = toolQuality.ifBlank { imageQuality.value },
+                                aspect = toolAspect.ifBlank { imageAspect.value },
+                                resolution = toolResolution.ifBlank { imageResolution.value },
+                            ))
+                            val generated = if (references.isEmpty()) api.generateImage(destination, secret, description, photoSize)
+                                else api.editImage(destination, secret, description, photoSize, references)
                             withContext(NonCancellable) {
                                 result = result.copy(imagePath = withContext(Dispatchers.IO) { persistImage(generated.bytes) })
                                 imageDelivered = true
@@ -1476,7 +1484,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     AgentVideoTool("${destination.name} · ${destination.videoModel}") { description, duration, aspect, resolution ->
                         check(!videoDelivered) { "A video was already created for this reply" }
                         val secret = if (destination.id == config.id) key else withContext(Dispatchers.IO) { vault.decrypt(destination.encryptedKey) }
-                        val generated = api.generateVideo(destination, secret, description, duration, aspect, resolution)
+                        val generated = api.generateVideo(destination, secret, description,
+                            duration ?: videoSeconds.value, aspect ?: videoAspect.value, resolution ?: videoResolution.value)
                         withContext(NonCancellable) {
                             result = result.copy(videoPath = withContext(Dispatchers.IO) { persistVideo(generated.bytes, generated.mime) })
                             videoDelivered = true
@@ -1716,6 +1725,20 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     internal val autoTitle = mutableAutoTitle.asStateFlow()
     private val mutableBlockScreenshots = MutableStateFlow(prefs.getBoolean("block_screenshots", false))
     internal val blockScreenshots = mutableBlockScreenshots.asStateFlow()
+    internal val imageSize = MutableStateFlow(prefs.getString("image_size", "") ?: "")
+    internal val imageQuality = MutableStateFlow(prefs.getString("image_quality", "auto") ?: "auto")
+    internal val imageAspect = MutableStateFlow(prefs.getString("image_aspect", "auto") ?: "auto")
+    internal val imageResolution = MutableStateFlow(prefs.getString("image_resolution", "1k") ?: "1k")
+    internal val videoSeconds = MutableStateFlow(prefs.getInt("video_seconds", 8))
+    internal val videoAspect = MutableStateFlow(prefs.getString("video_aspect", "16:9") ?: "16:9")
+    internal val videoResolution = MutableStateFlow(prefs.getString("video_resolution", "480p") ?: "480p")
+    internal fun setImageSize(value: String) { imageSize.value = value; prefs.edit().putString("image_size", value).apply() }
+    internal fun setImageQuality(value: String) { imageQuality.value = value; prefs.edit().putString("image_quality", value).apply() }
+    internal fun setImageAspect(value: String) { imageAspect.value = value; prefs.edit().putString("image_aspect", value).apply() }
+    internal fun setImageResolution(value: String) { imageResolution.value = value; prefs.edit().putString("image_resolution", value).apply() }
+    internal fun setVideoSeconds(value: Int) { videoSeconds.value = value.coerceIn(1, 15); prefs.edit().putInt("video_seconds", videoSeconds.value).apply() }
+    internal fun setVideoAspect(value: String) { videoAspect.value = value; prefs.edit().putString("video_aspect", value).apply() }
+    internal fun setVideoResolution(value: String) { videoResolution.value = value; prefs.edit().putString("video_resolution", value).apply() }
     internal fun setShowTokenUsage(value: Boolean) {
         mutableShowTokenUsage.value = value
         prefs.edit().putBoolean("show_token_usage", value).apply()

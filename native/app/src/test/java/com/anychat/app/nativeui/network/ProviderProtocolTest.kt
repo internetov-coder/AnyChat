@@ -62,6 +62,19 @@ class ProviderProtocolTest {
         assertTrue(reasoningLevels(provider.copy(reasoningSupported = false)).isEmpty())
     }
 
+    @Test fun grokImageOptionsMapToNativeAspectResolutionAndQuality() {
+        val options = PhotoOptions(quality = "medium", aspect = "16:9", resolution = "2k")
+        val request = ProviderProtocol.imageRequest("grok-imagine-image-2.0", "Mountain", encodePhotoOptions(options))
+        assertEquals("16:9", request["aspect_ratio"].asString)
+        assertEquals("2k", request["resolution"].asString)
+        assertEquals("medium", request["quality"].asString)
+        assertFalse(request.has("size"))
+        val gpt = ProviderProtocol.imageRequest("gpt-image-2.6", "Mountain", encodePhotoOptions(PhotoOptions(size = "1024x1024", quality = "high", aspect = "16:9", resolution = "2k")))
+        assertEquals("1024x1024", gpt["size"].asString)
+        assertEquals("high", gpt["quality"].asString)
+        assertFalse(gpt.has("aspect_ratio"))
+    }
+
     @Test fun grokVideoModelsAreDetectedAsVideoOutputOnly() {
         val models = ProviderProtocol.parseModels(
             """{"data":[{"id":"grok-imagine-video-1.5","object":"model","modalities":{"input":["text","image"],"output":["video"]},"architecture":{"output_modalities":["video"]},"capabilities":{"video_output":true,"image_output":false}},{"id":"grok-imagine-image-2.0","output_modalities":["image"]}]}""",

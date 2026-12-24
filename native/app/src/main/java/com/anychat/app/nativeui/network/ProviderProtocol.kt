@@ -470,11 +470,21 @@ object ProviderProtocol {
         return jsonArray(parts)
     }
 
-    fun imageRequest(model: String, prompt: String, size: String): JsonObject = jsonObject {
+    fun imageRequest(model: String, prompt: String, size: String): JsonObject = imageRequest(model, prompt, decodePhotoOptions(size))
+
+    fun imageRequest(model: String, prompt: String, options: PhotoOptions): JsonObject = jsonObject {
         if (model.isNotBlank()) addProperty("model", model)
         addProperty("prompt", prompt)
         addProperty("n", 1)
-        if (size.isNotBlank()) addProperty("size", size)
+        val grok = model.contains("grok-imagine-image", ignoreCase = true)
+        if (grok) {
+            if (options.aspect.isNotBlank()) addProperty("aspect_ratio", options.aspect)
+            if (options.resolution.isNotBlank()) addProperty("resolution", options.resolution)
+            if (options.quality.isNotBlank()) addProperty("quality", options.quality)
+        } else {
+            if (options.size.isNotBlank()) addProperty("size", options.size)
+            if (options.quality.isNotBlank()) addProperty("quality", options.quality)
+        }
     }
 }
 

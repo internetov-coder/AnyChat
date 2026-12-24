@@ -707,4 +707,11 @@
     <string name="block_screenshots">Блокувати скриншоти</string>
     <string name="block_screenshots_desc">Приховувати вміст застосунку на скриншотах і в списку нещодавніх.</string>
     <string name="token_usage_inline">↑%1$d ↓%2$d</string>
+    <string name="model_tools_filter">Інструменти</string>
+    <string name="image_quality">Якість: %1$s</string>
+    <string name="image_quality_label">Якість фото</string>
+    <string name="image_aspect">Співвідношення сторін: %1$s</string>
+    <string name="image_aspect_label">Співвідношення сторін фото</string>
+    <string name="image_resolution">Роздільність: %1$s</string>
+    <string name="image_resolution_label">Роздільність фото</string>
 </resources>

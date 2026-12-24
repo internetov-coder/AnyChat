@@ -177,7 +177,8 @@ class ProviderApi {
     suspend fun generateImage(provider: ProviderConfig, key: String, prompt: String, size: String): GeneratedImage {
         require(provider.wireFormat.supportsImageGeneration)
         if (provider.wireFormat == ProviderFormat.GEMINI) return geminiImage(provider, key, prompt, size, emptyList())
-        val request = request(provider, key, endpoint(provider, "images/generations"), ProviderProtocol.imageRequest(provider.imageModel, prompt, size))
+        val options = decodePhotoOptions(size)
+        val request = request(provider, key, endpoint(provider, "images/generations"), ProviderProtocol.imageRequest(provider.imageModel, prompt, options))
         return decodeImage(request, key)
     }
 
@@ -189,7 +190,11 @@ class ProviderApi {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("prompt", prompt).addFormDataPart("n", "1").apply {
                 if (provider.imageModel.isNotBlank()) addFormDataPart("model", provider.imageModel)
-                if (size.isNotBlank()) addFormDataPart("size", size)
+                val options = decodePhotoOptions(size)
+                if (options.size.isNotBlank()) addFormDataPart("size", options.size)
+                if (options.quality.isNotBlank()) addFormDataPart("quality", options.quality)
+                if (options.aspect.isNotBlank()) addFormDataPart("aspect_ratio", options.aspect)
+                if (options.resolution.isNotBlank()) addFormDataPart("resolution", options.resolution)
                 images.forEach { (file, mime) ->
                     require(file.isFile && file.length() <= 20L * 1024 * 1024 && mime.startsWith("image/"))
                     addFormDataPart(if (images.size == 1) "image" else "image[]", file.name, file.asRequestBody(mime.toMediaType()))

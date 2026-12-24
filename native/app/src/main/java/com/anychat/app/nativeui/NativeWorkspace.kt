@@ -233,9 +233,13 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     var providerParent by rememberSaveable { mutableStateOf("chat") }
     var imageMode by rememberSaveable { mutableStateOf(false) }
     var videoMode by rememberSaveable { mutableStateOf(false) }
-    var videoSeconds by rememberSaveable { mutableStateOf(8) }
-    var videoAspect by rememberSaveable { mutableStateOf("16:9") }
-    var videoResolution by rememberSaveable { mutableStateOf("480p") }
+    val videoSeconds by model.videoSeconds.collectAsStateWithLifecycle()
+    val videoAspect by model.videoAspect.collectAsStateWithLifecycle()
+    val videoResolution by model.videoResolution.collectAsStateWithLifecycle()
+    val imageSize by model.imageSize.collectAsStateWithLifecycle()
+    val imageQuality by model.imageQuality.collectAsStateWithLifecycle()
+    val imageAspect by model.imageAspect.collectAsStateWithLifecycle()
+    val imageResolution by model.imageResolution.collectAsStateWithLifecycle()
     var freshImage by rememberSaveable(selected) { mutableStateOf(false) }
     var textAfterImage by rememberSaveable(selected) { mutableStateOf(false) }
     val lastAssistant = turns.firstOrNull { it.role == "assistant" }
@@ -244,7 +248,6 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val videoSupported = provider?.wireFormat?.supportsVideoGeneration == true && provider?.videoModel?.isNotBlank() == true
     val videoInput = videoMode && videoSupported
     val imageInput = provider?.wireFormat?.supportsImageGeneration == true && (imageMode || continuingImage && !textAfterImage) && !videoInput
-    var imageSize by rememberSaveable { mutableStateOf("") }
     val tab = WorkspaceTab.entries.firstOrNull { it.route == screen }
     val ime = WindowInsets.ime
     val density = LocalDensity.current
@@ -552,7 +555,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          AgentQuestionCard(question) { model.answerAgentQuestion(question.id, it) }
                      } }
                      Composer(
-                         draft, model::updateDraft, busy, imageInput, { imageMode = it; textAfterImage = !it; freshImage = false }, imageSize, { imageSize = it },
+                         draft, model::updateDraft, busy, imageInput, { imageMode = it; textAfterImage = !it; freshImage = false }, imageSize, model::setImageSize,
                           provider, contextMeter = null, onConfigure = ::configureProvider,
                          liveContext = if (busy) model.live else null,
                         attachments = draftFiles, importingAttachments = importing,
@@ -580,16 +583,19 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                              videoMode = enabled
                              if (enabled) { imageMode = false; textAfterImage = true; freshImage = false }
                          },
-                         videoSeconds = videoSeconds, onVideoSeconds = { videoSeconds = it },
-                         videoAspect = videoAspect, onVideoAspect = { videoAspect = it },
-                         videoResolution = videoResolution, onVideoResolution = { videoResolution = it },
+                         imageQuality = imageQuality, onImageQuality = model::setImageQuality,
+                         imageAspect = imageAspect, onImageAspect = model::setImageAspect,
+                         imageResolution = imageResolution, onImageResolution = model::setImageResolution,
+                         videoSeconds = videoSeconds, onVideoSeconds = model::setVideoSeconds,
+                         videoAspect = videoAspect, onVideoAspect = model::setVideoAspect,
+                         videoResolution = videoResolution, onVideoResolution = model::setVideoResolution,
                          onSelectVideoModel = { pickerForImages = false; pickerForVideo = true; picker = true },
                          onQueue = if (selected != null && !imageInput && !videoInput && draftFiles.isEmpty() && !importing && queuedMessages.size < 8) ({
                             model.queueMessage(draft)
                         }) else null,
                          onSend = {
                              if (busy) { requestedPlayback = false; model.stop() }
-                             else if (model.send(draft, imageInput, imageSize, freshImage,
+                             else if (model.send(draft, imageInput, encodePhotoOptions(com.anychat.app.nativeui.network.PhotoOptions(imageSize, imageQuality, imageAspect, imageResolution)), freshImage,
                                      video = videoInput, videoSeconds = videoSeconds, videoAspect = videoAspect, videoResolution = videoResolution)) {
                                  voiceBaseline = latestSpeechTurn?.id
                                  requestedPlayback = !imageInput && !videoInput && (autoSpeech == AutoSpeech.ALWAYS || autoSpeech == AutoSpeech.AFTER_DICTATION && dictatedDraft == draft)
@@ -996,6 +1002,12 @@ internal fun Composer(
     liveContext: kotlinx.coroutines.flow.StateFlow<LiveTurn?>? = null,
     onPickProfile: (() -> Unit)? = null,
     onOpenVoiceConversation: (() -> Unit)? = null,
+    imageQuality: String = "auto",
+    onImageQuality: ((String) -> Unit)? = null,
+    imageAspect: String = "auto",
+    onImageAspect: ((String) -> Unit)? = null,
+    imageResolution: String = "1k",
+    onImageResolution: ((String) -> Unit)? = null,
     videoMode: Boolean = false,
     videoSupported: Boolean = false,
     onVideoMode: ((Boolean) -> Unit)? = null,
@@ -1117,8 +1129,18 @@ internal fun Composer(
                             }
                             DropdownMenuItem(text = { Text(stringResource(R.string.select_model)) }, enabled = !busy,
                                 onClick = { settingsMenu = false; onSelectImageModel() })
-                            DropdownMenuItem(text = { Text(stringResource(sizeLabel(imageSize))) }, enabled = !busy,
-                                onClick = { settingsMenu = false; choosing = "size" })
+                            val grok = provider?.imageModel?.contains("grok-imagine-image", true) == true
+                            if (grok) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.image_aspect, imageAspect)) }, enabled = !busy,
+                                    onClick = { settingsMenu = false; choosing = "image_aspect" })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.image_resolution, imageResolution)) }, enabled = !busy,
+                                    onClick = { settingsMenu = false; choosing = "image_resolution" })
+                            } else {
+                                DropdownMenuItem(text = { Text(stringResource(sizeLabel(imageSize))) }, enabled = !busy,
+                                    onClick = { settingsMenu = false; choosing = "size" })
+                            }
+                            DropdownMenuItem(text = { Text(stringResource(R.string.image_quality, imageQualityLabel(imageQuality))) }, enabled = !busy,
+                                onClick = { settingsMenu = false; choosing = "image_quality" })
                         }
                         if (videoMode) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.select_video_model)) }, enabled = !busy,
@@ -1173,6 +1195,8 @@ internal fun Composer(
             title = { Text(stringResource(when (choice) {
                 "effort" -> R.string.reasoning_effort; "video_seconds" -> R.string.video_duration_label
                 "video_aspect" -> R.string.video_aspect_label; "video_resolution" -> R.string.video_resolution_label
+                "image_quality" -> R.string.image_quality_label; "image_aspect" -> R.string.image_aspect_label
+                "image_resolution" -> R.string.image_resolution_label
                 else -> R.string.image_size
             })) },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -1181,6 +1205,9 @@ internal fun Composer(
                     "video_seconds" -> (listOf(2, 4, 6, 8, 10, 12, 15)).map { it.toString() to stringResource(R.string.video_duration, it) }
                     "video_aspect" -> listOf("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2").map { it to it }
                     "video_resolution" -> listOf("480p", "720p", "1080p").map { it to it }
+                    "image_quality" -> listOf("auto", "low", "medium", "high").map { it to imageQualityLabel(it) }
+                    "image_aspect" -> listOf("auto", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2").map { it to it }
+                    "image_resolution" -> listOf("1k", "2k").map { it to it }
                     else -> listOf("", "1024x1024", "1024x1536", "1536x1024").map { it to stringResource(sizeLabel(it)) }
                 }
                 options.forEach { (option, label) ->
@@ -1191,6 +1218,9 @@ internal fun Composer(
                             "video_seconds" -> onVideoSeconds?.invoke(option.toIntOrNull() ?: 8)
                             "video_aspect" -> onVideoAspect?.invoke(option)
                             "video_resolution" -> onVideoResolution?.invoke(option)
+                            "image_quality" -> onImageQuality?.invoke(option)
+                            "image_aspect" -> onImageAspect?.invoke(option)
+                            "image_resolution" -> onImageResolution?.invoke(option)
                             else -> onImageSize(option)
                         }
                     }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(label) }
@@ -1251,7 +1281,7 @@ internal fun effortLabel(effort: String): String = when (effort) {
     else -> effort
 }
 
-private fun sizeLabel(size: String): Int = when (size) {
+internal fun sizeLabel(size: String): Int = when (size) {
     "1024x1024" -> R.string.image_size_square
     "1024x1536" -> R.string.image_size_portrait
     "1536x1024" -> R.string.image_size_landscape
@@ -1607,4 +1637,12 @@ private fun ImageResult(path: String, model: ConversationViewModel, onEdit: () -
             }) { Icon(Icons.Default.Share, stringResource(R.string.share_message), Modifier.size(20.dp)) }
         }
     }
+}
+
+
+internal fun imageQualityLabel(value: String): String = when (value) {
+    "low" -> "Low"
+    "medium" -> "Medium"
+    "high" -> "High"
+    else -> "Auto"
 }

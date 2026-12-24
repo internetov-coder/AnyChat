@@ -166,6 +166,13 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
     val catalog by model.catalog.collectAsStateWithLifecycle()
     val profiles by model.profiles.collectAsStateWithLifecycle()
     val activeProfile by model.activeProfileId.collectAsStateWithLifecycle()
+    val imageQuality by model.imageQuality.collectAsStateWithLifecycle()
+    val imageAspect by model.imageAspect.collectAsStateWithLifecycle()
+    val imageResolution by model.imageResolution.collectAsStateWithLifecycle()
+    val imageSize by model.imageSize.collectAsStateWithLifecycle()
+    val videoSeconds by model.videoSeconds.collectAsStateWithLifecycle()
+    val videoAspect by model.videoAspect.collectAsStateWithLifecycle()
+    val videoResolution by model.videoResolution.collectAsStateWithLifecycle()
     var pickerTab by rememberSaveable { mutableStateOf(0) }
     var search by rememberSaveable { mutableStateOf("") }
     var mediaSelection by rememberSaveable { mutableStateOf(if (initialVideoSelection) 2 else if (initialImageSelection) 1 else 0) }
@@ -175,6 +182,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
     var visionOnly by rememberSaveable(current?.id, mediaSelection) { mutableStateOf(false) }
     var reasoningOnly by rememberSaveable(current?.id, mediaSelection) { mutableStateOf(false) }
     var imageOutputOnly by rememberSaveable(current?.id, mediaSelection) { mutableStateOf(false) }
+    var toolsOnly by rememberSaveable(current?.id, mediaSelection) { mutableStateOf(false) }
     var manual by rememberSaveable(current?.id, mediaSelection) {
         mutableStateOf(when (mediaSelection) { 2 -> current?.videoModel.orEmpty(); 1 -> current?.imageModel.orEmpty(); else -> current?.model.orEmpty() })
     }
@@ -186,7 +194,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
             model.loadModels()
         }
     }
-    val matches = remember(catalog.models, search, mediaSelection, showAll, visionOnly, reasoningOnly, imageOutputOnly) {
+    val matches = remember(catalog.models, search, mediaSelection, showAll, visionOnly, reasoningOnly, imageOutputOnly, toolsOnly) {
         val candidates = if (showAll) catalog.models else if (videoSelection) {
             val known = catalog.models.filter { it.videoGeneration == true }
             if (known.isNotEmpty()) known else catalog.models.filter { it.id.contains("video", true) }
@@ -198,6 +206,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
         candidates.filter { entry ->
             (!visionOnly || entry.acceptsImages()) &&
                 (!reasoningOnly || entry.reasoning) &&
+                (!toolsOnly || entry.toolCalls == true) &&
                 (!imageOutputOnly || entry.imageGeneration == true) &&
                 words.all { entry.id.contains(it, true) || entry.label.contains(it, true) }
         }
@@ -273,17 +282,66 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 singleLine = true, modifier = Modifier.fillMaxWidth(), shape = CircleShape,
                 colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent))
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (mediaSelection == 0) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = showAll, onClick = { showAll = !showAll }, label = { Text(stringResource(R.string.all_models)) })
                 FilterChip(selected = visionOnly, onClick = { visionOnly = !visionOnly }, label = { Text(stringResource(R.string.model_vision_supported)) })
                 FilterChip(selected = reasoningOnly, onClick = { reasoningOnly = !reasoningOnly }, label = { Text(stringResource(R.string.model_reasoning_filter)) })
-                if (current?.wireFormat?.supportsImageGeneration == true && !videoSelection) {
-                    FilterChip(selected = imageOutputOnly, onClick = { imageOutputOnly = !imageOutputOnly },
-                        label = { Text(stringResource(R.string.model_image_output_filter)) })
+                FilterChip(selected = toolsOnly, onClick = { toolsOnly = !toolsOnly }, label = { Text(stringResource(R.string.model_tools_filter)) })
+            }
+            if (imageSelection) {
+                val grokImage = current?.imageModel?.contains("grok-imagine-image", true) == true || current?.imageModel.isNullOrBlank()
+                Text(stringResource(R.string.image_quality_label), style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("auto", "low", "medium", "high").forEach { value ->
+                        FilterChip(selected = imageQuality == value, onClick = { model.setImageQuality(value) },
+                            label = { Text(imageQualityLabel(value)) })
+                    }
+                }
+                if (grokImage) {
+                    Text(stringResource(R.string.image_aspect_label), style = MaterialTheme.typography.labelLarge)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("auto", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2").forEach { value ->
+                            FilterChip(selected = imageAspect == value, onClick = { model.setImageAspect(value) }, label = { Text(value) })
+                        }
+                    }
+                    Text(stringResource(R.string.image_resolution_label), style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("1k", "2k").forEach { value ->
+                            FilterChip(selected = imageResolution == value, onClick = { model.setImageResolution(value) }, label = { Text(value) })
+                        }
+                    }
+                } else {
+                    Text(stringResource(R.string.image_size), style = MaterialTheme.typography.labelLarge)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("", "1024x1024", "1024x1536", "1536x1024").forEach { value ->
+                            FilterChip(selected = imageSize == value, onClick = { model.setImageSize(value) }, label = { Text(stringResource(sizeLabel(value))) })
+                        }
+                    }
+                }
+            }
+            if (videoSelection) {
+                Text(stringResource(R.string.video_duration_label), style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(2, 4, 6, 8, 10, 12, 15).forEach { value ->
+                        FilterChip(selected = videoSeconds == value, onClick = { model.setVideoSeconds(value) },
+                            label = { Text(stringResource(R.string.video_duration, value)) })
+                    }
+                }
+                Text(stringResource(R.string.video_aspect_label), style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2").forEach { value ->
+                        FilterChip(selected = videoAspect == value, onClick = { model.setVideoAspect(value) }, label = { Text(value) })
+                    }
+                }
+                Text(stringResource(R.string.video_resolution_label), style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("480p", "720p", "1080p").forEach { value ->
+                        FilterChip(selected = videoResolution == value, onClick = { model.setVideoResolution(value) }, label = { Text(value) })
+                    }
                 }
             }
             val levels = remember(current) { current?.let { com.anychat.app.nativeui.network.reasoningLevels(it) }.orEmpty() }
-            if (levels.isNotEmpty() || current?.reasoningEffort?.isNotBlank() == true) {
+            if (mediaSelection == 0 && (levels.isNotEmpty() || current?.reasoningEffort?.isNotBlank() == true)) {
                 Text(stringResource(R.string.reasoning_effort), style = MaterialTheme.typography.labelLarge)
                 val options = listOf("").plus(levels).distinct()
                 if (options.size in 2..5) {

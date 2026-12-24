@@ -28,8 +28,8 @@ internal class PreparedAgent(
     val close: () -> Unit,
 )
 
-internal data class AgentImageTool(val destination: String, val availableReference: Boolean, val run: suspend (String, String, Boolean) -> String)
-internal data class AgentVideoTool(val destination: String, val run: suspend (String, Int, String, String) -> String)
+internal data class AgentImageTool(val destination: String, val availableReference: Boolean, val run: suspend (String, String, String, String, String, Boolean) -> String)
+internal data class AgentVideoTool(val destination: String, val run: suspend (String, Int?, String?, String?) -> String)
 internal data class AgentRevisionContext(val conversationId: String, val turnId: Long)
 
 internal class AgentCoordinator(private val context: Context) {
@@ -157,24 +157,30 @@ internal class AgentCoordinator(private val context: Context) {
             }
         }
         if ((toolsAllowed || mediaToolsAllowed) && imageTool != null) {
-            register(ToolDefinition("generate_image", "Generate an image using the configured image provider. When the user requests changes to an image, set edit_latest=true to use the latest available reference. Reference available: ${imageTool.availableReference}. This can incur a charge. The image is shown in this chat; do not print a file path or a fake link.",
-                JsonParser.parseString("""{"type":"object","properties":{"prompt":{"type":"string","maxLength":8000},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]},"edit_latest":{"type":"boolean"}},"required":["prompt"]}""").asJsonObject)) { call, args ->
+            register(ToolDefinition("generate_image", "Generate an image using the configured image provider. When the user requests changes to an image, set edit_latest=true to use the latest available reference. Reference available: ${imageTool.availableReference}. You may set photo options yourself: quality (auto, low, medium, high), aspect_ratio (auto, 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9, 5:2), resolution (1k, 2k), or size (1024x1024, 1024x1536, 1536x1024) for legacy image models. Omit options to use the user's current photo settings. This can incur a charge. The image is shown in this chat; do not print a file path or a fake link.",
+                JsonParser.parseString("""{"type":"object","properties":{"prompt":{"type":"string","maxLength":8000},"edit_latest":{"type":"boolean"},"quality":{"type":"string","enum":["auto","low","medium","high"]},"aspect_ratio":{"type":"string","enum":["auto","1:1","16:9","9:16","4:3","3:4","3:2","2:3","21:9","5:2"]},"resolution":{"type":"string","enum":["1k","2k"]},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]}},"required":["prompt"]}""").asJsonObject)) { call, args ->
                 val description = args.str("prompt").orEmpty().trim()
                 require(description.length in 1..8000)
                 val size = args.str("size").orEmpty()
                 require(size in setOf("", "1024x1024", "1024x1536", "1536x1024"))
+                val quality = args.str("quality").orEmpty()
+                require(quality in setOf("", "auto", "low", "medium", "high"))
+                val aspect = args.str("aspect_ratio").orEmpty()
+                require(aspect in setOf("", "auto", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2"))
+                val resolution = args.str("resolution").orEmpty()
+                require(resolution in setOf("", "1k", "2k"))
                 val edit = args.get("edit_latest")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: false
-                ToolOutcome(call.id, call.name, imageTool.run(description, size, edit))
+                ToolOutcome(call.id, call.name, imageTool.run(description, size, quality, aspect, resolution, edit))
             }
         }
         if ((toolsAllowed || mediaToolsAllowed) && videoTool != null) {
-            register(ToolDefinition("generate_video", "Generate a short video using the configured video model. Supports text-to-video and optional image-to-video with one attached image. Video generation can take several minutes and incur a charge. The video is shown in this chat; do not print a file path or a fake link.",
+            register(ToolDefinition("generate_video", "Generate a short video using the configured video model. Supports text-to-video and optional image-to-video with one attached image. You may set duration (1-15 seconds), aspect_ratio (16:9, 9:16, 1:1, 4:3, 3:4, 3:2, 2:3, 21:9, 5:2), and resolution (480p, 720p, 1080p) yourself. Omit options to use the user's current video settings. Video generation can take several minutes and incur a charge. The video is shown in this chat; do not print a file path or a fake link.",
                 JsonParser.parseString("""{"type":"object","properties":{"prompt":{"type":"string","maxLength":8000},"duration":{"type":"integer","minimum":1,"maximum":15},"aspect_ratio":{"type":"string","enum":["16:9","9:16","1:1","4:3","3:4","3:2","2:3","21:9","5:2"]},"resolution":{"type":"string","enum":["480p","720p","1080p"]}},"required":["prompt"]}""").asJsonObject)) { call, args ->
                 val description = args.str("prompt").orEmpty().trim()
                 require(description.length in 1..8000)
-                val duration = (args.get("duration")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: 8).coerceIn(1, 15)
-                val aspect = args.str("aspect_ratio")?.takeIf { it in setOf("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2") } ?: "16:9"
-                val resolution = args.str("resolution")?.takeIf { it in setOf("480p", "720p", "1080p") } ?: "480p"
+                val duration = args.get("duration")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt?.coerceIn(1, 15)
+                val aspect = args.str("aspect_ratio")?.takeIf { it in setOf("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2") }
+                val resolution = args.str("resolution")?.takeIf { it in setOf("480p", "720p", "1080p") }
                 ToolOutcome(call.id, call.name, videoTool.run(description, duration, aspect, resolution))
             }
         }
