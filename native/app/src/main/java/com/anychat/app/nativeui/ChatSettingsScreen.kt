@@ -46,6 +46,9 @@ internal fun ChatSettingsScreen(model: ConversationViewModel) {
     val autoEmpty by model.autoEmptyTrash.collectAsStateWithLifecycle()
     val headerStyle by model.chatHeaderStyle.collectAsStateWithLifecycle()
     val contextDisplay by model.chatContextDisplay.collectAsStateWithLifecycle()
+    val showTokenUsage by model.showTokenUsage.collectAsStateWithLifecycle()
+    val autoTitle by model.autoTitle.collectAsStateWithLifecycle()
+    val blockScreenshots by model.blockScreenshots.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var permissionDenied by rememberSaveable { mutableStateOf(false) }
     var systemAllowed by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
@@ -124,5 +127,17 @@ private fun <T> ChatPreference(@StringRes label: Int, value: T, options: List<T>
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun ChatSwitch(title: Int, detail: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(detail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }

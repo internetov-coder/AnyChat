@@ -698,4 +698,11 @@
     <string name="greeting_afternoon">Good afternoon</string>
     <string name="greeting_evening">Good evening</string>
     <string name="greeting_night">Good night</string>
+    <string name="show_token_usage">Show token usage</string>
+    <string name="show_token_usage_desc">Display input and output tokens below answers.</string>
+    <string name="auto_title">Automatic chat title</string>
+    <string name="auto_title_desc">Use the first message as the title of a new chat.</string>
+    <string name="block_screenshots">Block screenshots</string>
+    <string name="block_screenshots_desc">Hide app content in screenshots and the recent-apps preview.</string>
+    <string name="token_usage_inline">↑%1$d ↓%2$d</string>
 </resources>

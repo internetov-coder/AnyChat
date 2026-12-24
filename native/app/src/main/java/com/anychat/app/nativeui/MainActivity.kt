@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -98,6 +99,11 @@ class MainActivity : ComponentActivity() {
             val appearance by model.appearance.collectAsStateWithLifecycle()
             val incoming by model.incomingShare.collectAsStateWithLifecycle()
             val navigation by model.navigationRequest.collectAsStateWithLifecycle()
+            val blockScreenshots by conversationModel.blockScreenshots.collectAsStateWithLifecycle()
+            SideEffect {
+                if (blockScreenshots) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
             val mermaid = remember { NativeMermaidRenderer(applicationContext) }
             val latex = remember { LatexRenderer(applicationContext) }
             DisposableEffect(mermaid, latex) { onDispose { mermaid.close(); latex.close() } }

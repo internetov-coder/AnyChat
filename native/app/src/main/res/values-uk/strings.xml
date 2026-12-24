@@ -700,4 +700,11 @@
     <string name="greeting_afternoon">Добрий день</string>
     <string name="greeting_evening">Добрий вечір</string>
     <string name="greeting_night">Добраніч</string>
+    <string name="show_token_usage">Показувати токени</string>
+    <string name="show_token_usage_desc">Показувати вхідні й вихідні токени під відповідями.</string>
+    <string name="auto_title">Автоматичний заголовок чату</string>
+    <string name="auto_title_desc">Брати перше повідомлення як назву нового чату.</string>
+    <string name="block_screenshots">Блокувати скриншоти</string>
+    <string name="block_screenshots_desc">Приховувати вміст застосунку на скриншотах і в списку нещодавніх.</string>
+    <string name="token_usage_inline">↑%1$d ↓%2$d</string>
 </resources>

@@ -700,4 +700,11 @@
     <string name="greeting_afternoon">Добрый день</string>
     <string name="greeting_evening">Добрый вечер</string>
     <string name="greeting_night">Доброй ночи</string>
+    <string name="show_token_usage">Показывать токены</string>
+    <string name="show_token_usage_desc">Показывать входные и выходные токены под ответами.</string>
+    <string name="auto_title">Автоматический заголовок чата</string>
+    <string name="auto_title_desc">Брать первое сообщение как название нового чата.</string>
+    <string name="block_screenshots">Блокировать скриншоты</string>
+    <string name="block_screenshots_desc">Скрывать содержимое приложения на скриншотах и в списке недавних.</string>
+    <string name="token_usage_inline">↑%1$d ↓%2$d</string>
 </resources>

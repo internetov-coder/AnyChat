@@ -127,6 +127,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val profiles by model.profiles.collectAsStateWithLifecycle()
     val headerStyle by model.chatHeaderStyle.collectAsStateWithLifecycle()
     val contextDisplay by model.chatContextDisplay.collectAsStateWithLifecycle()
+    val showTokenUsage by model.showTokenUsage.collectAsStateWithLifecycle()
     val defaultProfileId by model.defaultProfileId.collectAsStateWithLifecycle()
     val projectFilter by model.projectFilter.collectAsStateWithLifecycle()
     val profileId by model.activeProfileId.collectAsStateWithLifecycle()
@@ -725,7 +726,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                              ChatWelcome(providers.isEmpty(), draft.length, headerSpace, onConfigure = ::configureProvider)
                          } else key(selected) {
                              ConversationContent(turns, busy, pageSize, model, filesByTurn, tracesByTurn, speech,
-                                 profile = profiles.firstOrNull { it.id == profileId }, headerSpace = headerSpace,
+                                 profile = profiles.firstOrNull { it.id == profileId }, headerSpace = headerSpace, showTokenUsage = showTokenUsage,
                                  searchTurn = pendingSearchTurn, onSearchTurnShown = { pendingSearchTurn = null },
                                  onStageImage = { path, edit -> imageMode = edit; textAfterImage = !edit; freshImage = false; model.stageGeneratedImage(path) })
                          }
@@ -1266,6 +1267,7 @@ private fun ConversationContent(
     speech: SpeechOutput,
     profile: AssistantProfile?,
     headerSpace: Dp,
+    showTokenUsage: Boolean,
     searchTurn: Long?, onSearchTurnShown: () -> Unit,
     onStageImage: (String, Boolean) -> Unit,
 ) {
@@ -1300,7 +1302,7 @@ private fun ConversationContent(
                     MaterialTheme.shapes.medium,
                 )) {
                     ChatTurn(turn, busy, turn.id == newestId, model, filesByTurn[turn.id].orEmpty(), speech,
-                        tracesByTurn[turn.id to turn.variantIndex].orEmpty(), onStageImage, profile)
+                        tracesByTurn[turn.id to turn.variantIndex].orEmpty(), onStageImage, profile, showTokenUsage)
                 }
             }
             if (turns.size == pageSize) item {
@@ -1317,7 +1319,7 @@ private fun ConversationContent(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>, onStageImage: (String, Boolean) -> Unit, profile: AssistantProfile?) {
+private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>, onStageImage: (String, Boolean) -> Unit, profile: AssistantProfile?, showTokenUsage: Boolean = false) {
     if (turn.role == "tool" || turn.role == "system") {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large,
             modifier = Modifier.fillMaxWidth()) {
@@ -1455,6 +1457,11 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
             val thinking = usage?.reasoning ?: turn.reasoningTokens
             val cached = usage?.cached ?: turn.cachedTokens
             val hasUsage = input > 0 || output > 0 || thinking > 0 || cached > 0
+            if (showTokenUsage && hasUsage && !user) Text(
+                stringResource(R.string.token_usage_inline, input, output),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+            )
             if (!busy && turn.status != "streaming" && (latest || text.isNotBlank() || turn.status == "failed" || turn.imagePath != null || turn.videoPath != null)) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     if (text.isNotBlank()) IconButton(onClick = {

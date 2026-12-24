@@ -1219,7 +1219,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val existing = chatId?.let { dao.conversation(it) }
                 if (chatId != null && (existing == null || existing.trashedAt != null)) return@launch
                 val conversation = existing ?: Conversation(
-                    title = prompt.replace(Regex("\\s+"), " ").take(60).ifBlank { files.firstOrNull()?.name.orEmpty() },
+                    title = if (mutableAutoTitle.value) prompt.replace(Regex("\\s+"), " ").take(60).ifBlank { files.firstOrNull()?.name.orEmpty() } else getApplication<Application>().getString(R.string.new_chat),
                     providerId = config.id, model = config.model,
                     projectId = mutableProjectFilter.value, profileId = mutableProfileId.value,
                 )
@@ -1709,6 +1709,24 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     internal val chatHeaderStyle = mutableChatHeaderStyle.asStateFlow()
     private val mutableChatContextDisplay = MutableStateFlow(enumPreference("chat_context_display", ChatContextDisplay.NUMBERS))
     internal val chatContextDisplay = mutableChatContextDisplay.asStateFlow()
+    private val mutableShowTokenUsage = MutableStateFlow(prefs.getBoolean("show_token_usage", false))
+    internal val showTokenUsage = mutableShowTokenUsage.asStateFlow()
+    private val mutableAutoTitle = MutableStateFlow(prefs.getBoolean("auto_title", true))
+    internal val autoTitle = mutableAutoTitle.asStateFlow()
+    private val mutableBlockScreenshots = MutableStateFlow(prefs.getBoolean("block_screenshots", false))
+    internal val blockScreenshots = mutableBlockScreenshots.asStateFlow()
+    internal fun setShowTokenUsage(value: Boolean) {
+        mutableShowTokenUsage.value = value
+        prefs.edit().putBoolean("show_token_usage", value).apply()
+    }
+    internal fun setAutoTitle(value: Boolean) {
+        mutableAutoTitle.value = value
+        prefs.edit().putBoolean("auto_title", value).apply()
+    }
+    internal fun setBlockScreenshots(value: Boolean) {
+        mutableBlockScreenshots.value = value
+        prefs.edit().putBoolean("block_screenshots", value).apply()
+    }
     private var trashCleanup: Job? = null
 
     private inline fun <reified T : Enum<T>> enumPreference(key: String, fallback: T): T =
