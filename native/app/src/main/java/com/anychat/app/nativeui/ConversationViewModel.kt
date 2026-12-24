@@ -226,6 +226,24 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         prefs.edit().putBoolean(agentKey(selected.value), enabled).apply()
     }
 
+    internal fun setupMode(): SetupPreset = enumPreference("setup_mode", if (prefs.getBoolean(agentKey(null), false)) SetupPreset.ASSISTANT else SetupPreset.CHAT)
+
+    internal fun applySetup(preset: SetupPreset, profile: AssistantProfile?) {
+        prefs.edit().putString("setup_mode", preset.name).putBoolean(agentKey(null), preset.agentEnabled).apply()
+        if (selected.value == null && !mutableBusy.value) mutableAgentEnabled.value = preset.agentEnabled
+        if (profile == null) return
+        viewModelScope.launch {
+            try {
+                dao.saveProfile(profile)
+                if (mutableDefaultProfileId.value == null) setDefaultProfile(profile.id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutableNotice.value = WorkspaceNotice.SAVE_FAILED
+            }
+        }
+    }
+
     fun approveTool(id: String, approved: Boolean) = agent.respondToApproval(id, approved)
     fun setAgentWorkspace(uri: Uri?) {
         viewModelScope.launch {

@@ -214,8 +214,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         model.finishHistoryUndo(action, result == SnackbarResult.ActionPerformed)
     }
     var screen by rememberSaveable { mutableStateOf("home") }
-    var setupStage by rememberSaveable { mutableIntStateOf(0) }
-    var setupPreset by rememberSaveable { mutableStateOf(SetupPreset.CHAT) }
+    var setupStep by rememberSaveable { mutableStateOf(SetupStep.WELCOME) }
+    var setupDraft by rememberSaveable(stateSaver = SetupDraft.Saver) { mutableStateOf(SetupDraft()) }
+    var setupRetake by rememberSaveable { mutableStateOf(false) }
+    var setupBackup by rememberSaveable { mutableStateOf(false) }
+    var setupProfileId by rememberSaveable { mutableStateOf(java.util.UUID.randomUUID().toString()) }
+    val setupPages = remember(setupDraft.preset, setupDraft.wantsAssistant, setupRetake) { setupSteps(setupDraft, setupRetake) }
     var providerPreset by rememberSaveable { mutableStateOf<ProviderPreset?>(null) }
     var pendingSearchTurn by rememberSaveable { mutableStateOf<Long?>(null) }
     var settingsParent by rememberSaveable { mutableStateOf(false) }
@@ -386,9 +390,13 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         voicePanel = true
     }
     fun back() {
-        if (screen == "setup" && setupStage > 0) { setupStage--; return }
+        if (screen == "setup") {
+            val previous = setupPages.getOrNull(setupPages.indexOf(setupStep) - 1)
+            if (previous != null) { setupStep = previous; return }
+            appearanceModel.finishSetup()
+        }
         if (screen == "edit" && providerPreset != null) { providerPreset = null; navigate("setup"); return }
-        if (screen == "setup") appearanceModel.finishSetup()
+        if (screen == "backup" && setupBackup) { setupBackup = false; navigate("setup"); return }
         if (screen == "private") {
             if (privateEntries.isNotEmpty() || privateDraft.isNotBlank() || privateFiles.isNotEmpty() || privateBusy || privateImporting) confirmPrivateExit = true
             else finishPrivateChat()
@@ -596,19 +604,29 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                              } }, onDelete = { model.deleteProvider(it); screen = "providers" }, canDelete = editingProvider != null)
                          }
                      }
-                     "setup" -> SetupScreen(providers.isNotEmpty(), model, setupStage, { setupStage = it }, setupPreset, { setupPreset = it },
-                         onConfigure = { preset -> editingProvider = null; providerPreset = preset; navigate("edit") },
-                         onFinish = { preset ->
-                             appearanceModel.finishSetup()
-                             if (!busy && !importing && selected == null) model.toggleAgent(preset.agentEnabled)
-                             navigate(if (settingsParent) "settings" else "home")
-                         })
+                      "setup" -> SetupScreen(model, setupStep, setupPages, { setupStep = it }, setupDraft, { setupDraft = it },
+                          onConfigure = { preset -> editingProvider = null; providerPreset = preset; navigate("edit") },
+                          onPickModel = ::pickModel, onRestore = { setupBackup = true; navigate("backup") },
+                          onFinish = { completed ->
+                              appearanceModel.finishSetup()
+                              if (completed) {
+                                  val newProfile = setupDraft.profile(setupProfileId).takeIf { !setupRetake && SetupStep.FIRST_PROFILE in setupPages && profiles.isEmpty() }
+                                  model.applySetup(setupDraft.preset, newProfile)
+                              }
+                              if (completed && !settingsParent && !busy && !importing) openNewChat()
+                              else navigate(if (settingsParent) "settings" else "home")
+                          })
                       "settings" -> SettingsHub(bottomSpace = WorkspaceNavigationClearance) { target ->
                           settingsParent = true
-                          if (target == "setup") { setupStage = 0; setupPreset = SetupPreset.CHAT; providerPreset = null }
+                           if (target == "setup") {
+                               setupRetake = true
+                               setupStep = SetupStep.GOALS
+                               setupDraft = SetupDraft(fallbackPreset = model.setupMode())
+                               providerPreset = null
+                           }
                          if (target == "providers") configureProvider() else navigate(target)
                      }
-                    "backup" -> BackupMigrationScreen(model, onHistory)
+                     "backup" -> BackupMigrationScreen(model, onHistory.takeUnless { setupBackup })
                     "usage" -> UsageScreen(model)
                      "chat_settings" -> ChatSettingsScreen(model)
                      "voice_settings" -> VoiceSettingsScreen(model.voiceProviders, speech)

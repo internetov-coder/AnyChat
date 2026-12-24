@@ -1,6 +1,7 @@
 package com.anychat.app.nativeui
 
 import android.app.role.RoleManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -29,6 +30,15 @@ import androidx.compose.runtime.remember
 
 private data class SettingDestination(val route: String, val title: Int, val description: Int, val icon: ImageVector)
 
+internal fun assistantRoleIntent(context: Context): Intent {
+    val role = if (Build.VERSION.SDK_INT >= 29) context.getSystemService(RoleManager::class.java)?.let { manager ->
+        if (manager.isRoleAvailable(RoleManager.ROLE_ASSISTANT) && !manager.isRoleHeld(RoleManager.ROLE_ASSISTANT)) {
+            manager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)
+        } else null
+    } else null
+    return role ?: Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
+}
+
 @Composable
 internal fun SettingsHub(bottomSpace: Dp, onOpen: (String) -> Unit) {
     val context = LocalContext.current
@@ -42,7 +52,7 @@ internal fun SettingsHub(bottomSpace: Dp, onOpen: (String) -> Unit) {
         SettingDestination("usage", R.string.usage_title, R.string.usage_settings_summary, Icons.Default.Info),
         SettingDestination("backup", R.string.backup_migration, R.string.settings_backup_summary, Icons.Default.List),
         SettingDestination("about", R.string.anychat_about, R.string.anychat_about_summary, Icons.Default.Info),
-        SettingDestination("setup", R.string.setup_welcome, R.string.setup_welcome_detail, Icons.Default.Star),
+        SettingDestination("setup", R.string.setup_retake, R.string.setup_retake_detail, Icons.Default.Star),
     )
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomSpace),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -67,17 +77,13 @@ internal fun SettingsHub(bottomSpace: Dp, onOpen: (String) -> Unit) {
                 trailingContent = { IconButton(onClick = { onOpen(route) }) { Icon(Icons.Default.ArrowForward, stringResource(label)) } })
         }
         TextButton(onClick = {
-            val request = if (Build.VERSION.SDK_INT >= 29) {
-                context.getSystemService(RoleManager::class.java)?.takeIf { it.isRoleAvailable(RoleManager.ROLE_ASSISTANT) && !it.isRoleHeld(RoleManager.ROLE_ASSISTANT) }
-                    ?.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)
-            } else null
-            runCatching { roleRequest.launch(request ?: Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }
+            runCatching { roleRequest.launch(assistantRoleIntent(context)) }
         }) { Text(stringResource(R.string.system_assistant)) }
     }
 }
 
 @Composable
-internal fun BackupMigrationScreen(model: ConversationViewModel, onPreview: () -> Unit) {
+internal fun BackupMigrationScreen(model: ConversationViewModel, onPreview: (() -> Unit)?) {
     val state by model.legacyImport.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val exporting by model.backupExport.collectAsStateWithLifecycle()
@@ -121,7 +127,7 @@ internal fun BackupMigrationScreen(model: ConversationViewModel, onPreview: () -
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
-        FilledTonalButton(onClick = onPreview, enabled = !importing && !busy && !writing, modifier = Modifier.fillMaxWidth()) {
+        if (onPreview != null) FilledTonalButton(onClick = onPreview, enabled = !importing && !busy && !writing, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.imported_history))
         }
     }

@@ -5,31 +5,44 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
-
-internal enum class SetupPreset(val title: Int, val caption: Int, val agentEnabled: Boolean) {
-    CHAT(R.string.setup_chat_mode, R.string.setup_chat_detail, false),
-    ASSISTANT(R.string.setup_agent_mode, R.string.setup_agent_detail, true),
-}
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlin.math.absoluteValue
 
 internal enum class ProviderPreset(val label: String, val url: String, val format: ProviderFormat) {
     OPENAI("OpenAI", "https://api.openai.com/v1", ProviderFormat.OPENAI),
@@ -41,73 +54,248 @@ internal enum class ProviderPreset(val label: String, val url: String, val forma
     fun draft() = ProviderConfig(name = label, baseUrl = url, model = "", format = format.name)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun SetupScreen(hasProvider: Boolean, model: ConversationViewModel, stage: Int, onStage: (Int) -> Unit,
-    preset: SetupPreset, onPreset: (SetupPreset) -> Unit, onConfigure: (ProviderPreset) -> Unit, onFinish: (SetupPreset) -> Unit) {
+internal fun SetupScreen(
+    model: ConversationViewModel, step: SetupStep, steps: List<SetupStep>, onStep: (SetupStep) -> Unit,
+    draft: SetupDraft, onDraft: (SetupDraft) -> Unit, onConfigure: (ProviderPreset) -> Unit,
+    onPickModel: () -> Unit, onRestore: () -> Unit, onFinish: (Boolean) -> Unit,
+) {
     val context = LocalContext.current
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) model.setResponseNotifications(true)
+    val provider by model.provider.collectAsStateWithLifecycle()
+    val configuredProviders by model.providers.collectAsStateWithLifecycle()
+    val notifications by model.responseNotifications.collectAsStateWithLifecycle()
+    var hasMicrophone by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasMicrophone = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     }
-    Scaffold(bottomBar = {
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(onClick = { if (stage == 0) onFinish(preset) else onStage(stage - 1) }) {
-                Text(stringResource(if (stage == 0) R.string.setup_skip else R.string.back))
-            }
-            Button(onClick = { if (stage == 3) onFinish(preset) else onStage(stage + 1) }, Modifier.weight(1f)) {
-                Text(stringResource(if (stage == 3) R.string.setup_finish else R.string.setup_next))
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasMicrophone = it }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), model::setResponseNotifications)
+    val roleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
+    val page = steps.indexOf(step).coerceAtLeast(0)
+    val pager = rememberPagerState(initialPage = page) { steps.size }
+    val haptic = workspaceHaptic()
+    val currentSteps by rememberUpdatedState(steps)
+    val selectedStep by rememberUpdatedState(step)
+    val stepChanged by rememberUpdatedState(onStep)
+    LaunchedEffect(page, steps) {
+        if (page != pager.settledPage) pager.animateScrollToPage(page)
+    }
+    LaunchedEffect(pager) {
+        var dragFrom: SetupStep? = null
+        pager.interactionSource.interactions.collect { event ->
+            when (event) {
+                is DragInteraction.Start -> dragFrom = selectedStep
+                is DragInteraction.Cancel -> dragFrom = null
+                is DragInteraction.Stop -> {
+                    val origin = dragFrom
+                    dragFrom = null
+                    launch {
+                        snapshotFlow { !pager.isScrollInProgress }.first { it }
+                        val destination = currentSteps.getOrNull(pager.settledPage)
+                        if (origin != null && selectedStep == origin && destination != null && destination != origin) {
+                            haptic(HapticFeedbackType.SegmentTick)
+                            stepChanged(destination)
+                        }
+                    }
+                }
+                else -> Unit
             }
         }
-    }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).statusBarsPadding()) {
-            LinearProgressIndicator(progress = { (stage + 1) / 4f }, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp))
-            AnimatedContent(stage, Modifier.weight(1f), label = "First run", transitionSpec = {
-                val direction = if (targetState > initialState) 1 else -1
-                (fadeIn(tween(190)) + slideInHorizontally(tween(280)) { it * direction / 4 }) togetherWith
-                    (fadeOut(tween(140)) + slideOutHorizontally(tween(220)) { -it * direction / 6 })
-            }) { page ->
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (page == 0) AnyChatMark(128.dp, Modifier.align(Alignment.CenterHorizontally), lively = true)
-                    Text(stringResource(when (page) {
-                        0 -> R.string.setup_welcome
-                        1 -> R.string.setup_mode_title
-                        2 -> R.string.setup_provider_title
-                        else -> R.string.setup_permissions_title
-                    }), style = MaterialTheme.typography.headlineLarge)
-                    when (page) {
-                        0 -> Text(stringResource(R.string.setup_welcome_detail), style = MaterialTheme.typography.bodyLarge)
-                        1 -> SetupPreset.entries.forEach { option ->
-                            Surface(onClick = { onPreset(option) }, shape = MaterialTheme.shapes.extraLarge,
-                                color = if (preset == option) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                                modifier = Modifier.fillMaxWidth()) {
-                                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    RadioButton(preset == option, onClick = null)
-                                    Column {
-                                        Text(stringResource(option.title), style = MaterialTheme.typography.titleMedium)
-                                        Text(stringResource(option.caption), style = MaterialTheme.typography.bodyMedium)
-                                    }
+    }
+    fun go(index: Int) {
+        if (index !in steps.indices || pager.isScrollInProgress) return
+        haptic(HapticFeedbackType.SegmentTick)
+        onStep(steps[index])
+    }
+    val progress by animateFloatAsState((page + 1f) / steps.size, spring(stiffness = 420f), label = "Setup completion")
+    Box(Modifier.fillMaxSize()) {
+        SetupBackdrop { (pager.currentPage + pager.currentPageOffsetFraction) / (steps.size - 1).coerceAtLeast(1) }
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (page > 0) IconButton(onClick = { go(page - 1) }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+                }
+                Spacer(Modifier.weight(1f))
+                if (step != SetupStep.DONE) TextButton(onClick = {
+                    val providerPage = steps.indexOf(SetupStep.PROVIDER)
+                    if (providerPage > page && configuredProviders.isEmpty()) go(providerPage) else onFinish(false)
+                }, enabled = !pager.isScrollInProgress) { Text(stringResource(R.string.setup_skip)) }
+            }
+            HorizontalPager(
+                state = pager, modifier = Modifier.weight(1f), userScrollEnabled = page > 0,
+                key = { index -> steps[index].name },
+            ) { index ->
+                val destination = steps[index]
+                Column(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        val offset = (pager.currentPage + pager.currentPageOffsetFraction - index).coerceIn(-1f, 1f)
+                        alpha = 1f - .34f * offset.absoluteValue
+                        translationX = size.width * offset * .06f
+                    }.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    if (destination == SetupStep.WELCOME || destination == SetupStep.DONE) {
+                        AnyChatMark(if (destination == SetupStep.WELCOME) 120.dp else 88.dp, Modifier.align(Alignment.CenterHorizontally),
+                            profile = draft.profile("setup-preview"), lively = true)
+                    }
+                    Text(stringResource(destination.title), style = MaterialTheme.typography.headlineLarge)
+                    when (destination) {
+                        SetupStep.WELCOME -> SetupParagraph(R.string.setup_welcome_detail)
+                        SetupStep.ABOUT -> {
+                            SetupParagraph(R.string.setup_about_detail)
+                            OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.backup_migration)) }
+                        }
+                        SetupStep.GOALS -> {
+                            SetupParagraph(R.string.setup_goals_detail)
+                            SetupGoal.entries.forEach { choice -> SetupOption(choice.label, draft.hasGoal(choice)) { onDraft(draft.toggle(choice)) } }
+                        }
+                        SetupStep.EXPERIENCE -> {
+                            SetupParagraph(R.string.setup_experience_detail)
+                            SetupExperience.entries.forEach { choice -> SetupOption(choice.label, draft.hasExperience(choice)) { onDraft(draft.toggle(choice)) } }
+                        }
+                        SetupStep.PLACES -> {
+                            SetupParagraph(R.string.setup_places_detail)
+                            SetupPlace.entries.forEach { choice -> SetupOption(choice.label, draft.hasPlace(choice)) { onDraft(draft.toggle(choice)) } }
+                        }
+                        SetupStep.MODE -> Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SetupPreset.entries.forEach { choice ->
+                                SetupOption(choice.title, draft.preset == choice, choice.caption, single = true,
+                                    recommended = draft.recommendation == choice) { onDraft(draft.copy(chosen = choice)) }
+                            }
+                        }
+                        SetupStep.AGENTS -> {
+                            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                ProfileBadgeTone.entries.forEachIndexed { index, tone ->
+                                    val shape = ProfileBadgeShape.entries[index % ProfileBadgeShape.entries.size]
+                                    AnyChatMark(62.dp, profile = draft.copy(tone = tone, shape = shape).profile("preview-$index"), lively = true)
+                                }
+                            }
+                            SetupParagraph(R.string.setup_agents_detail)
+                        }
+                        SetupStep.ABILITIES -> {
+                            SetupParagraph(R.string.setup_abilities_detail)
+                            SetupInfo(R.string.file_library, R.string.setup_ability_files)
+                            SetupInfo(R.string.profile_memory, R.string.setup_ability_memory)
+                            SetupInfo(R.string.tasks, R.string.setup_ability_tasks)
+                        }
+                        SetupStep.PROVIDER -> {
+                            SetupParagraph(if (configuredProviders.isEmpty()) R.string.setup_provider_detail else R.string.setup_provider_ready)
+                            if (configuredProviders.isNotEmpty()) FilledTonalButton(onClick = onPickModel, modifier = Modifier.fillMaxWidth()) {
+                                Text(provider?.model?.takeIf { it.isNotBlank() } ?: stringResource(R.string.select_model))
+                            }
+                            ProviderPreset.entries.forEach { template ->
+                                OutlinedButton(onClick = { onConfigure(template) }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(template.label.ifBlank { stringResource(R.string.setup_provider_custom) })
                                 }
                             }
                         }
-                        2 -> {
-                            Text(stringResource(if (hasProvider) R.string.setup_provider_ready else R.string.setup_provider_detail), style = MaterialTheme.typography.bodyLarge)
-                            ProviderPreset.entries.forEach { provider ->
-                                FilledTonalButton(onClick = { onConfigure(provider) }, Modifier.fillMaxWidth()) {
-                                    Text(provider.label.ifBlank { stringResource(R.string.setup_provider_custom) })
-                                }
+                        SetupStep.ASSISTANT -> {
+                            SetupParagraph(R.string.setup_assistant_detail)
+                            FilledTonalButton(onClick = { runCatching { roleRequest.launch(assistantRoleIntent(context)) } }, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.system_assistant))
                             }
                         }
-                        else -> {
-                            Text(stringResource(R.string.setup_permissions_detail), style = MaterialTheme.typography.bodyLarge)
+                        SetupStep.PERMISSIONS -> {
+                            SetupParagraph(R.string.setup_permissions_detail)
                             FilledTonalButton(onClick = {
                                 if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                                     permission.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 } else model.setResponseNotifications(true)
-                            }) { Text(stringResource(R.string.response_notifications)) }
+                            }, enabled = !notifications, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.response_notifications)) }
+                            if (draft.wantsMicrophone) {
+                                SetupParagraph(R.string.setup_microphone_detail)
+                                FilledTonalButton(onClick = { microphone.launch(Manifest.permission.RECORD_AUDIO) }, enabled = !hasMicrophone,
+                                    modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.voice_input)) }
+                            }
+                        }
+                        SetupStep.FIRST_PROFILE -> SetupProfile(draft, onDraft)
+                        SetupStep.DONE -> {
+                            SetupParagraph(R.string.setup_done_detail)
+                            SetupInfo(draft.preset.title, draft.preset.caption)
                         }
                     }
                 }
             }
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    Button(onClick = { if (page == steps.lastIndex) onFinish(true) else go(page + 1) },
+                        enabled = !pager.isScrollInProgress, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(if (page == steps.lastIndex) R.string.setup_finish else R.string.setup_next))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupBackdrop(progress: () -> Float) {
+    val scheme = MaterialTheme.colorScheme
+    Canvas(Modifier.fillMaxSize()) {
+        val travel = progress().coerceIn(0f, 1f)
+        val center = Offset(size.width * (.12f + .72f * travel), size.height * (.19f + .12f * travel))
+        drawRect(Brush.radialGradient(listOf(scheme.primaryContainer.copy(alpha = .77f), Color.Transparent), center = center,
+            radius = size.maxDimension * .55f))
+        val second = Offset(size.width * (.95f - travel * .78f), size.height * .83f)
+        drawRect(Brush.radialGradient(listOf(scheme.tertiaryContainer.copy(alpha = .56f), Color.Transparent), center = second,
+            radius = size.maxDimension * .48f))
+    }
+}
+
+@Composable
+private fun SetupParagraph(text: Int) = Text(stringResource(text), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+@Composable
+private fun SetupOption(title: Int, selected: Boolean, caption: Int? = null, single: Boolean = false, recommended: Boolean = false, onClick: () -> Unit) {
+    val haptic = workspaceHaptic()
+    val select = { haptic(HapticFeedbackType.SegmentTick); onClick() }
+    val action = if (single) Modifier.selectable(selected, role = Role.RadioButton, onClick = select)
+        else Modifier.toggleable(selected, role = Role.Checkbox, onValueChange = { select() })
+    Surface(color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = if (selected) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().then(action).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (single) RadioButton(selected, onClick = null) else Checkbox(selected, onCheckedChange = null)
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+                caption?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+                if (recommended) Text(stringResource(R.string.setup_recommended), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupInfo(title: Int, detail: Int) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
+            Column {
+                Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(detail), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColumnScope.SetupProfile(draft: SetupDraft, onDraft: (SetupDraft) -> Unit) {
+    AnyChatMark(104.dp, Modifier.align(Alignment.CenterHorizontally), profile = draft.profile("setup-preview"), lively = true)
+    SetupParagraph(R.string.setup_first_profile_detail)
+    OutlinedTextField(draft.profileName, { onDraft(draft.copy(profileName = it.take(80))) },
+        label = { Text(stringResource(R.string.profile_name)) }, placeholder = { Text("Pebble") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ProfileBadgeShape.entries.forEach { shape ->
+            FilterChip(draft.shape == shape, { onDraft(draft.copy(shape = shape)) }, label = { Text(stringResource(shape.label)) })
+        }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ProfileBadgeTone.entries.forEach { tone ->
+            FilterChip(draft.tone == tone, { onDraft(draft.copy(tone = tone)) }, label = { Text(stringResource(tone.label)) })
         }
     }
 }
