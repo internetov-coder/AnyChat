@@ -12,8 +12,8 @@ android {
         applicationId = "com.anychat.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 44
-        versionName = "1.0.3-native.33"
+        versionCode = 45
+        versionName = "1.0.3-native.34"
     }
 
     buildTypes {

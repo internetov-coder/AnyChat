@@ -498,4 +498,5 @@
         <item quantity="other">%d actions</item>
     </plurals>
     <string name="quote_message">Quote in draft</string>
+    <string name="profile_prompt_variables">Prompt variables: {agent_name}, {date}, {time}, {weekday}, {timezone}, {locale}, {android}, {device}, {battery}.</string>
 </resources>

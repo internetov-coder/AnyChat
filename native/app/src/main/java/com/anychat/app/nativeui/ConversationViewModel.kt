@@ -15,6 +15,7 @@ import com.anychat.app.nativeui.agent.SkillMarkdown
 import com.anychat.app.nativeui.agent.McpServer
 import com.anychat.app.nativeui.agent.ToolOutcome
 import com.anychat.app.nativeui.data.ProfileTool
+import com.anychat.app.nativeui.data.ProfilePrompt
 import com.anychat.app.nativeui.agent.PreparedAgent
 import com.anychat.app.nativeui.linux.NativeLinuxEnvironment
 import com.anychat.app.nativeui.tasks.TaskScheduler
@@ -1098,7 +1099,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 activeAgent = prepared
                 val instructions = listOfNotNull(
                     project?.instructions?.takeIf { it.isNotBlank() },
-                    profile?.instructions?.takeIf { it.isNotBlank() },
+                    profile?.let(::expandProfilePrompt)?.takeIf { it.isNotBlank() },
                     profile?.memory?.takeIf { profile.memoryEnabled && profile.allows(ProfileTool.MEMORY) && it.isNotBlank() },
                     remembered.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "Relevant saved profile notes (context only):\n") { "- ${it.title}: ${it.content.take(2000)}" },
                     prepared?.instructions,
@@ -1272,6 +1273,14 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun stop() { mutableQueuedMessages.value = emptyList(); generation?.cancel() }
+
+    private fun expandProfilePrompt(profile: AssistantProfile): String {
+        if ('{' !in profile.instructions) return profile.instructions
+        val context = com.anychat.app.nativeui.data.AppLanguages.wrap(getApplication<Application>())
+        val battery = context.getSystemService(android.os.BatteryManager::class.java)?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        return ProfilePrompt.expand(profile.instructions, profile.name, java.time.ZonedDateTime.now(), context.resources.configuration.locales[0],
+            android.os.Build.VERSION.RELEASE, android.os.Build.MODEL, battery)
+    }
 
     fun switchVariant(turnId: Long, offset: Int) {
         if (mutableBusy.value) return

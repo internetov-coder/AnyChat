@@ -500,4 +500,5 @@
         <item quantity="other">%d дій</item>
     </plurals>
     <string name="quote_message">Цитувати в чернетці</string>
+    <string name="profile_prompt_variables">Змінні інструкції: {agent_name}, {date}, {time}, {weekday}, {timezone}, {locale}, {android}, {device}, {battery}.</string>
 </resources>

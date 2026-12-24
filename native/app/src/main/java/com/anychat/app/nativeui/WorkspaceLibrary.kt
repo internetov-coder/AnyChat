@@ -255,8 +255,9 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
                     }
                     OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.profile_name)) },
                         modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(instructions, { instructions = it }, label = { Text(stringResource(R.string.profile_instructions)) },
-                        modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8)
+                     OutlinedTextField(instructions, { instructions = it }, label = { Text(stringResource(R.string.profile_instructions)) },
+                         modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8)
+                     Text(stringResource(R.string.profile_prompt_variables), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.profile_memory_enabled), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         Switch(memoryEnabled, { memoryEnabled = it })

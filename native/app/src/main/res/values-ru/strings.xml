@@ -500,4 +500,5 @@
         <item quantity="other">%d действий</item>
     </plurals>
     <string name="quote_message">Цитировать в черновике</string>
+    <string name="profile_prompt_variables">Переменные инструкции: {agent_name}, {date}, {time}, {weekday}, {timezone}, {locale}, {android}, {device}, {battery}.</string>
 </resources>
