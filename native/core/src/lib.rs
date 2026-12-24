@@ -1,6 +1,8 @@
 use jni::{objects::{JClass, JDoubleArray, JString}, sys::{jdouble, jdoubleArray, jint}, JNIEnv};
 use std::{collections::HashMap, f64::consts::{E, PI}, ptr};
 
+mod http;
+
 #[derive(Debug)]
 enum Expr {
     Value(f64), Variable(String), Neg(Box<Expr>),

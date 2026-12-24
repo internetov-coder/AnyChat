@@ -40,25 +40,35 @@ jobs:
           mkdir -p "$(dirname "$target")"
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$target"
           test -s "$target"
-      - name: Test and compile Rust math kernel
+      - name: Test and compile Rust core and HTTP transport
         shell: bash
         run: |
           set -euo pipefail
-          rustup toolchain install 1.85.0 --profile minimal
-          rustup target add --toolchain 1.85.0 aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-          cargo +1.85.0 test --manifest-path native/core/Cargo.toml
+          rustup toolchain install 1.92.0 --profile minimal
+          rustup target add --toolchain 1.92.0 aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          cargo +1.92.0 test --manifest-path native/core/Cargo.toml
+          cargo +1.92.0 build --manifest-path native/core/Cargo.toml
           bin="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android24-clang"
           export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$bin/armv7a-linux-androideabi24-clang"
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$bin/x86_64-linux-android24-clang"
+          export CC_aarch64_linux_android="$bin/aarch64-linux-android24-clang"
+          export CC_armv7_linux_androideabi="$bin/armv7a-linux-androideabi24-clang"
+          export CC_x86_64_linux_android="$bin/x86_64-linux-android24-clang"
+          export AR_aarch64_linux_android="$bin/llvm-ar"
+          export AR_armv7_linux_androideabi="$bin/llvm-ar"
+          export AR_x86_64_linux_android="$bin/llvm-ar"
+          export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
           for pair in aarch64-linux-android:arm64-v8a armv7-linux-androideabi:armeabi-v7a x86_64-linux-android:x86_64; do
             target="${pair%%:*}"
             abi="${pair##*:}"
-            cargo +1.85.0 build --release --manifest-path native/core/Cargo.toml --target "$target"
+            cargo +1.92.0 build --release --manifest-path native/core/Cargo.toml --target "$target"
             mkdir -p "native/app/src/main/jniLibs/$abi"
             cp "native/core/target/$target/release/libanychat_math.so" "native/app/src/main/jniLibs/$abi/"
           done
       - name: Test and lint
+        env:
+          ANYCHAT_RUST_HTTP_LIBRARY: ${{ github.workspace }}/native/core/target/debug/libanychat_math.so
         run: gradle -p native :app:testDebugUnitTest :app:lintDebug --no-daemon
       - name: Build standalone preview
         run: gradle -p native :app:assembleDebug --no-daemon
@@ -79,4 +89,5 @@ jobs:
             native/app/build/reports/tests/
             native/app/build/reports/lint-results-debug.*
             native/app/schemas/
+            native/core/Cargo.lock
           if-no-files-found: ignore

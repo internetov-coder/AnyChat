@@ -14,7 +14,6 @@ import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -24,23 +23,14 @@ import java.io.File
 import okhttp3.Response
 import okhttp3.ResponseBody
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 data class GeneratedImage(val bytes: ByteArray, val model: String?, val usage: TokenUsage)
 
 class ProviderApi {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .retryOnConnectionFailure(false)
-        .build()
-    private val catalogClient = client.newBuilder().callTimeout(35, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
-    private val imageClient = client.newBuilder().callTimeout(240, TimeUnit.SECONDS).readTimeout(210, TimeUnit.SECONDS).writeTimeout(90, TimeUnit.SECONDS).build()
+    private val catalogClient = HttpProfile.CATALOG
+    private val imageClient = HttpProfile.IMAGE
 
     suspend fun models(provider: ProviderConfig, key: String): List<CatalogModel> {
         val request = request(provider, key, endpoint(provider, "models"))
@@ -284,9 +274,9 @@ class ProviderApi {
         return builder.build()
     }
 
-    private suspend fun <T> execute(request: Request, key: String, transport: OkHttpClient = client, decode: (Response) -> T): T =
+    private suspend fun <T> execute(request: Request, key: String, transport: HttpProfile = HttpProfile.CHAT, decode: (Response) -> T): T =
         suspendCancellableCoroutine { continuation ->
-            val call = transport.newCall(request)
+            val call = HttpTransport.newCall(request, transport)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {

@@ -1,6 +1,8 @@
 package com.anychat.app.nativeui.agent
 
 import com.anychat.app.nativeui.network.SseDecoder
+import com.anychat.app.nativeui.network.HttpTransport
+import com.anychat.app.nativeui.network.HttpProfile
 import com.anychat.app.nativeui.network.obj
 import com.anychat.app.nativeui.network.str
 import com.google.gson.JsonObject
@@ -10,19 +12,15 @@ import kotlinx.coroutines.withTimeout
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 /** Legacy MCP SSE session; POST targets must remain on the configured origin. */
 internal class LegacySseTransport(private val endpoint: HttpUrl, private val key: String, private val http: AgentHttp) {
-    private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS).followRedirects(false).followSslRedirects(false).build()
     private val target = CompletableDeferred<HttpUrl>()
     private val pending = ConcurrentHashMap<String, CompletableDeferred<JsonObject>>()
     private var stream: Call? = null
@@ -32,7 +30,7 @@ internal class LegacySseTransport(private val endpoint: HttpUrl, private val key
         val request = Request.Builder().url(endpoint).header("Accept", "text/event-stream").apply {
             if (key.isNotBlank()) header("Authorization", "Bearer $key")
         }.get().build()
-        stream = client.newCall(request).also { call ->
+        stream = HttpTransport.newCall(request, HttpProfile.EVENTS).also { call ->
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) { close() }
 

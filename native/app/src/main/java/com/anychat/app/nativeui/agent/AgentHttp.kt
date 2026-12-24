@@ -1,29 +1,26 @@
 package com.anychat.app.nativeui.agent
 
 import com.anychat.app.nativeui.network.SseDecoder
+import com.anychat.app.nativeui.network.HttpTransport
+import com.anychat.app.nativeui.network.HttpProfile
 import com.anychat.app.nativeui.network.obj
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 internal data class AgentHttpResult(val json: JsonObject?, val sessionId: String?)
 
 internal class AgentHttp {
-    private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
-        .callTimeout(25, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
-
     suspend fun execute(request: Request, rpcId: String? = null): AgentHttpResult =
         suspendCancellableCoroutine { continuation ->
-            val call = client.newCall(request)
+            val call = HttpTransport.newCall(request, HttpProfile.AGENT)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {

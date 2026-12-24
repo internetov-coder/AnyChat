@@ -28,10 +28,10 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
+import com.anychat.app.nativeui.network.HttpTransport
+import com.anychat.app.nativeui.network.HttpProfile
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import java.util.concurrent.TimeUnit
 import kotlin.math.round
 import kotlin.coroutines.resume
 
@@ -276,9 +276,6 @@ private fun UiRenderer(node: UiNode, values: Map<String, String>, change: (Strin
     }
 }
 
-private val imageClient = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
-    .followRedirects(false).followSslRedirects(false).build()
-
 private val galleryCache = object : android.util.LruCache<String, android.graphics.Bitmap>(8 * 1024 * 1024) {
     override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.byteCount
 }
@@ -292,7 +289,7 @@ private fun GalleryImage(url: String, label: String) {
         if (attempt == 0) return@produceState
         val cached = galleryCache.get(url)
         val bitmap = cached ?: kotlinx.coroutines.suspendCancellableCoroutine<android.graphics.Bitmap?> { continuation ->
-            val call = imageClient.newCall(Request.Builder().url(url).build())
+            val call = HttpTransport.newCall(Request.Builder().url(url).build(), HttpProfile.GALLERY)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : okhttp3.Callback {
                 override fun onFailure(call: okhttp3.Call, e: java.io.IOException) { if (continuation.isActive) continuation.resume(null) }
