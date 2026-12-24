@@ -673,4 +673,8 @@
     <string name="profile_shape_round_triangle">Заокруглений трикутник</string>
     <string name="profile_shape_crescent">Півмісяць</string>
     <string name="profile_shape_wavy">Хвиля</string>
+    <string name="files_media_section">Медіа</string>
+    <string name="files_folders_section">Папки</string>
+    <string name="files_all_files">Усі файли</string>
+    <string name="files_media_empty">Створених зображень ще немає</string>
 </resources>

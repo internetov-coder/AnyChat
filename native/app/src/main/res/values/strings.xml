@@ -671,4 +671,8 @@
     <string name="profile_shape_round_triangle">Rounded triangle</string>
     <string name="profile_shape_crescent">Crescent</string>
     <string name="profile_shape_wavy">Wavy</string>
+    <string name="files_media_section">Media</string>
+    <string name="files_folders_section">Folders</string>
+    <string name="files_all_files">All files</string>
+    <string name="files_media_empty">No generated images yet</string>
 </resources>

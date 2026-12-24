@@ -17,6 +17,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -240,7 +241,7 @@ internal fun ChatHistoryScreen(
             })
         } else Modifier
         LazyColumn(state = state, modifier = Modifier.weight(1f).then(dragSelect),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomSpace), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomSpace), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (included.isEmpty() && !pendingSearch) item {
                 Text(stringResource(when {
                     term.isNotEmpty() || projectFilter != null || folderFilter != null -> R.string.no_results
@@ -254,9 +255,7 @@ internal fun ChatHistoryScreen(
                     Text(stringResource(label), Modifier.padding(start = 12.dp, top = if (groupIndex == 0) 12.dp else 24.dp, bottom = 10.dp),
                         style = MaterialTheme.typography.labelLarge, color = colors.primary)
                 }
-                itemsIndexed(group, key = { _, chat -> chat.id }) { index, chat ->
-                    val top = if (index == 0) 28.dp else 10.dp
-                    val bottom = if (index == group.lastIndex) 28.dp else 10.dp
+                items(group, key = { chat -> chat.id }) { chat ->
                     val date = Date(chat.updatedAt)
                     val result = previews[chat.id].takeIf { visibleQuery == resolvedQuery }
                     val rawPreview = result?.preview
@@ -266,7 +265,7 @@ internal fun ChatHistoryScreen(
                             else text.lineSequence().map { it.trim().trimStart('#', '>', '*', '`').trim() }.firstOrNull { it.isNotEmpty() }
                         }?.takeIf { it.isNotEmpty() }
                     }
-                    val shape = RoundedCornerShape(top, top, bottom, bottom)
+                    val shape = RoundedCornerShape(28.dp)
                     val archive = { onArchive(setOf(chat.id)) }
                     val trash = { onTrash(setOf(chat.id)) }
                     val restore = { onRestore(setOf(chat.id)) }

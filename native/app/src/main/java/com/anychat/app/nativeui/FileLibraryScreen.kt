@@ -11,8 +11,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
@@ -88,9 +90,42 @@ internal fun FileLibraryScreen(model: ConversationViewModel, canAttach: Boolean,
     }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.file_library), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            FilledTonalButton(onClick = { showRevisions = true }) { Text(stringResource(R.string.file_revisions)) }
+        Text(stringResource(R.string.files_media_section), Modifier.padding(start = 22.dp, top = 10.dp, bottom = 4.dp),
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        if (generated.isEmpty()) {
+            Text(stringResource(R.string.files_media_empty), Modifier.padding(horizontal = 22.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            generated.take(12).forEach { file -> AttachmentCard(file, modifier = Modifier.width(156.dp)) }
+        }
+        Text(stringResource(R.string.files_folders_section), Modifier.padding(start = 22.dp, top = 8.dp, bottom = 4.dp),
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Surface(onClick = { filter = LibraryFilter.ALL; marking = emptySet() }, shape = RoundedCornerShape(26.dp, 26.dp, 8.dp, 8.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(40.dp)) {
+                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.List, null) }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.files_all_files), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.library_empty), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            Surface(onClick = { showRevisions = true }, shape = RoundedCornerShape(8.dp, 8.dp, 26.dp, 26.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(40.dp)) {
+                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Edit, null) }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.file_revisions), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.file_revisions_empty), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
         TextField(query, { query = it; marking = emptySet() }, singleLine = true, placeholder = { Text(stringResource(R.string.library_search)) },
             leadingIcon = { Icon(Icons.Default.Search, null) }, shape = CircleShape,

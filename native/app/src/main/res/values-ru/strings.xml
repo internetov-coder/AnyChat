@@ -673,4 +673,8 @@
     <string name="profile_shape_round_triangle">Скруглённый треугольник</string>
     <string name="profile_shape_crescent">Полумесяц</string>
     <string name="profile_shape_wavy">Волна</string>
+    <string name="files_media_section">Медиа</string>
+    <string name="files_folders_section">Папки</string>
+    <string name="files_all_files">Все файлы</string>
+    <string name="files_media_empty">Созданных изображений пока нет</string>
 </resources>
