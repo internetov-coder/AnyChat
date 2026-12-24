@@ -56,6 +56,12 @@ internal fun FileLibraryScreen(model: ConversationViewModel, canAttach: Boolean,
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.ALL) }
     var marking by remember { mutableStateOf(emptySet<String>()) }
+    var showRevisions by rememberSaveable { mutableStateOf(false) }
+    if (showRevisions) {
+        BackHandler { showRevisions = false }
+        FileRevisionsScreen(model, bottomSpace) { showRevisions = false }
+        return
+    }
     val shown = remember(files, generated, filter, query) {
         (generated.asSequence() + files.asSequence()).filter { filter.matches(it) && it.name.contains(query.trim(), ignoreCase = true) }
             .distinctBy { it.path to it.name }.toList()
@@ -82,6 +88,10 @@ internal fun FileLibraryScreen(model: ConversationViewModel, canAttach: Boolean,
     }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.file_library), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            FilledTonalButton(onClick = { showRevisions = true }) { Text(stringResource(R.string.file_revisions)) }
+        }
         TextField(query, { query = it; marking = emptySet() }, singleLine = true, placeholder = { Text(stringResource(R.string.library_search)) },
             leadingIcon = { Icon(Icons.Default.Search, null) }, shape = CircleShape,
             colors = TextFieldDefaults.colors(focusedContainerColor = colors.surfaceContainerHighest, unfocusedContainerColor = colors.surfaceContainerHighest,

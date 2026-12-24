@@ -184,6 +184,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     }
     val turns = remember(loadedTurns, selected) { loadedTurns.filter { it.conversationId == selected } }
     val busy by model.busy.collectAsStateWithLifecycle()
+    val activeChats by model.activeChatIds.collectAsStateWithLifecycle()
     val latestSpeechTurn = turns.firstOrNull { it.role == "assistant" && !it.imageRequest }
     LaunchedEffect(busy, latestSpeechTurn?.id, latestSpeechTurn?.status, requestedPlayback, speech.available, autoSpeech) {
         val answer = latestSpeechTurn
@@ -292,9 +293,20 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         if (!inPrivateFlow && !privateBusy) {
             when {
                 request == "tasks" -> navigate("tasks")
-                request == "new_chat" && !busy && !importing -> { model.openChat(null); imageMode = false; navigate("chat") }
+                request == "new_chat" && !importing -> { model.openChat(null); imageMode = false; navigate("chat") }
                 request == "private_chat" && !busy && !importing -> openPrivateChat()
                 request == "voice_chat" -> { imageMode = false; navigate("chat") }
+                request == "floating_prompt" -> {
+                    if (!busy && !importing) {
+                        model.openChat(null)
+                        model.consumeFloatingPrompt()?.let { prompt ->
+                            val existing = model.draft.value.takeIf { it.isNotBlank() }
+                            model.updateDraft(listOfNotNull(existing, prompt).joinToString("\n\n"))
+                        }
+                        imageMode = false
+                        navigate("chat")
+                    }
+                }
                 request == "system_assist" -> {
                     if (!busy && !importing) model.openChat(null)
                     imageMode = false
@@ -367,6 +379,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             WorkspaceNotice.ATTACHMENT_UNSUPPORTED -> R.string.attachment_unsupported
             WorkspaceNotice.IMAGE_MODE_ATTACHMENT_ERROR -> R.string.image_edit_only_images
             WorkspaceNotice.ROOT_UNAVAILABLE -> R.string.root_unavailable
+            WorkspaceNotice.FILE_REVERTED -> R.string.file_reverted
+            WorkspaceNotice.FILE_REVERT_CONFLICT -> R.string.file_revert_conflict
         })
     }
     LaunchedEffect(noticeText) {
@@ -582,14 +596,14 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          onClear = { markedChats = emptySet() }, onSelectAll = { markedChats = it },
                          onToggle = { id -> focus.clearFocus(); markedChats = if (id in markedChats) markedChats - id else markedChats + id },
                          onOpen = { chat, turnId ->
-                             if (chat.id == selected || (!busy && !importing)) {
+                             if (chat.id == selected || !importing) {
                                  if (chat.id != selected) imageMode = false
                                  model.openChat(chat.id)
                                   pendingSearchTurn = turnId
                                   navigate("chat")
                               }
                          },
-                         activeChat = selected,
+                         activeChat = selected, activeChats = activeChats,
                          onRename = { renameChat = it }, onAssign = { assignChat = it }, onExport = ::export,
                          onArchive = { ids -> model.archiveChats(ids, historySection == HistorySection.CHATS); markedChats = emptySet() },
                          onTrash = { ids -> model.trashChats(ids); markedChats = emptySet() },
@@ -837,7 +851,7 @@ private fun HistoryActions(section: HistorySection, close: () -> Unit, onArchive
 }
 
 @Composable
-internal fun HistoryChatRow(chat: Conversation, enabled: Boolean, actionsEnabled: Boolean, section: HistorySection,
+internal fun HistoryChatRow(chat: Conversation, enabled: Boolean, actionsEnabled: Boolean, section: HistorySection, running: Boolean = false,
     title: AnnotatedString, preview: AnnotatedString?, timestamp: String, shape: Shape,
     selectionMode: Boolean, checked: Boolean, onToggle: () -> Unit, onOpen: () -> Unit) {
     Surface(
@@ -863,6 +877,7 @@ internal fun HistoryChatRow(chat: Conversation, enabled: Boolean, actionsEnabled
                     subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
+                if (running) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                 Text(timestamp, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 84.dp))
             }

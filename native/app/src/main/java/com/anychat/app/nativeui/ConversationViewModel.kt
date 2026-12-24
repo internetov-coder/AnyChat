@@ -15,6 +15,7 @@ import com.anychat.app.nativeui.agent.SkillMarkdown
 import com.anychat.app.nativeui.agent.McpServer
 import com.anychat.app.nativeui.agent.ToolOutcome
 import com.anychat.app.nativeui.agent.AgentImageTool
+import com.anychat.app.nativeui.agent.AgentRevisionContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.anychat.app.nativeui.data.ProfileTool
@@ -22,6 +23,7 @@ import com.anychat.app.nativeui.data.ProfilePrompt
 import com.anychat.app.nativeui.data.BackupSection
 import com.anychat.app.nativeui.data.sectionCounts
 import com.anychat.app.nativeui.data.SavedQueuedMessage
+import com.anychat.app.nativeui.data.PendingRun
 import com.anychat.app.nativeui.data.SemanticMemory
 import com.anychat.app.nativeui.agent.PreparedAgent
 import com.anychat.app.nativeui.linux.NativeLinuxEnvironment
@@ -82,7 +84,7 @@ import java.io.File
 import java.util.UUID
 
 data class CatalogState(val loading: Boolean = false, val models: List<CatalogModel> = emptyList(), val failed: Boolean = false, val providerId: String? = null)
-enum class WorkspaceNotice { PROVIDER_SAVED, INVALID_PROVIDER, PROVIDER_DELETED, IMAGE_SAVED, SAVE_FAILED, PROJECT_SAVED, PROFILE_SAVED, CHAT_EXPORTED, ATTACHMENT_FAILED, ATTACHMENT_TOO_LARGE, ATTACHMENT_UNSUPPORTED, IMAGE_MODE_ATTACHMENT_ERROR, ROOT_UNAVAILABLE }
+enum class WorkspaceNotice { PROVIDER_SAVED, INVALID_PROVIDER, PROVIDER_DELETED, IMAGE_SAVED, SAVE_FAILED, PROJECT_SAVED, PROFILE_SAVED, CHAT_EXPORTED, ATTACHMENT_FAILED, ATTACHMENT_TOO_LARGE, ATTACHMENT_UNSUPPORTED, IMAGE_MODE_ATTACHMENT_ERROR, ROOT_UNAVAILABLE, FILE_REVERTED, FILE_REVERT_CONFLICT }
 internal data class LegacyImportUiState(val state: ImportState = ImportState.IDLE, val result: LegacyMigrationResult? = null)
 data class LinuxUiState(val installed: Boolean = false, val size: Long? = null, val working: Boolean = false, val output: String = "")
 data class LiveTurn(val id: Long, val text: String = "", val reasoning: String = "", val usage: TokenUsage = TokenUsage(),
@@ -120,7 +122,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     private var foreground = true
     private val mutableResponseNotifications = MutableStateFlow(prefs.getBoolean("response_notifications", false))
     val responseNotifications = mutableResponseNotifications.asStateFlow()
-    private var notificationRun: ResponseNotifications.Run? = null
+    private fun notificationRunForCurrent(): ResponseNotifications.Run? = session(selected.value).notificationRun
     fun setAppForeground(value: Boolean) { foreground = value; if (value) maybeEmptyTrash(); refreshActiveResponseNotification() }
     fun setResponseNotifications(value: Boolean) {
         mutableResponseNotifications.value = value
@@ -130,13 +132,15 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private fun refreshActiveResponseNotification() {
-        val run = notificationRun ?: return
+        val run = notificationRunForCurrent() ?: return
         val context = getApplication<Application>()
         if (mutableResponseNotifications.value) {
             if (foreground) { ResponseNotifications.hideActive(context, run); ResponseNotifications.keepRunning(context, run) }
             ResponseNotifications.updateQuestionState(context, run, agentQuestion.value != null, background = !foreground)
         } else ResponseNotifications.hideActive(context, run)
     }
+    internal fun consumeFloatingPrompt(): String? = FloatingAssistant.consumePrompt(getApplication())
+
     fun openNotificationChat(id: String) {
         viewModelScope.launch {
             if (dao.conversation(id)?.let { it.trashedAt == null } == true) openChat(id)
@@ -546,23 +550,57 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    private val mutableBusy = MutableStateFlow(false)
-    val busy = mutableBusy.asStateFlow()
-    private val mutableLive = MutableStateFlow<LiveTurn?>(null)
-    val live = mutableLive.asStateFlow()
+    private class ChatSession(var id: String?) {
+        val busy = MutableStateFlow(false)
+        val live = MutableStateFlow<LiveTurn?>(null)
+        var generation: Job? = null
+        var queueJob: Job? = null
+        var queuePaused = true
+        var queueInsertPending = false
+        var notificationRun: ResponseNotifications.Run? = null
+    }
+    private val sessions = mutableMapOf<String?, ChatSession>()
+    private val mutableActiveChats = MutableStateFlow<Set<String>>(emptySet())
+    val activeChatIds = mutableActiveChats.asStateFlow()
+    private fun markActive(owner: ChatSession) { owner.id?.let { id -> mutableActiveChats.value = mutableActiveChats.value + id } }
+    private fun session(id: String? = selected.value): ChatSession = synchronized(sessions) {
+        sessions.getOrPut(id) { ChatSession(id) }
+    }
+    private fun moveSession(from: String?, to: String?) {
+        if (from == to) return
+        synchronized(sessions) {
+            val old = sessions.remove(from) ?: return
+            old.id = to
+            sessions[to] = old
+        }
+    }
+    private val mutableBusy get() = session().busy
+    val busy: StateFlow<Boolean> = selected.flatMapLatest { id -> session(id).busy }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    private val mutableLive get() = session().live
+    val live: StateFlow<LiveTurn?> = selected.flatMapLatest { id -> session(id).live }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     private val mutableCatalog = MutableStateFlow(CatalogState())
     val catalog = mutableCatalog.asStateFlow()
     private val mutableNotice = MutableStateFlow<WorkspaceNotice?>(null)
     val notice = mutableNotice.asStateFlow()
-    private var generation: Job? = null
+    private var generation: Job?
+        get() = session().generation
+        set(value) { session().generation = value }
     internal val queuedMessages = selected.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else dao.observeQueuedMessages(id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    private var queueJob: Job? = null
-    private var queuePaused = true
-    private var queueInsertPending = false
+    private var queueJob: Job?
+        get() = session().queueJob
+        set(value) { session().queueJob = value }
+    private var queuePaused: Boolean
+        get() = session().queuePaused
+        set(value) { session().queuePaused = value }
+    private var queueInsertPending: Boolean
+        get() = session().queueInsertPending
+        set(value) { session().queueInsertPending = value }
 
     internal fun queueMessage(text: String) {
-        val run = notificationRun ?: return
+        val run = notificationRunForCurrent() ?: return
         val prompt = text.trim()
         if (selected.value != run.chatId || !mutableBusy.value || prompt.isBlank() || prompt.length > 32_000 || queuePaused || queueInsertPending) return
         queueInsertPending = true
@@ -614,12 +652,14 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    private fun onGenerationComplete(job: Job) {
+    private fun onGenerationComplete(owner: ChatSession, job: Job) {
         job.invokeOnCompletion { error ->
             viewModelScope.launch {
-                mutableLive.value = null
-                mutableBusy.value = false
-                if (error !is CancellationException && !queuePaused) drainQueuedMessages()
+                owner.live.value = null
+                owner.busy.value = false
+                owner.generation = null
+                owner.id?.let { id -> mutableActiveChats.value = mutableActiveChats.value - id }
+                if (error !is CancellationException && !owner.queuePaused && owner.id != null && owner.id == selected.value) drainQueuedMessages()
             }
         }
     }
@@ -640,8 +680,11 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch { agentQuestion.collect { refreshActiveResponseNotification() } }
         viewModelScope.launch { importingAttachments.collect { if (!it && !queuePaused) drainQueuedMessages() } }
         viewModelScope.launch {
-            dao.recoverInterruptedTurns()
+            val resumable = runCatching { dao.pendingRuns() }.getOrDefault(emptyList())
+            val keep = resumable.map { it.turnId }
+            if (keep.isEmpty()) dao.recoverInterruptedTurns() else dao.recoverInterruptedTurnsExcept(keep)
             agent.recoverInterrupted()
+            for (run in resumable) resumePendingRun(run)
             val initialId = selected.value
             val initialRevision = modelSelectionRevision
             if (initialId == null) restoreNewChatPreference(initialRevision)
@@ -655,6 +698,34 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     openChat(null)
                 }
             }
+        }
+    }
+
+    private fun resumePendingRun(run: PendingRun) {
+        viewModelScope.launch {
+            val chat = dao.conversation(run.chatId)?.takeIf { it.trashedAt == null }
+            val turn = dao.turn(run.turnId)?.takeIf { it.status == "streaming" && it.conversationId == run.chatId }
+            val config = chat?.providerId?.let { dao.provider(it) }
+            if (chat == null || turn == null || config == null) {
+                runCatching { dao.deletePendingRun(run.chatId) }
+                return@launch
+            }
+            val owner = session(chat.id)
+            if (owner.busy.value) return@launch
+            owner.busy.value = true
+            owner.queuePaused = true
+            markActive(owner)
+            val job = viewModelScope.launch {
+                try {
+                    generate(owner, turn, config, run.prompt)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    runCatching { dao.deletePendingRun(run.chatId) }
+                }
+            }
+            owner.generation = job
+            onGenerationComplete(owner, job)
         }
     }
 
@@ -674,15 +745,16 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun openChat(id: String?) {
-        if (mutableBusy.value || selected.value == id) return
+        if (selected.value == id) return
         if (id != null && conversations.value.any { it.id == id && it.trashedAt != null }) return
-        queuePaused = true
         val revision = ++modelSelectionRevision
         val previous = selected.value
+        session(previous).queuePaused = true
         val previousDraft = mutableDraft.value
         draftJob?.cancel()
         pageSize.value = 80
         selected.value = id
+        session(id).queuePaused = true
         mutableAgentEnabled.value = prefs.getBoolean(agentKey(id), false)
         val cached = conversations.value.firstOrNull { it.id == id }
         mutableDraft.value = if (id == null) prefs.getString("new_draft", "").orEmpty() else cached?.draft.orEmpty()
@@ -760,6 +832,21 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         mutableDefaultProfileId.value = id
         prefs.edit().putString("profile", id).apply()
         if (selected.value == null) chooseProfile(id)
+    }
+
+    val fileRevisions = agent.dao.observeRevisions().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun revertFileRevision(id: String) {
+        viewModelScope.launch {
+            try {
+                agent.revertRevision(id)
+                mutableNotice.value = WorkspaceNotice.FILE_REVERTED
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                mutableNotice.value = if (failure.message?.contains("changed since") == true) WorkspaceNotice.FILE_REVERT_CONFLICT else WorkspaceNotice.SAVE_FAILED
+            }
+        }
     }
 
     fun profileMemories(id: String) = dao.observeMemories(id)
@@ -1097,9 +1184,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         val fromQueue = queued != null
         val config = provider.value ?: return false
         val prompt = input.trim()
+        val owner = session(selected.value)
         val key = draftKey(selected.value)
         val files = if (fromQueue) emptyList() else stagedAttachments.value.filter { it.draftKey == key }
-        if ((prompt.isBlank() && files.isEmpty()) || (!image && config.model.isBlank()) || mutableBusy.value || mutableImporting.value) return false
+        if ((prompt.isBlank() && files.isEmpty()) || (!image && config.model.isBlank()) || owner.busy.value || mutableImporting.value) return false
         if (image && (files.any { it.kind != "image" } || files.size > 4 || prompt.isBlank())) {
             mutableNotice.value = WorkspaceNotice.IMAGE_MODE_ATTACHMENT_ERROR
             return false
@@ -1109,8 +1197,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             return false
         }
         if (image && !config.wireFormat.supportsImageGeneration) return false
-        mutableBusy.value = true
-        generation = viewModelScope.launch {
+        owner.busy.value = true
+        markActive(owner)
+        val job = viewModelScope.launch {
             var inheritedImage: StoredAttachment? = null
             try {
                 val chatId = selected.value
@@ -1131,7 +1220,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     val latest = if (existing != null) dao.conversation(conversation.id)?.takeIf { it.trashedAt == null } ?: return@withTransaction null
                         else conversation.copy(folderId = mutableFolderFilter.value?.takeIf { dao.hasFolder(it) })
                     val actualPrompt = if (queued == null) prompt else {
-                        if (queuePaused) return@withTransaction null
+                        if (owner.queuePaused) return@withTransaction null
                         val latestQueued = dao.firstQueuedMessage(conversation.id)?.takeIf { it.id == queued.id } ?: return@withTransaction null
                         if (dao.deleteQueuedMessage(queued.id, conversation.id) != 1) return@withTransaction null
                         latestQueued.text
@@ -1146,40 +1235,47 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     pending.copy(id = dao.insertTurn(pending)) to actualPrompt
                 } ?: return@launch
                 val (assistant, sentPrompt) = prepared
+                val previousId = selected.value
                 selected.value = conversation.id
+                moveSession(previousId, conversation.id)
                 prefs.edit().putString("conversation", conversation.id).putBoolean(agentKey(conversation.id), mutableAgentEnabled.value).remove("new_draft").apply()
-                generate(assistant, config, sentPrompt)
+                dao.savePendingRun(PendingRun(conversation.id, assistant.id, sentPrompt, image, size))
+                markActive(owner)
+                generate(owner, assistant, config, sentPrompt)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (fromQueue) queuePaused = true
+                if (fromQueue) owner.queuePaused = true
                 mutableNotice.value = WorkspaceNotice.SAVE_FAILED
             } finally {
                 withContext(NonCancellable) {
                     inheritedImage?.let { file ->
                         if (dao.attachment(file.id) == null) withContext(Dispatchers.IO) { attachmentStore.delete(file.path) }
                     }
-                    runCatching { dao.recoverInterruptedTurns() }
                 }
             }
-        }.also(::onGenerationComplete)
+        }
+        owner.generation = job
+        onGenerationComplete(owner, job)
         return true
     }
 
     fun retry(turnId: Long) {
         val config = provider.value ?: return
-        if (mutableBusy.value) return
-        queuePaused = false
-        mutableBusy.value = true
-        generation = viewModelScope.launch {
+        val owner = session(selected.value)
+        if (owner.busy.value) return
+        owner.queuePaused = false
+        owner.busy.value = true
+        markActive(owner)
+        val job = viewModelScope.launch {
             try {
-                val id = selected.value ?: return@launch
+                val id = owner.id ?: selected.value ?: return@launch
                 val history = dao.turns(id)
                 val old = history.firstOrNull { it.id == turnId && it.role == "assistant" } ?: return@launch
                 val source = history.lastOrNull { it.id < old.id && it.role == "user" } ?: return@launch
                 val prompt = source.content
                 if (history.lastOrNull()?.id != old.id) {
-                    generateFork(source, config, prompt)
+                    generateFork(source, config, prompt, owner)
                     return@launch
                 }
                 if (old.imageRequest && !config.wireFormat.supportsImageGeneration) return@launch
@@ -1192,38 +1288,41 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     dao.updateTurn(next)
                     next
                 }
-                generate(pending, config, prompt)
+                dao.savePendingRun(PendingRun(id, pending.id, prompt, pending.imageRequest, pending.imageSize))
+                generate(owner, pending, config, prompt)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 mutableNotice.value = WorkspaceNotice.SAVE_FAILED
-            } finally {
-                withContext(NonCancellable) { runCatching { dao.recoverInterruptedTurns() } }
             }
-        }.also(::onGenerationComplete)
+        }
+        owner.generation = job
+        onGenerationComplete(owner, job)
     }
 
     fun forkMessage(turnId: Long, edited: String) {
         val config = provider.value ?: return
         val prompt = edited.trim()
-        if (mutableBusy.value || prompt.isBlank()) return
-        queuePaused = false
-        mutableBusy.value = true
-        generation = viewModelScope.launch {
+        val owner = session(selected.value)
+        if (owner.busy.value || prompt.isBlank()) return
+        owner.queuePaused = false
+        owner.busy.value = true
+        markActive(owner)
+        val job = viewModelScope.launch {
             try {
                 val source = dao.turn(turnId)?.takeIf { it.role == "user" && it.conversationId == selected.value } ?: return@launch
-                generateFork(source, config, prompt)
+                generateFork(source, config, prompt, owner)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 mutableNotice.value = WorkspaceNotice.SAVE_FAILED
-            } finally {
-                withContext(NonCancellable) { runCatching { dao.recoverInterruptedTurns() } }
             }
-        }.also(::onGenerationComplete)
+        }
+        owner.generation = job
+        onGenerationComplete(owner, job)
     }
 
-    private suspend fun generateFork(source: Turn, config: ProviderConfig, prompt: String) {
+    private suspend fun generateFork(source: Turn, config: ProviderConfig, prompt: String, owner: ChatSession) {
         if (source.imageRequest && !config.wireFormat.supportsImageGeneration) return
         if (!source.imageRequest && config.model.isBlank()) return
         val original = dao.conversation(source.conversationId) ?: return
@@ -1264,21 +1363,25 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             throw failure
         }
         pageSize.value = 80
+        val previousId = selected.value
         selected.value = branch.id
+        moveSession(previousId, branch.id)
         mutableDraft.value = ""
         prefs.edit().putString("conversation", branch.id).putBoolean(agentKey(branch.id), mutableAgentEnabled.value).apply()
-        generate(pending, config, prompt)
+        dao.savePendingRun(PendingRun(branch.id, pending.id, prompt, pending.imageRequest, pending.imageSize))
+        markActive(owner)
+        generate(owner, pending, config, prompt)
     }
 
-    private suspend fun generate(pending: Turn, config: ProviderConfig, prompt: String) {
+    private suspend fun generate(owner: ChatSession, pending: Turn, config: ProviderConfig, prompt: String) {
         val job = kotlinx.coroutines.currentCoroutineContext()[Job]
         val run = ResponseNotifications.start(pending.conversationId) {
-            queuePaused = true
+            owner.queuePaused = true
             job?.cancel()
         }
-        notificationRun = run
+        owner.notificationRun = run
         refreshActiveResponseNotification()
-        var collector = ResponseCollector(pending.id, mutableLive, config.wireFormat)
+        var collector = ResponseCollector(pending.id, owner.live, config.wireFormat)
         var activeAgent: PreparedAgent? = null
         var result = pending
         var status = "complete"
@@ -1300,7 +1403,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val project = conversation?.projectId?.let { dao.project(it) }
                 val profile = conversation?.profileId?.let { dao.profile(it) }
                 val options = GenerationOptions(profile?.temperature, profile?.maxOutputTokens)
-                val enabled = mutableAgentEnabled.value
+                val enabled = prefs.getBoolean(agentKey(pending.conversationId), false)
                 val remembered = profile?.let { memoryRepository.recall(it, prompt, config, mutableEmbeddingModels.value[it.id]) }.orEmpty()
                 val imageProvider = if (enabled && config.toolCallsSupported != false) {
                     val available = providers.value.filter { it.wireFormat.supportsImageGeneration && it.imageModel.isNotBlank() }
@@ -1330,7 +1433,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         }
                     }
                 }
-                val prepared = if (enabled) agent.prepare(prompt, config.toolCallsSupported != false, profile, memoryRepository, imageTool) else null
+                val prepared = if (enabled) agent.prepare(prompt, config.toolCallsSupported != false, profile, memoryRepository, imageTool,
+                    AgentRevisionContext(pending.conversationId, pending.id)) else null
                 activeAgent = prepared
                 val instructions = listOfNotNull(
                     project?.instructions?.takeIf { it.isNotBlank() },
@@ -1433,14 +1537,14 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         context.clear()
                         context.addAll(bounded.messages)
                     }
-                    collector = ResponseCollector(pending.id, mutableLive, config.wireFormat, accumulated, lastRequestUsage, contextTrimmed)
+                    collector = ResponseCollector(pending.id, owner.live, config.wireFormat, accumulated, lastRequestUsage, contextTrimmed)
                     val messages = addTrimmedContextNotice(context, contextTrimmed)
                     val calls = try {
                         api.chat(config, key, messages, prepared?.definitions.orEmpty(), options, collector::accept)
                     } catch (failure: ProviderFailure) {
                         if (!collector.canRetry(failure)) throw failure
                         delay(1_500)
-                        collector = ResponseCollector(pending.id, mutableLive, config.wireFormat, accumulated, lastRequestUsage, contextTrimmed)
+                        collector = ResponseCollector(pending.id, owner.live, config.wireFormat, accumulated, lastRequestUsage, contextTrimmed)
                         api.chat(config, key, messages, prepared?.definitions.orEmpty(), options, collector::accept)
                     }
                     val snapshot = collector.snapshot()
@@ -1453,8 +1557,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     val record = AgentStep(pending.conversationId, pending.id, pending.variantIndex, step,
                         snapshot.reasoning, snapshot.text, agent.saveJson(calls), "[]", encodeReplay(replay), contextSource(config))
                     agent.dao.saveStep(record)
-                    collector = ResponseCollector(pending.id, mutableLive, config.wireFormat, accumulated, lastRequestUsage, contextTrimmed)
-                    mutableLive.value = collector.snapshot()
+                    collector = ResponseCollector(pending.id, owner.live, config.wireFormat, accumulated, lastRequestUsage, contextTrimmed)
+                    owner.live.value = collector.snapshot()
                     val results = try {
                         coroutineScope { calls.map { call -> async { prepared.execute(call) } }.awaitAll() }
                     } catch (cancelled: CancellationException) {
@@ -1490,7 +1594,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             result = result.copy(error = "other|")
         } finally {
             ResponseNotifications.finish(getApplication<Application>(), run)
-            if (notificationRun === run) notificationRun = null
+            if (owner.notificationRun === run) owner.notificationRun = null
             activeAgent?.close?.invoke()
             val snapshot = collector.snapshot()
             result = result.copy(
@@ -1503,6 +1607,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 contextTrimmed = if (!pending.imageRequest) contextTrimmed else null,
             )
             withContext(NonCancellable) {
+                runCatching { dao.deletePendingRun(pending.conversationId) }
                 db.withTransaction {
                     dao.updateTurn(result)
                     if (result.variantCount > 1) dao.saveVariant(AnswerVariant.from(result))
@@ -1515,7 +1620,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun stop() { queuePaused = true; generation?.cancel() }
+    fun stop() { session().queuePaused = true; session().generation?.cancel() }
 
     private fun expandProfilePrompt(profile: AssistantProfile): String {
         if ('{' !in profile.instructions) return profile.instructions

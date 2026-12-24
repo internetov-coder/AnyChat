@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.Path
@@ -40,6 +41,12 @@ import kotlin.math.sqrt
 
 internal enum class ProfileBadgeShape(val label: Int) {
     DEFAULT(R.string.profile_shape_soft), ROUND(R.string.profile_shape_round), TILE(R.string.profile_shape_tile),
+    OVAL(R.string.profile_shape_oval), PILL(R.string.profile_shape_pill), DIAMOND(R.string.profile_shape_diamond),
+    HEXAGON(R.string.profile_shape_hexagon), OCTAGON(R.string.profile_shape_octagon), PENTAGON(R.string.profile_shape_pentagon),
+    SHIELD(R.string.profile_shape_shield), LEAF(R.string.profile_shape_leaf), DROP(R.string.profile_shape_drop),
+    STAR(R.string.profile_shape_star), BURST(R.string.profile_shape_burst), FLOWER(R.string.profile_shape_flower),
+    CLOUD(R.string.profile_shape_cloud), ARCH(R.string.profile_shape_arch), CROSS(R.string.profile_shape_cross),
+    BLOB(R.string.profile_shape_blob), GEM(R.string.profile_shape_gem), TULIP(R.string.profile_shape_tulip),
 }
 
 internal enum class ProfileBadgeTone(val label: Int) {
@@ -122,6 +129,53 @@ internal fun AnyChatMark(size: Dp, modifier: Modifier = Modifier, profile: Assis
                     }
                     ProfileBadgeShape.ROUND -> drawCircle(fill, radius = 15f, center = Offset(17f, 17f))
                     ProfileBadgeShape.TILE -> drawRoundRect(fill, Offset(2f, 2f), Size(30f, 30f), CornerRadius(7f))
+                    ProfileBadgeShape.OVAL -> drawOval(fill, Offset(1f, 5f), Size(32f, 24f))
+                    ProfileBadgeShape.PILL -> drawRoundRect(fill, Offset(1f, 8f), Size(32f, 18f), CornerRadius(9f))
+                    ProfileBadgeShape.DIAMOND -> drawPath(badgePolygon(4, 15.5f, 0f, round = 2.5f), fill)
+                    ProfileBadgeShape.HEXAGON -> drawPath(badgePolygon(6, 15.5f, 0f), fill)
+                    ProfileBadgeShape.OCTAGON -> drawPath(badgePolygon(8, 15.5f, 22.5f), fill)
+                    ProfileBadgeShape.PENTAGON -> drawPath(badgePolygon(5, 15.5f, -90f), fill)
+                    ProfileBadgeShape.SHIELD -> drawPath(badgePath(Path().apply {
+                        moveTo(5f, 4f); lineTo(17f, 1.5f); lineTo(29f, 4f); lineTo(28f, 17f)
+                        cubicTo(27f, 24f, 22f, 29.5f, 17f, 32.5f); cubicTo(12f, 29.5f, 7f, 24f, 6f, 17f); close()
+                    }), fill)
+                    ProfileBadgeShape.LEAF -> drawPath(badgePath(Path().apply {
+                        moveTo(4f, 29f); cubicTo(4f, 12f, 12f, 3f, 30f, 4f); cubicTo(30f, 20f, 22f, 29f, 4f, 29f); close()
+                    }), fill)
+                    ProfileBadgeShape.DROP -> drawPath(badgePath(Path().apply {
+                        moveTo(17f, 1.5f); cubicTo(23f, 10f, 30f, 15f, 29f, 22f); cubicTo(28f, 28f, 23f, 32f, 17f, 32f)
+                        cubicTo(11f, 32f, 6f, 28f, 5f, 22f); cubicTo(4f, 15f, 11f, 10f, 17f, 1.5f); close()
+                    }), fill)
+                    ProfileBadgeShape.STAR -> drawPath(badgeStar(5, 15.5f, 7.2f), fill)
+                    ProfileBadgeShape.BURST -> drawPath(badgeStar(12, 15.5f, 10.2f), fill)
+                    ProfileBadgeShape.FLOWER -> {
+                        for (index in 0 until 6) {
+                            val angle = Math.toRadians(index * 60.0)
+                            drawCircle(fill, 7.3f, Offset(17f + 8.2f * cos(angle).toFloat(), 17f + 8.2f * sin(angle).toFloat()))
+                        }
+                        drawCircle(fill, 10.5f, Offset(17f, 17f))
+                    }
+                    ProfileBadgeShape.CLOUD -> {
+                        drawCircle(fill, 8.5f, Offset(11f, 13.5f)); drawCircle(fill, 7.5f, Offset(21f, 11.5f))
+                        drawCircle(fill, 8.5f, Offset(25.5f, 20f)); drawCircle(fill, 8f, Offset(14f, 23.5f))
+                        drawRoundRect(fill, Offset(5f, 12f), Size(24f, 17f), CornerRadius(8.5f))
+                    }
+                    ProfileBadgeShape.ARCH -> drawPath(badgePath(Path().apply {
+                        moveTo(3f, 31f); lineTo(3f, 16f); cubicTo(3f, 8f, 9f, 3f, 17f, 3f); cubicTo(25f, 3f, 31f, 8f, 31f, 16f)
+                        lineTo(31f, 31f); close()
+                    }), fill)
+                    ProfileBadgeShape.CROSS -> {
+                        drawRoundRect(fill, Offset(11.5f, 2f), Size(11f, 30f), CornerRadius(5f))
+                        drawRoundRect(fill, Offset(2f, 11.5f), Size(30f, 11f), CornerRadius(5f))
+                    }
+                    ProfileBadgeShape.BLOB -> drawPath(badgeStarRounded(7, 15.5f, 9.2f), fill)
+                    ProfileBadgeShape.GEM -> drawPath(badgePath(Path().apply {
+                        moveTo(9f, 3f); lineTo(25f, 3f); lineTo(32f, 13f); lineTo(17f, 32f); lineTo(2f, 13f); close()
+                    }), fill)
+                    ProfileBadgeShape.TULIP -> {
+                        drawRoundRect(fill, Offset(11f, 14f), Size(12f, 18f), CornerRadius(6f))
+                        drawCircle(fill, 6f, Offset(11f, 10f)); drawCircle(fill, 6f, Offset(23f, 10f)); drawCircle(fill, 7f, Offset(17f, 8f))
+                    }
                 }
                 val eyes = blink.value
                 val looking = gaze + swing * .9f * wake
@@ -131,4 +185,47 @@ internal fun AnyChatMark(size: Dp, modifier: Modifier = Modifier, profile: Assis
             }
         }
     }
+}
+
+
+private fun badgePath(path: Path) = path
+
+private fun DrawScope.badgePolygon(sides: Int, radius: Float, startDegrees: Float, round: Float = 0f): Path {
+    val path = Path()
+    val points = List(sides) { index ->
+        val angle = Math.toRadians(startDegrees + index * 360.0 / sides)
+        Offset(17f + radius * cos(angle).toFloat(), 17f + radius * sin(angle).toFloat())
+    }
+    path.moveTo(points[0].x, points[0].y)
+    points.drop(1).forEach { path.lineTo(it.x, it.y) }
+    path.close()
+    return path
+}
+
+private fun DrawScope.badgeStar(points: Int, outer: Float, inner: Float): Path {
+    val path = Path()
+    for (index in 0 until points * 2) {
+        val radius = if (index % 2 == 0) outer else inner
+        val angle = Math.toRadians(-90.0 + index * 180.0 / points)
+        val x = 17f + radius * cos(angle).toFloat()
+        val y = 17f + radius * sin(angle).toFloat()
+        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    return path
+}
+
+private fun DrawScope.badgeStarRounded(lobes: Int, outer: Float, inner: Float): Path {
+    val path = Path()
+    val samples = lobes * 8
+    for (index in 0 until samples) {
+        val angle = Math.toRadians(index * 360.0 / samples)
+        val wave = (cos(lobes * angle).toFloat() + 1f) / 2f
+        val radius = inner + (outer - inner) * wave
+        val x = 17f + radius * cos(angle).toFloat()
+        val y = 17f + radius * sin(angle).toFloat()
+        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    return path
 }

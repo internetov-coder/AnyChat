@@ -60,6 +60,13 @@ data class ChatFolder(@PrimaryKey val id: String = UUID.randomUUID().toString(),
     parentColumns = ["id"], childColumns = ["chatId"], onDelete = ForeignKey.CASCADE)], indices = [Index("chatId")])
 data class SavedQueuedMessage(@PrimaryKey val id: String, val chatId: String, val text: String, val position: Long)
 
+@Entity(tableName = "pending_runs", foreignKeys = [ForeignKey(entity = Conversation::class,
+    parentColumns = ["id"], childColumns = ["chatId"], onDelete = ForeignKey.CASCADE)], indices = [Index("chatId")])
+data class PendingRun(
+    @PrimaryKey val chatId: String, val turnId: Long, val prompt: String,
+    val imageRequest: Boolean = false, val imageSize: String = "", val createdAt: Long = System.currentTimeMillis(),
+)
+
 data class HistoryPreview(val conversationId: String, val preview: String?, val matchId: Long?)
 
 @Entity(tableName = "chat_projects")
@@ -387,6 +394,13 @@ interface ConversationDao {
     @Update suspend fun updateTurn(turn: Turn)
     @Query("UPDATE turns SET status = 'stopped' WHERE status = 'streaming'")
     suspend fun recoverInterruptedTurns()
+    @Query("UPDATE turns SET status = 'stopped' WHERE status = 'streaming' AND id NOT IN (:keep)")
+    suspend fun recoverInterruptedTurnsExcept(keep: List<Long>)
+    @Query("SELECT * FROM pending_runs ORDER BY createdAt")
+    suspend fun pendingRuns(): List<PendingRun>
+    @Upsert suspend fun savePendingRun(run: PendingRun)
+    @Query("DELETE FROM pending_runs WHERE chatId = :chatId")
+    suspend fun deletePendingRun(chatId: String)
 
     @Query("SELECT * FROM turns WHERE id = :id") suspend fun turn(id: Long): Turn?
     @Query("SELECT * FROM turns WHERE conversationId = :id ORDER BY id DESC LIMIT 1")
@@ -446,7 +460,7 @@ interface ConversationDao {
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class, ChatFolder::class, SavedQueuedMessage::class], version = 18, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class, ChatFolder::class, SavedQueuedMessage::class, PendingRun::class], version = 19, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -589,8 +603,14 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE assistant_profiles ADD COLUMN speechVoice TEXT")
             }
         }
+        private val migration18To19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS pending_runs (chatId TEXT NOT NULL PRIMARY KEY, turnId INTEGER NOT NULL, prompt TEXT NOT NULL, imageRequest INTEGER NOT NULL, imageSize TEXT NOT NULL, createdAt INTEGER NOT NULL, FOREIGN KEY(chatId) REFERENCES conversations(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_pending_runs_chatId ON pending_runs(chatId)")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14, migration14To15, migration15To16, migration16To17, migration17To18).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14, migration14To15, migration15To16, migration16To17, migration17To18, migration18To19).build()
     }
 }

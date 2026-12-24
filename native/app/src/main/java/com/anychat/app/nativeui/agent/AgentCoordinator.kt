@@ -29,6 +29,7 @@ internal class PreparedAgent(
 )
 
 internal data class AgentImageTool(val destination: String, val availableReference: Boolean, val run: suspend (String, String, Boolean) -> String)
+internal data class AgentRevisionContext(val conversationId: String, val turnId: Long)
 
 internal class AgentCoordinator(private val context: Context) {
     private val database = AgentDatabase.open(context)
@@ -121,7 +122,8 @@ internal class AgentCoordinator(private val context: Context) {
     }
 
     suspend fun prepare(prompt: String, toolsAllowed: Boolean, profile: AssistantProfile? = null,
-                        memory: ProfileMemoryRepository? = null, imageTool: AgentImageTool? = null): PreparedAgent {
+                        memory: ProfileMemoryRepository? = null, imageTool: AgentImageTool? = null,
+                        revisionContext: AgentRevisionContext? = null): PreparedAgent {
         fun allows(tool: ProfileTool) = profile?.allows(tool) != false
         val skills = if (allows(ProfileTool.SKILLS)) dao.activeSkills().take(24) else emptyList()
         val settings = dao.preferences() ?: AgentPreferences()
@@ -283,7 +285,11 @@ internal class AgentCoordinator(private val context: Context) {
                     val content = args.str("content") ?: error("Missing content")
                     val before = files.beforeWrite(path, content)
                     val preview = if (before != null) "--- Previous: $path\n" + before.take(12_000) + "\n+++ Proposed: $path\n" + content.take(12_000) else null
-                    if (confirm("Workspace · $path", call, preview)) ToolOutcome(call.id, call.name, files.write(path, content, before))
+                    if (confirm("Workspace · $path", call, preview)) {
+                        val outcome = files.write(path, content, before)
+                        recordRevision(path, before, content, revisionContext)
+                        ToolOutcome(call.id, call.name, outcome)
+                    }
                     else ToolOutcome(call.id, call.name, "User declined the file change", failed = true)
                 }
                 register(ToolDefinition("make_directory", "Create a directory in the selected workspace after user confirmation.", stringSchema("path"))) { call, args ->
@@ -293,7 +299,12 @@ internal class AgentCoordinator(private val context: Context) {
                 }
                 register(ToolDefinition("delete_file", "Delete a file or an empty directory in the selected workspace after user confirmation.", stringSchema("path"))) { call, args ->
                     val path = args.str("path") ?: error("Missing path")
-                    if (confirm("Workspace · delete", call)) ToolOutcome(call.id, call.name, files.delete(path))
+                    val before = files.textOrNull(path)
+                    if (confirm("Workspace · delete", call, before?.take(12_000))) {
+                        val outcome = files.delete(path)
+                        if (before != null) recordRevision(path, before, null, revisionContext)
+                        ToolOutcome(call.id, call.name, outcome)
+                    }
                     else ToolOutcome(call.id, call.name, "User declined", failed = true)
                 }
             }
@@ -340,6 +351,24 @@ internal class AgentCoordinator(private val context: Context) {
                 ToolOutcome(call.id, call.name, "Tool failed or unavailable", failed = true)
             }
         }, close = { clients.forEach { it.close() } })
+    }
+
+    private suspend fun recordRevision(path: String, before: String?, after: String?, revisionContext: AgentRevisionContext?) {
+        runCatching {
+            dao.saveRevision(FileRevision(path = path, before = before, after = after,
+                conversationId = revisionContext?.conversationId, turnId = revisionContext?.turnId))
+        }
+    }
+
+    suspend fun revertRevision(id: String): String {
+        val revision = dao.revision(id) ?: error("Revision unavailable")
+        val settings = dao.preferences() ?: AgentPreferences()
+        val uri = settings.workspaceUri ?: error("Workspace unavailable")
+        val files = WorkspaceFiles(context, uri)
+        val result = files.restore(revision.path, revision.after, revision.before)
+        runCatching { dao.saveRevision(FileRevision(path = revision.path, before = revision.after, after = revision.before,
+            conversationId = revision.conversationId, turnId = revision.turnId)) }
+        return result
     }
 
     private fun connection(server: McpServer, key: String, distro: String): McpConnection =

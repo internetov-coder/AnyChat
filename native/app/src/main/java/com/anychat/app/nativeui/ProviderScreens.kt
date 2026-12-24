@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -156,6 +157,9 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
     val providers by model.providers.collectAsStateWithLifecycle()
     val current by model.provider.collectAsStateWithLifecycle()
     val catalog by model.catalog.collectAsStateWithLifecycle()
+    val profiles by model.profiles.collectAsStateWithLifecycle()
+    val activeProfile by model.activeProfileId.collectAsStateWithLifecycle()
+    var pickerTab by rememberSaveable { mutableStateOf(0) }
     var search by rememberSaveable { mutableStateOf("") }
     var imageSelection by rememberSaveable { mutableStateOf(initialImageSelection) }
     var showAll by rememberSaveable(current?.id, imageSelection) { mutableStateOf(false) }
@@ -185,8 +189,48 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).padding(horizontal = 16.dp).navigationBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val showAgents = applyToConversation
+            if (showAgents) PrimaryTabRow(selectedTabIndex = pickerTab, containerColor = androidx.compose.ui.graphics.Color.Transparent) {
+                Tab(selected = pickerTab == 0, onClick = { pickerTab = 0 }, text = { Text(stringResource(R.string.chat_models)) })
+                Tab(selected = pickerTab == 1, onClick = { pickerTab = 1 }, text = { Text(stringResource(R.string.picker_agents)) })
+            }
+            if (showAgents && pickerTab == 1) {
+                LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp)) {
+                    item {
+                        Surface(onClick = { model.chooseProfile(null); onDismiss() }, shape = MaterialTheme.shapes.extraLarge,
+                            color = if (activeProfile == null) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                AnyChatMark(40.dp)
+                                Text(stringResource(R.string.default_profile), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                                RadioButton(activeProfile == null, null)
+                            }
+                        }
+                    }
+                    items(profiles, key = { it.id }) { profile ->
+                        val selected = profile.id == activeProfile
+                        Surface(onClick = { model.chooseProfile(profile.id); onDismiss() }, shape = MaterialTheme.shapes.extraLarge,
+                            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                AnyChatMark(40.dp, profile = profile)
+                                Column(Modifier.weight(1f)) {
+                                    Text(profile.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (profile.preferredModel.isNotBlank()) Text(profile.preferredModel, style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                RadioButton(selected, null)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                return@ModalBottomSheet
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.select_model), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.models_count, catalog.models.size), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                 IconButton(onClick = { model.loadModels(force = true) }, enabled = !catalog.loading) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh_models)) }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -203,7 +247,9 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                     label = { Text(stringResource(R.string.image_models), maxLines = 1, overflow = TextOverflow.Ellipsis) })
             }
             OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.search_models)) },
-                singleLine = true, modifier = Modifier.fillMaxWidth(), shape = CircleShape)
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                singleLine = true, modifier = Modifier.fillMaxWidth(), shape = CircleShape,
+                colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = showAll, onClick = { showAll = !showAll }, label = { Text(stringResource(R.string.all_models)) })
                 FilterChip(selected = visionOnly, onClick = { visionOnly = !visionOnly }, label = { Text(stringResource(R.string.model_vision_supported)) })
@@ -211,6 +257,17 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 if (current?.wireFormat?.supportsImageGeneration == true) {
                     FilterChip(selected = imageOutputOnly, onClick = { imageOutputOnly = !imageOutputOnly },
                         label = { Text(stringResource(R.string.model_image_output_filter)) })
+                }
+            }
+            val levels = remember(current) { current?.let { com.anychat.app.nativeui.network.reasoningLevels(it) }.orEmpty() }
+            if (levels.isNotEmpty() || current?.reasoningEffort?.isNotBlank() == true) {
+                Text(stringResource(R.string.reasoning_effort), style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("").plus(levels).distinct().forEach { level ->
+                        val selected = current?.reasoningEffort.orEmpty() == level
+                        FilterChip(selected = selected, onClick = { model.setEffort(level) },
+                            label = { Text(effortLabel(level), maxLines = 1) })
+                    }
                 }
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -35,6 +35,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.anychat.app.nativeui.data.BackupSection
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -61,6 +63,8 @@ private val settingsGroups = listOf(
             listOf(R.string.theme, R.string.accent_color, R.string.dynamic_colors, R.string.app_language, R.string.appearance_haptics)),
         SettingDestination("chat_settings", R.string.chat_settings, Icons.Default.Notifications, R.string.chat_settings_summary,
             listOf(R.string.chat_header_style, R.string.chat_context_display, R.string.response_notifications, R.string.swipe_start, R.string.swipe_end, R.string.trash_auto_empty)),
+        SettingDestination("floating", R.string.settings_overlay, Icons.Default.Star, R.string.settings_overlay_summary,
+            listOf(R.string.overlay_panel, R.string.floating_hint)),
         SettingDestination("voice_settings", R.string.voice_settings, Icons.Default.PlayArrow, R.string.voice_provider_detail,
             listOf(R.string.voice_input, R.string.voice_preview, R.string.voice_auto_title)),
     )),
@@ -95,6 +99,14 @@ internal fun SettingsHub(bottomSpace: Dp, query: String, onQuery: (String) -> Un
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val roleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
+    val overlayPermission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
+    var pendingOverlay by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (pendingOverlay && FloatingAssistant.allowed(context)) {
+            pendingOverlay = false
+            FloatingAssistant.show(context)
+        }
+    }
     val listState = rememberLazyListState()
     val searching = query.isNotBlank()
     LaunchedEffect(searching) { if (searching) listState.scrollToItem(0) }
@@ -120,6 +132,13 @@ internal fun SettingsHub(bottomSpace: Dp, query: String, onQuery: (String) -> Un
         focus.clearFocus()
         keyboard?.hide()
         if (route == "system_assistant") runCatching { roleRequest.launch(assistantRoleIntent(context)) }
+        else if (route == "floating") {
+            if (FloatingAssistant.allowed(context)) FloatingAssistant.show(context)
+            else {
+                pendingOverlay = true
+                runCatching { overlayPermission.launch(FloatingAssistant.permissionIntent(context)) }
+            }
+        }
         else onOpen(route)
     }
     Column(Modifier.fillMaxSize()) {

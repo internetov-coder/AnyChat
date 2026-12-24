@@ -241,16 +241,37 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
                         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             AnyChatMark(68.dp, profile = profile.copy(badgeShape = shape, badgeTone = tone), working = animateBadge)
                             TextButton(onClick = { animateBadge = !animateBadge }) { Text(stringResource(R.string.profile_badge_preview)) }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                ProfileBadgeShape.entries.forEach { option ->
-                                    FilterChip(selected = (shape ?: ProfileBadgeShape.DEFAULT.name) == option.name, onClick = { shape = option.name },
-                                        label = { Text(stringResource(option.label)) })
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                ProfileBadgeShape.entries.chunked(6).forEach { row ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        row.forEach { option ->
+                                            val selected = (shape ?: ProfileBadgeShape.DEFAULT.name) == option.name
+                                            Surface(onClick = { shape = option.name }, shape = androidx.compose.foundation.shape.CircleShape,
+                                                color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                border = if (selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                                                modifier = Modifier.size(44.dp)) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    AnyChatMark(32.dp, profile = profile.copy(badgeShape = option.name, badgeTone = tone))
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                            }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                ProfileBadgeTone.entries.forEach { option ->
-                                    FilterChip(selected = (tone ?: ProfileBadgeTone.DEFAULT.name) == option.name, onClick = { tone = option.name },
-                                        label = { Text(stringResource(option.label)) })
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    ProfileBadgeTone.entries.forEach { option ->
+                                        val selected = (tone ?: ProfileBadgeTone.DEFAULT.name) == option.name
+                                        Surface(onClick = { tone = option.name }, shape = androidx.compose.foundation.shape.CircleShape,
+                                            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            modifier = Modifier.size(38.dp)) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Surface(shape = androidx.compose.foundation.shape.CircleShape, color = when (option) {
+                                                    ProfileBadgeTone.DEFAULT -> MaterialTheme.colorScheme.primary
+                                                    ProfileBadgeTone.SECONDARY -> MaterialTheme.colorScheme.secondary
+                                                    ProfileBadgeTone.TERTIARY -> MaterialTheme.colorScheme.tertiary
+                                                }, modifier = Modifier.size(20.dp)) {}
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

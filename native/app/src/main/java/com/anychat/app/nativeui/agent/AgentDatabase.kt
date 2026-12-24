@@ -42,6 +42,17 @@ data class McpServer(
     @ColumnInfo(defaultValue = "'[]'") val argumentsJson: String = "[]",
 )
 
+@Entity(tableName = "file_revisions", indices = [Index("path"), Index("createdAt")])
+data class FileRevision(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val path: String,
+    val before: String?,
+    val after: String?,
+    val createdAt: Long = System.currentTimeMillis(),
+    val conversationId: String? = null,
+    val turnId: Long? = null,
+)
+
 @Entity(tableName = "agent_steps", primaryKeys = ["turnId", "variantIndex", "step"], indices = [Index("conversationId")])
 data class AgentStep(
     val conversationId: String,
@@ -85,9 +96,12 @@ interface AgentDao {
     @Upsert suspend fun saveStep(value: AgentStep)
     @Query("DELETE FROM agent_steps WHERE conversationId = :id") suspend fun deleteConversationSteps(id: String)
     @Query("DELETE FROM agent_steps WHERE conversationId = :id AND turnId IN (:turnIds)") suspend fun deleteTurnSteps(id: String, turnIds: List<Long>)
+    @Query("SELECT * FROM file_revisions ORDER BY createdAt DESC, id DESC") fun observeRevisions(): Flow<List<FileRevision>>
+    @Query("SELECT * FROM file_revisions WHERE id = :id") suspend fun revision(id: String): FileRevision?
+    @Upsert suspend fun saveRevision(value: FileRevision)
 }
 
-@Database(entities = [AgentPreferences::class, Skill::class, McpServer::class, AgentStep::class], version = 3, exportSchema = true)
+@Database(entities = [AgentPreferences::class, Skill::class, McpServer::class, AgentStep::class, FileRevision::class], version = 4, exportSchema = true)
 abstract class AgentDatabase : RoomDatabase() {
     abstract fun dao(): AgentDao
     companion object {
@@ -107,7 +121,14 @@ abstract class AgentDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE agent_steps ADD COLUMN replaySource TEXT")
             }
         }
+        private val migration3To4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS file_revisions (id TEXT NOT NULL PRIMARY KEY, path TEXT NOT NULL, before TEXT, after TEXT, createdAt INTEGER NOT NULL, conversationId TEXT, turnId INTEGER)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_file_revisions_path ON file_revisions(path)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_file_revisions_createdAt ON file_revisions(createdAt)")
+            }
+        }
         fun open(context: Context): AgentDatabase = Room.databaseBuilder(context, AgentDatabase::class.java, "anychat-agents.db")
-            .addMigrations(migration1To2, migration2To3).build()
+            .addMigrations(migration1To2, migration2To3, migration3To4).build()
     }
 }

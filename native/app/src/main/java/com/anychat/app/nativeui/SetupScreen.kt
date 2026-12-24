@@ -319,14 +319,26 @@ private fun ColumnScope.SetupProfile(draft: SetupDraft, onDraft: (SetupDraft) ->
     SetupParagraph(R.string.setup_first_profile_detail)
     OutlinedTextField(draft.profileName, { onDraft(draft.copy(profileName = it.take(80))) },
         label = { Text(stringResource(R.string.profile_name)) }, placeholder = { Text("Pebble") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ProfileBadgeShape.entries.forEach { shape ->
-            FilterChip(draft.shape == shape, { onDraft(draft.copy(shape = shape)) }, label = { Text(stringResource(shape.label)) })
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        ProfileBadgeShape.entries.chunked(6).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { shape ->
+                    val selected = draft.shape == shape
+                    Surface(onClick = { onDraft(draft.copy(shape = shape)) }, shape = androidx.compose.foundation.shape.CircleShape,
+                        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = if (selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                        modifier = Modifier.size(46.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            AnyChatMark(32.dp, profile = draft.copy(shape = shape).profile("pick-${shape.name}"))
+                        }
+                    }
+                }
+            }
         }
-    }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ProfileBadgeTone.entries.forEach { tone ->
-            FilterChip(draft.tone == tone, { onDraft(draft.copy(tone = tone)) }, label = { Text(stringResource(tone.label)) })
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ProfileBadgeTone.entries.forEach { tone ->
+                FilterChip(draft.tone == tone, { onDraft(draft.copy(tone = tone)) }, label = { Text(stringResource(tone.label)) })
+            }
         }
     }
 }

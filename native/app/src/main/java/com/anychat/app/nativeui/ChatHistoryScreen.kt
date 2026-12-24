@@ -138,7 +138,7 @@ internal fun HomeHistoryDrawer(
 @Composable
 internal fun ChatHistoryScreen(
     model: ConversationViewModel, section: HistorySection, chats: List<Conversation>, projects: List<ChatProject>,
-    folders: List<ChatFolder>, folderFilter: String?, projectFilter: String?, query: String, state: LazyListState, marks: Set<String>, busy: Boolean, activeChat: String?,
+    folders: List<ChatFolder>, folderFilter: String?, projectFilter: String?, query: String, state: LazyListState, marks: Set<String>, busy: Boolean, activeChat: String?, activeChats: Set<String> = emptySet(),
     bottomSpace: Dp, onQuery: (String) -> Unit, onFilter: (String?) -> Unit, onClear: () -> Unit,
     onSelectAll: (Set<String>) -> Unit, onToggle: (String) -> Unit, onOpen: (Conversation, Long?) -> Unit,
     onRename: (Conversation) -> Unit, onAssign: (Conversation) -> Unit, onExport: (Conversation, Boolean) -> Unit,
@@ -272,7 +272,7 @@ internal fun ChatHistoryScreen(
                     val restore = { onRestore(setOf(chat.id)) }
                     SwipeHistoryRow(section, shape, startSwipe, endSwipe, enabled = !busy && marks.isEmpty(), onArchive = archive, onTrash = trash, onRestore = restore,
                         modifier = Modifier.animateItem()) {
-                        HistoryChatRow(chat, enabled = !busy || chat.id == activeChat, actionsEnabled = !busy, section = section,
+                        HistoryChatRow(chat, enabled = true, actionsEnabled = !busy, section = section, running = chat.id in activeChats,
                             title = remember(chat.title, visibleQuery, colors.primary) { highlighted(chat.title, visibleQuery, colors.primary) },
                             preview = remember(preview, visibleQuery, colors.primary) { preview?.let { highlighted(it, visibleQuery, colors.primary) } },
                             timestamp = if (label == R.string.history_today) timeFormat.format(date) else dateFormat.format(date), shape = shape,

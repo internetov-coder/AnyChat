@@ -73,6 +73,43 @@ internal class WorkspaceFiles(private val context: Context, uri: String) {
         "Saved $path (${data.size} bytes)"
     }
 
+    suspend fun textOrNull(path: String): String? = withContext(Dispatchers.IO) {
+        val file = resolve(segments(path)).takeIf { it.isFile } ?: return@withContext null
+        runCatching { decodeText(readDocument(file)) }.getOrNull()
+    }
+
+    suspend fun restore(path: String, expectedCurrent: String?, target: String?): String = withContext(NonCancellable + Dispatchers.IO) {
+        val parts = segments(path)
+        require(parts.isNotEmpty())
+        val parent = resolve(parts.dropLast(1))
+        val existing = parent.findFile(parts.last())
+        if (existing != null && existing.isDirectory) error("Path is a directory")
+        val current = existing?.let { decodeText(readDocument(it)) }
+        require(current == expectedCurrent) { "File changed since this revision" }
+        if (target == null) {
+            require(existing != null) { "File is already absent" }
+            require(existing.delete()) { "Deletion failed" }
+            "Removed $path"
+        } else {
+            val data = target.toByteArray(Charsets.UTF_8)
+            require(data.size <= MAX_WRITE)
+            val file = existing ?: parent.createFile("application/octet-stream", parts.last()) ?: error("Cannot create file")
+            if (existing == null && file.name != parts.last()) {
+                file.delete()
+                error("Provider changed the requested file name")
+            }
+            try {
+                resolver.openOutputStream(file.uri, "wt")?.use { it.write(data) } ?: error("No output stream")
+                require(readDocument(file).contentEquals(data)) { "Write verification failed" }
+            } catch (failure: Exception) {
+                if (existing == null) file.delete()
+                else runCatching { resolver.openOutputStream(file.uri, "wt")?.use { it.write(current!!.toByteArray(Charsets.UTF_8)) } }
+                throw failure
+            }
+            "Restored $path (${data.size} bytes)"
+        }
+    }
+
     suspend fun createDirectory(path: String): String = withContext(Dispatchers.IO) {
         val parts = segments(path)
         require(parts.isNotEmpty())
