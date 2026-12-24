@@ -2,7 +2,10 @@ package com.anychat.app.nativeui
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -33,6 +36,9 @@ internal class SpeechOutput(private val context: Context, private val scope: Cor
     private var player: MediaPlayer? = null
     private var remoteFile: File? = null
     private var revision = 0L
+    private val audioManager = context.getSystemService(AudioManager::class.java)
+    private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+    private var abandonFocus: (() -> Unit)? = null
     var networkFailed by mutableStateOf(false)
         private set
 
@@ -43,14 +49,14 @@ internal class SpeechOutput(private val context: Context, private val scope: Cor
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) = Unit
                 override fun onDone(utteranceId: String?) {
-                    main.post { if (lastUtterance == utteranceId) playing = null }
+                     main.post { if (lastUtterance == utteranceId) { playing = null; releaseFocus() } }
                 }
                 @Deprecated("Required for Android's TTS listener")
                 override fun onError(utteranceId: String?) {
-                    main.post { if (lastUtterance.substringBefore(':') == utteranceId?.substringBefore(':')) playing = null }
+                     main.post { if (lastUtterance.substringBefore(':') == utteranceId?.substringBefore(':')) stop() }
                 }
                 override fun onError(utteranceId: String?, errorCode: Int) {
-                    main.post { if (lastUtterance.substringBefore(':') == utteranceId?.substringBefore(':')) playing = null }
+                     main.post { if (lastUtterance.substringBefore(':') == utteranceId?.substringBefore(':')) stop() }
                 }
             })
         }
@@ -81,7 +87,7 @@ internal class SpeechOutput(private val context: Context, private val scope: Cor
                 } catch (_: kotlinx.coroutines.TimeoutCancellationException) { if (current == revision) networkFailed = true }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { if (current == revision) networkFailed = true }
-                finally { if (current == revision) { releaseRemote(); playing = null } }
+                 finally { if (current == revision) { releaseRemote(); releaseFocus(); playing = null } }
             }
             return true
         }
@@ -89,6 +95,8 @@ internal class SpeechOutput(private val context: Context, private val scope: Cor
         if (available != true || text.isBlank()) return false
         stop()
         if (tts.setLanguage(language) < TextToSpeech.LANG_AVAILABLE && tts.setLanguage(Locale.getDefault()) < TextToSpeech.LANG_AVAILABLE) return false
+        if (!requestFocus()) return false
+        tts.setAudioAttributes(attributes)
         val limit = TextToSpeech.getMaxSpeechInputLength().coerceAtMost(3500).coerceAtLeast(1)
         val pieces = splitText(text, limit)
         val session = System.nanoTime().toString()
@@ -108,9 +116,12 @@ internal class SpeechOutput(private val context: Context, private val scope: Cor
         val audio = MediaPlayer()
         player = audio
         try {
-            audio.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            audio.setAudioAttributes(attributes)
             audio.setDataSource(file.absolutePath)
-            audio.setOnPreparedListener { it.start() }
+            audio.setOnPreparedListener {
+                if (requestFocus()) it.start()
+                else completion.completeExceptionally(IllegalStateException("Audio focus unavailable"))
+            }
             audio.setOnCompletionListener { completion.complete(Unit) }
             audio.setOnErrorListener { _, _, _ -> completion.completeExceptionally(IllegalStateException("Audio playback failed")); true }
             audio.prepareAsync()
@@ -118,6 +129,37 @@ internal class SpeechOutput(private val context: Context, private val scope: Cor
         } finally {
             if (player === audio) { player = null; audio.release() }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun requestFocus(): Boolean {
+        if (abandonFocus != null) return true
+        val manager = audioManager ?: return false
+        val focusRevision = revision
+        val listener = AudioManager.OnAudioFocusChangeListener { change ->
+            if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                main.post { if (revision == focusRevision && playing != null) stop() }
+            }
+        }
+        val cleanup: () -> Unit
+        val result: Int
+        if (Build.VERSION.SDK_INT >= 26) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(attributes).setWillPauseWhenDucked(true).setOnAudioFocusChangeListener(listener, main).build()
+            result = manager.requestAudioFocus(request)
+            cleanup = { manager.abandonAudioFocusRequest(request); Unit }
+        } else {
+            result = manager.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            cleanup = { manager.abandonAudioFocus(listener); Unit }
+        }
+        if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false
+        abandonFocus = cleanup
+        return true
+    }
+
+    private fun releaseFocus() {
+        abandonFocus?.invoke()
+        abandonFocus = null
     }
 
     private fun releaseRemote() {
@@ -151,6 +193,7 @@ internal class SpeechOutput(private val context: Context, private val scope: Cor
         releaseRemote()
         networkFailed = false
         engine?.stop()
+        releaseFocus()
         lastUtterance = ""
         playing = null
     }
