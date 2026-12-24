@@ -209,6 +209,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     LaunchedEffect(screen) { if (screen == "private") privateModel.start() }
     var editingProvider by rememberSaveable { mutableStateOf<String?>(null) }
     var picker by rememberSaveable { mutableStateOf(false) }
+    var profilePicker by rememberSaveable { mutableStateOf(false) }
     var pickerForImages by rememberSaveable { mutableStateOf(false) }
     var voicePanel by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(navigationRequest) {
@@ -416,8 +417,10 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                              var menu by remember { mutableStateOf(false) }
                              IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.chat_tools)) }
                              DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                 DropdownMenuItem(text = { Text(stringResource(R.string.select_model)) }, enabled = !busy,
-                                     onClick = { menu = false; pickModel() })
+                                  DropdownMenuItem(text = { Text(stringResource(R.string.select_model)) }, enabled = !busy,
+                                      onClick = { menu = false; pickModel() })
+                                  DropdownMenuItem(text = { Text(stringResource(R.string.choose_profile)) }, enabled = !busy,
+                                      onClick = { menu = false; profilePicker = true })
                                  DropdownMenuItem(text = { Text(stringResource(R.string.voice_conversation)) }, enabled = provider != null && !busy,
                                      onClick = { menu = false; imageMode = false; focus.clearFocus(); speech.stop(); voicePanel = true })
                                  if (current != null) {
@@ -566,6 +569,10 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
              }
     }
     if (voicePanel) VoiceConversation(model, speech, turns, profiles.firstOrNull { it.id == profileId }) { voicePanel = false }
+    if (profilePicker) ChatProfilePicker(profiles, profileId, onDismiss = { profilePicker = false }, onChoose = { id ->
+        profilePicker = false
+        model.chooseProfile(id)
+    })
     if (folderMoveIds.isNotEmpty()) FolderDestinationDialog(folders, onDismiss = { folderMoveIds = emptySet() }, onMove = { id ->
         model.moveToFolder(folderMoveIds, id)
         folderMoveIds = emptySet()
