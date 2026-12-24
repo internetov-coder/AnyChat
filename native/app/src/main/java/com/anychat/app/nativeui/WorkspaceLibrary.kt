@@ -153,48 +153,41 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
         return
     }
     if (editing == null) Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text(stringResource(R.string.assistant_profiles)) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, stringResource(R.string.back)) } },
-            windowInsets = WindowInsets(0, 0, 0, 0))
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            FilledTonalButton(onClick = { creating = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.Add, null)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.new_profile))
-            }
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, stringResource(R.string.back)) }
         }
-        item {
-            Surface(onClick = { model.chooseProfile(null) }, enabled = enabled,
-                color = if (active == null) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = MaterialTheme.shapes.large) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AnyChatMark(34.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.default_profile), modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    RadioButton(selected = active == null, onClick = null)
-                }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            item {
+                Text(stringResource(R.string.agents_title), style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(horizontal = 8.dp))
+                Text(stringResource(R.string.agents_description), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp))
+                Text(stringResource(R.string.agents_section), style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 12.dp, top = 14.dp, bottom = 8.dp))
             }
-        }
-        items(profiles, key = { it.id }) { profile ->
-            Card(colors = CardDefaults.cardColors(containerColor = if (profile.id == active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = profile.id == active, onClick = { model.chooseProfile(profile.id) }, enabled = enabled)
-                    AnyChatMark(30.dp, profile = profile)
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(profile.name, style = MaterialTheme.typography.titleMedium)
-                        if (profile.id == defaultProfile) Text(stringResource(R.string.profile_default_new_chat), style = MaterialTheme.typography.labelSmall)
-                        if (profile.preferredModel.isNotBlank()) Text(profile.preferredModel, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (profile.instructions.isNotBlank()) Text(profile.instructions, style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+            item {
+                AgentListCard(model, active == null, null, stringResource(R.string.default_profile), stringResource(R.string.profile_default_new_chat),
+                    enabled = enabled, onChoose = { model.chooseProfile(null) }, onEdit = null, onMemory = null)
+            }
+            items(profiles, key = { it.id }) { profile ->
+                AgentListCard(model, profile.id == active, profile, profile.name,
+                    if (profile.id == defaultProfile) stringResource(R.string.profile_default_new_chat)
+                    else profile.preferredModel.takeIf { it.isNotBlank() } ?: profile.instructions.lines().firstOrNull().orEmpty(),
+                    enabled = enabled, onChoose = { model.chooseProfile(profile.id) }, onEdit = { editingId = profile.id }, onMemory = { memoryProfile = profile.id })
+            }
+            item {
+                Surface(onClick = { creating = true }, enabled = enabled, shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.size(44.dp)) {
+                            Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Add, null, Modifier.size(22.dp)) }
+                        }
+                        Text(stringResource(R.string.new_agent), style = MaterialTheme.typography.titleMedium)
                     }
-                    IconButton(onClick = { memoryProfile = profile.id }) { Icon(Icons.Default.List, stringResource(R.string.profile_memory)) }
-                    IconButton(onClick = { editingId = profile.id }, enabled = enabled) { Icon(Icons.Default.Edit, stringResource(R.string.edit_profile)) }
                 }
             }
+            item { Spacer(Modifier.height(24.dp)) }
         }
-    }
     }
     editing?.let { profile ->
         val isNew = creating || copying
@@ -219,11 +212,9 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
             (maxOutput.isBlank() || parsedMaxOutput != null && parsedMaxOutput in 1..262144)
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0), modifier = Modifier.imePadding(),
-            topBar = { TopAppBar(
-                title = { Text(stringResource(if (isNew) R.string.new_profile else R.string.edit_profile)) },
-                navigationIcon = { IconButton(onClick = { closeEditor() }) { Icon(Icons.Default.ArrowBack, stringResource(R.string.back)) } },
-                windowInsets = WindowInsets(0, 0, 0, 0),
-            ) },
+            topBar = { Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp)) {
+                IconButton(onClick = { closeEditor() }) { Icon(Icons.Default.ArrowBack, stringResource(R.string.back)) }
+            } },
             bottomBar = {
                 Button(onClick = {
                     model.saveProfile(profile.copy(name = name, instructions = instructions, memory = memory, memoryEnabled = memoryEnabled,
@@ -236,48 +227,51 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            AnyChatMark(68.dp, profile = profile.copy(badgeShape = shape, badgeTone = tone), working = animateBadge)
-                            TextButton(onClick = { animateBadge = !animateBadge }) { Text(stringResource(R.string.profile_badge_preview)) }
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                ProfileBadgeShape.entries.chunked(6).forEach { row ->
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        row.forEach { option ->
-                                            val selected = (shape ?: ProfileBadgeShape.DEFAULT.name) == option.name
-                                            Surface(onClick = { shape = option.name }, shape = androidx.compose.foundation.shape.CircleShape,
-                                                color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                border = if (selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                                                modifier = Modifier.size(44.dp)) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    AnyChatMark(32.dp, profile = profile.copy(badgeShape = option.name, badgeTone = tone))
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    ProfileBadgeTone.entries.forEach { option ->
-                                        val selected = (tone ?: ProfileBadgeTone.DEFAULT.name) == option.name
-                                        Surface(onClick = { tone = option.name }, shape = androidx.compose.foundation.shape.CircleShape,
-                                            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            modifier = Modifier.size(38.dp)) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Surface(shape = androidx.compose.foundation.shape.CircleShape, color = when (option) {
-                                                    ProfileBadgeTone.DEFAULT -> MaterialTheme.colorScheme.primary
-                                                    ProfileBadgeTone.SECONDARY -> MaterialTheme.colorScheme.secondary
-                                                    ProfileBadgeTone.TERTIARY -> MaterialTheme.colorScheme.tertiary
-                                                }, modifier = Modifier.size(20.dp)) {}
-                                            }
+                    Text(name.ifBlank { stringResource(R.string.new_agent) }, style = MaterialTheme.typography.headlineLarge,
+                        modifier = Modifier.padding(horizontal = 8.dp))
+                    Box(Modifier.fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
+                        AnyChatMark(132.dp, profile = profile.copy(badgeShape = shape, badgeTone = tone), working = animateBadge,
+                            lively = true, onPress = { animateBadge = !animateBadge })
+                    }
+                    OutlinedTextField(name, { name = it.take(80) }, label = { Text(stringResource(R.string.profile_name)) },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), singleLine = true,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
+                    Text(stringResource(R.string.profile_shape), style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp, top = 10.dp))
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        ProfileBadgeShape.entries.chunked(6).forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                row.forEach { option ->
+                                    val selected = (shape ?: ProfileBadgeShape.DEFAULT.name) == option.name
+                                    Surface(onClick = { shape = option.name }, shape = androidx.compose.foundation.shape.CircleShape,
+                                        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        border = if (selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                                        modifier = Modifier.size(46.dp)) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            AnyChatMark(36.dp, profile = profile.copy(badgeShape = option.name, badgeTone = tone))
                                         }
                                     }
                                 }
                             }
                         }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                            ProfileBadgeTone.entries.forEach { option ->
+                                val selected = (tone ?: ProfileBadgeTone.DEFAULT.name) == option.name
+                                Surface(onClick = { tone = option.name }, shape = androidx.compose.foundation.shape.CircleShape,
+                                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border = if (selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                                    modifier = Modifier.size(38.dp)) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Surface(shape = androidx.compose.foundation.shape.CircleShape, color = when (option) {
+                                            ProfileBadgeTone.DEFAULT -> MaterialTheme.colorScheme.primary
+                                            ProfileBadgeTone.SECONDARY -> MaterialTheme.colorScheme.secondary
+                                            ProfileBadgeTone.TERTIARY -> MaterialTheme.colorScheme.tertiary
+                                        }, modifier = Modifier.size(20.dp)) {}
+                                    }
+                                }
+                            }
+                        }
                     }
-                    OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.profile_name)) },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true)
                      OutlinedTextField(instructions, { instructions = it }, label = { Text(stringResource(R.string.profile_instructions)) },
                          modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8)
                      Text(stringResource(R.string.profile_prompt_variables), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -348,5 +342,33 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
             title = { Text(stringResource(R.string.delete_profile_title)) }, text = { Text(profile.name) },
             confirmButton = { TextButton(onClick = { model.removeProfile(profile.id); deleting = null; closeEditor() }) { Text(stringResource(R.string.delete_profile)) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.cancel)) } })
+    }
+}
+
+
+@Composable
+private fun AgentListCard(
+    model: ConversationViewModel, selected: Boolean, profile: AssistantProfile?, name: String, subtitle: String,
+    enabled: Boolean, onChoose: () -> Unit, onEdit: (() -> Unit)?, onMemory: (() -> Unit)?,
+) {
+    Surface(onClick = onChoose, enabled = enabled, shape = MaterialTheme.shapes.extraLarge,
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            AnyChatMark(44.dp, profile = profile, lively = selected)
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (onEdit != null) IconButton(onClick = onEdit, enabled = enabled, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Default.Edit, stringResource(R.string.edit_profile), Modifier.size(18.dp))
+            }
+            if (onMemory != null) IconButton(onClick = onMemory, enabled = enabled, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Default.List, stringResource(R.string.profile_memory), Modifier.size(18.dp))
+            }
+            RadioButton(selected = selected, onClick = null, enabled = enabled)
+        }
     }
 }

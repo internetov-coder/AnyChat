@@ -191,7 +191,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
         Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).padding(horizontal = 16.dp).navigationBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val showAgents = applyToConversation
             if (showAgents) PrimaryTabRow(selectedTabIndex = pickerTab, containerColor = androidx.compose.ui.graphics.Color.Transparent) {
-                Tab(selected = pickerTab == 0, onClick = { pickerTab = 0 }, text = { Text(stringResource(R.string.chat_models)) })
+                Tab(selected = pickerTab == 0, onClick = { pickerTab = 0 }, text = { Text(stringResource(R.string.picker_model)) })
                 Tab(selected = pickerTab == 1, onClick = { pickerTab = 1 }, text = { Text(stringResource(R.string.picker_agents)) })
             }
             if (showAgents && pickerTab == 1) {

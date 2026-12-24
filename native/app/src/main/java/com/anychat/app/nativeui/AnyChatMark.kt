@@ -47,6 +47,11 @@ internal enum class ProfileBadgeShape(val label: Int) {
     STAR(R.string.profile_shape_star), BURST(R.string.profile_shape_burst), FLOWER(R.string.profile_shape_flower),
     CLOUD(R.string.profile_shape_cloud), ARCH(R.string.profile_shape_arch), CROSS(R.string.profile_shape_cross),
     BLOB(R.string.profile_shape_blob), GEM(R.string.profile_shape_gem), TULIP(R.string.profile_shape_tulip),
+    TRIANGLE(R.string.profile_shape_triangle), SEMICIRCLE(R.string.profile_shape_semicircle), SUN(R.string.profile_shape_sun),
+    COG(R.string.profile_shape_cog), HEART(R.string.profile_shape_heart), BOWTIE(R.string.profile_shape_bowtie),
+    PEBBLE(R.string.profile_shape_pebble), SCALLOP(R.string.profile_shape_scallop), STAR4(R.string.profile_shape_star4),
+    STAR6(R.string.profile_shape_star6), STAR8(R.string.profile_shape_star8), SOFT_HEX(R.string.profile_shape_soft_hex),
+    ROUND_TRIANGLE(R.string.profile_shape_round_triangle), CRESCENT(R.string.profile_shape_crescent), WAVY(R.string.profile_shape_wavy),
 }
 
 internal enum class ProfileBadgeTone(val label: Int) {
@@ -176,6 +181,38 @@ internal fun AnyChatMark(size: Dp, modifier: Modifier = Modifier, profile: Assis
                         drawRoundRect(fill, Offset(11f, 14f), Size(12f, 18f), CornerRadius(6f))
                         drawCircle(fill, 6f, Offset(11f, 10f)); drawCircle(fill, 6f, Offset(23f, 10f)); drawCircle(fill, 7f, Offset(17f, 8f))
                     }
+                    ProfileBadgeShape.TRIANGLE -> drawPath(badgePolygon(3, 16f, -90f), fill)
+                    ProfileBadgeShape.SEMICIRCLE -> drawPath(badgePath(Path().apply {
+                        moveTo(2f, 27f); cubicTo(2f, 10f, 10f, 3f, 17f, 3f); cubicTo(24f, 3f, 32f, 10f, 32f, 27f); close()
+                    }), fill)
+                    ProfileBadgeShape.SUN -> {
+                        drawCircle(fill, 9f, Offset(17f, 17f))
+                        for (index in 0 until 8) {
+                            val angle = Math.toRadians(index * 45.0)
+                            drawCircle(fill, 2.8f, Offset(17f + 12.5f * cos(angle).toFloat(), 17f + 12.5f * sin(angle).toFloat()))
+                        }
+                    }
+                    ProfileBadgeShape.COG -> drawPath(badgeStar(10, 16f, 11f), fill)
+                    ProfileBadgeShape.HEART -> {
+                        drawCircle(fill, 8f, Offset(11f, 12f)); drawCircle(fill, 8f, Offset(23f, 12f))
+                        drawPath(badgePath(Path().apply { moveTo(3.5f, 15f); lineTo(30.5f, 15f); lineTo(17f, 31f); close() }), fill)
+                    }
+                    ProfileBadgeShape.BOWTIE -> {
+                        drawPath(badgePath(Path().apply { moveTo(2f, 11f); lineTo(14f, 17f); lineTo(2f, 23f); close() }), fill)
+                        drawPath(badgePath(Path().apply { moveTo(32f, 11f); lineTo(20f, 17f); lineTo(32f, 23f); close() }), fill)
+                    }
+                    ProfileBadgeShape.PEBBLE -> drawPath(badgeStarRounded(5, 15.5f, 11.4f), fill)
+                    ProfileBadgeShape.SCALLOP -> drawPath(badgeStarRounded(10, 15.5f, 12.2f), fill)
+                    ProfileBadgeShape.STAR4 -> drawPath(badgeStar(4, 16f, 5.2f), fill)
+                    ProfileBadgeShape.STAR6 -> drawPath(badgeStar(6, 16f, 8f), fill)
+                    ProfileBadgeShape.STAR8 -> drawPath(badgeStar(8, 16f, 10f), fill)
+                    ProfileBadgeShape.SOFT_HEX -> drawPath(badgeStarRounded(6, 15f, 12.3f), fill)
+                    ProfileBadgeShape.ROUND_TRIANGLE -> drawPath(badgeStarRounded(3, 15f, 10.8f), fill)
+                    ProfileBadgeShape.CRESCENT -> drawPath(badgePath(Path().apply {
+                        moveTo(20f, 2f); cubicTo(10f, 5f, 6f, 14f, 9f, 22f); cubicTo(12f, 29f, 22f, 32f, 30f, 26f)
+                        cubicTo(22f, 26f, 16f, 21f, 15f, 14f); cubicTo(14f, 9f, 16f, 5f, 20f, 2f); close()
+                    }), fill)
+                    ProfileBadgeShape.WAVY -> drawPath(badgeStarRounded(8, 15f, 12.8f), fill)
                 }
                 val eyes = blink.value
                 val looking = gaze + swing * .9f * wake

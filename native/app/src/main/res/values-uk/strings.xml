@@ -651,4 +651,26 @@
     <string name="floating_hint">Запитайте про цей текст…</string>
     <string name="floating_ask">Запитати</string>
     <string name="overlay_panel">Панель поверх застосунків</string>
+    <string name="agents_title">Агенти</string>
+    <string name="agents_description">Нові чати починаються з вибраного агента. У кожного агента свої інструкції, вигляд і інструменти.</string>
+    <string name="agents_section">Агенти</string>
+    <string name="new_agent">Новий агент</string>
+    <string name="picker_model">Модель</string>
+    <string name="profile_shape">Форма</string>
+    <string name="profile_tone">Колір</string>
+    <string name="profile_shape_triangle">Трикутник</string>
+    <string name="profile_shape_semicircle">Півколо</string>
+    <string name="profile_shape_sun">Сонце</string>
+    <string name="profile_shape_cog">Шестерня</string>
+    <string name="profile_shape_heart">Серце</string>
+    <string name="profile_shape_bowtie">Метелик</string>
+    <string name="profile_shape_pebble">Камінець</string>
+    <string name="profile_shape_scallop">Черепашка</string>
+    <string name="profile_shape_star4">Зірка 4</string>
+    <string name="profile_shape_star6">Зірка 6</string>
+    <string name="profile_shape_star8">Зірка 8</string>
+    <string name="profile_shape_soft_hex">М’який шестикутник</string>
+    <string name="profile_shape_round_triangle">Заокруглений трикутник</string>
+    <string name="profile_shape_crescent">Півмісяць</string>
+    <string name="profile_shape_wavy">Хвиля</string>
 </resources>

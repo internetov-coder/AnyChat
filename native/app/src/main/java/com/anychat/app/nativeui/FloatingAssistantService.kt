@@ -47,7 +47,7 @@ internal object FloatingAssistant {
         }.take(4000)
         val intent = Intent(context, FloatingAssistantService::class.java).setAction(FloatingAssistantService.ACTION_SHOW)
             .putExtra(EXTRA_CONTEXT, text)
-        runCatching { context.startForegroundService(intent) }
+        runCatching { if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent) }
     }
 
     fun hide(context: Context) {
@@ -113,8 +113,8 @@ class FloatingAssistantService : Service() {
         window = getSystemService(WindowManager::class.java)
         val colors = AppLanguages.wrap(this)
         val panelBg = 0xFF1D2024.toInt()
-        val text = 0xFFE3E6EE.toInt()
-        val muted = 0xFF9AA1B2.toInt()
+        val textColor = 0xFFE3E6EE.toInt()
+        val mutedColor = 0xFF9AA1B2.toInt()
         val primary = 0xFFB4C5FF.toInt()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -128,11 +128,11 @@ class FloatingAssistantService : Service() {
         }
         header.addView(TextView(this).apply {
             this.text = "AnyChat"
-            setTextColor(text); textSize = 16f; setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(textColor); textSize = 16f; setTypeface(typeface, android.graphics.Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         val close = TextView(this).apply {
-            text = "✕"; setTextColor(muted); textSize = 20f
+            text = "✕"; setTextColor(mutedColor); textSize = 20f
             setPadding(dp(12), dp(2), dp(4), dp(6))
             setOnClickListener { stopSelf() }
         }
@@ -141,22 +141,23 @@ class FloatingAssistantService : Service() {
         if (contextText.isNotBlank()) {
             root.addView(TextView(this).apply {
                 text = contextText.take(600)
-                setTextColor(muted); textSize = 13f; maxLines = 3
+                setTextColor(mutedColor); textSize = 13f; maxLines = 3
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setPadding(0, dp(2), 0, dp(8))
             })
         }
-        val input = EditText(this).apply {
-            hint = colors.getString(R.string.floating_hint)
-            setHintTextColor(muted); setTextColor(text); textSize = 16f
-            background = rounded(0xFF2A2F3A.toInt(), 22)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            maxLines = 4
-            imeOptions = EditorInfo.IME_ACTION_SEND
-            setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_SEND) { submit(input.text.toString()); true } else false
-            }
+        val input = EditText(this)
+        input.hint = colors.getString(R.string.floating_hint)
+        input.setHintTextColor(mutedColor)
+        input.setTextColor(textColor)
+        input.textSize = 16f
+        input.background = rounded(0xFF2A2F3A.toInt(), 22)
+        input.setPadding(dp(14), dp(10), dp(14), dp(10))
+        input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        input.maxLines = 4
+        input.imeOptions = EditorInfo.IME_ACTION_SEND
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND) { submit(input.text.toString()); true } else false
         }
         root.addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val send = TextView(this).apply {

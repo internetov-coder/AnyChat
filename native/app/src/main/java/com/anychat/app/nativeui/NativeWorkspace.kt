@@ -1156,7 +1156,7 @@ private fun ReplySuggestions(choices: List<String>, onChoose: (String) -> Unit) 
 }
 
 @Composable
-private fun effortLabel(effort: String): String = when (effort) {
+internal fun effortLabel(effort: String): String = when (effort) {
     "" -> stringResource(R.string.reasoning_auto)
     "none" -> stringResource(R.string.reasoning_off)
     "minimal" -> stringResource(R.string.reasoning_minimal)

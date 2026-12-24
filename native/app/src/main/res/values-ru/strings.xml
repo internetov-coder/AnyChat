@@ -651,4 +651,26 @@
     <string name="floating_hint">Спросите об этом тексте…</string>
     <string name="floating_ask">Спросить</string>
     <string name="overlay_panel">Панель поверх приложений</string>
+    <string name="agents_title">Агенты</string>
+    <string name="agents_description">Новые чаты начинаются с выбранного агента. У каждого агента свои инструкции, внешний вид и инструменты.</string>
+    <string name="agents_section">Агенты</string>
+    <string name="new_agent">Новый агент</string>
+    <string name="picker_model">Модель</string>
+    <string name="profile_shape">Форма</string>
+    <string name="profile_tone">Цвет</string>
+    <string name="profile_shape_triangle">Треугольник</string>
+    <string name="profile_shape_semicircle">Полукруг</string>
+    <string name="profile_shape_sun">Солнце</string>
+    <string name="profile_shape_cog">Шестерёнка</string>
+    <string name="profile_shape_heart">Сердце</string>
+    <string name="profile_shape_bowtie">Бабочка</string>
+    <string name="profile_shape_pebble">Камешек</string>
+    <string name="profile_shape_scallop">Ракушка</string>
+    <string name="profile_shape_star4">Звезда 4</string>
+    <string name="profile_shape_star6">Звезда 6</string>
+    <string name="profile_shape_star8">Звезда 8</string>
+    <string name="profile_shape_soft_hex">Мягкий шестиугольник</string>
+    <string name="profile_shape_round_triangle">Скруглённый треугольник</string>
+    <string name="profile_shape_crescent">Полумесяц</string>
+    <string name="profile_shape_wavy">Волна</string>
 </resources>

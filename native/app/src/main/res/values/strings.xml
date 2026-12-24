@@ -649,4 +649,26 @@
     <string name="floating_hint">Ask about this text…</string>
     <string name="floating_ask">Ask</string>
     <string name="overlay_panel">Panel over other apps</string>
+    <string name="agents_title">Agents</string>
+    <string name="agents_description">New chats start with the selected agent. Each agent keeps its own prompt, look and tools.</string>
+    <string name="agents_section">Agents</string>
+    <string name="new_agent">New agent</string>
+    <string name="picker_model">Model</string>
+    <string name="profile_shape">Shape</string>
+    <string name="profile_tone">Color</string>
+    <string name="profile_shape_triangle">Triangle</string>
+    <string name="profile_shape_semicircle">Semicircle</string>
+    <string name="profile_shape_sun">Sun</string>
+    <string name="profile_shape_cog">Cog</string>
+    <string name="profile_shape_heart">Heart</string>
+    <string name="profile_shape_bowtie">Bow tie</string>
+    <string name="profile_shape_pebble">Pebble</string>
+    <string name="profile_shape_scallop">Scallop</string>
+    <string name="profile_shape_star4">4-point star</string>
+    <string name="profile_shape_star6">6-point star</string>
+    <string name="profile_shape_star8">8-point star</string>
+    <string name="profile_shape_soft_hex">Soft hexagon</string>
+    <string name="profile_shape_round_triangle">Rounded triangle</string>
+    <string name="profile_shape_crescent">Crescent</string>
+    <string name="profile_shape_wavy">Wavy</string>
 </resources>
