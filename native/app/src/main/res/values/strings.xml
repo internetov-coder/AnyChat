@@ -443,7 +443,7 @@
     <string name="chat_settings">Chat</string>
     <string name="chat_settings_summary">Response notifications</string>
     <string name="response_notifications">Background response notifications</string>
-    <string name="response_notifications_description">Notify when a response finishes while the app is in the background.</string>
+    <string name="response_notifications_description">Keep replies running in the background with a Stop button and notify when they finish.</string>
     <string name="response_notification_ready">Response ready</string>
     <string name="response_notification_failed">Response could not finish</string>
     <string name="response_notification_body">Open AnyChat to view the conversation.</string>

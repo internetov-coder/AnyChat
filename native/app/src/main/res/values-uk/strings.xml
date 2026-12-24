@@ -442,7 +442,7 @@
     <string name="chat_settings">Чат</string>
     <string name="chat_settings_summary">Сповіщення про відповіді</string>
     <string name="response_notifications">Сповіщення про відповіді у фоні</string>
-    <string name="response_notifications_description">Сповіщати, коли відповідь завершиться у фоні.</string>
+    <string name="response_notifications_description">Продовжувати відповіді у фоні, показувати кнопку зупинки й сповіщати про завершення.</string>
     <string name="response_notification_ready">Відповідь готова</string>
     <string name="response_notification_failed">Не вдалося завершити відповідь</string>
     <string name="response_notification_body">Відкрий AnyChat, щоб переглянути діалог.</string>

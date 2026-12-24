@@ -104,14 +104,17 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun setResponseNotifications(value: Boolean) {
         mutableResponseNotifications.value = value
         prefs.edit().putBoolean("response_notifications", value).apply()
+        if (!value) ResponseNotifications.stopKeepingRunning()
         refreshActiveResponseNotification()
     }
 
     private fun refreshActiveResponseNotification() {
         val run = notificationRun ?: return
         val context = getApplication<Application>()
-        if (!foreground && mutableResponseNotifications.value) ResponseNotifications.showActive(context, run, agentQuestion.value != null)
-        else ResponseNotifications.hideActive(context, run)
+        if (mutableResponseNotifications.value) {
+            if (foreground) { ResponseNotifications.hideActive(context, run); ResponseNotifications.keepRunning(context, run) }
+            ResponseNotifications.updateQuestionState(context, run, agentQuestion.value != null, background = !foreground)
+        } else ResponseNotifications.hideActive(context, run)
     }
     fun openNotificationChat(id: String) {
         viewModelScope.launch {

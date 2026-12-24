@@ -442,7 +442,7 @@
     <string name="chat_settings">Чат</string>
     <string name="chat_settings_summary">Уведомления об ответах</string>
     <string name="response_notifications">Уведомления об ответах в фоне</string>
-    <string name="response_notifications_description">Уведомлять, когда ответ завершится в фоне.</string>
+    <string name="response_notifications_description">Продолжать ответы в фоне, показывать кнопку остановки и уведомлять о завершении.</string>
     <string name="response_notification_ready">Ответ готов</string>
     <string name="response_notification_failed">Не удалось завершить ответ</string>
     <string name="response_notification_body">Открой AnyChat, чтобы посмотреть диалог.</string>
