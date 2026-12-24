@@ -83,7 +83,7 @@ class ProviderApi {
         }
         return execute(request(provider, key, endpoint(provider, "embeddings"), body), key) { response ->
             val root = JsonParser.parseString(response.bodyRequired().boundedBytes(5 * 1024 * 1024).toString(Charsets.UTF_8)).obj()
-            val data = root.getAsJsonArray("data") ?: throw ProviderFailure(detail = "Missing embeddings")
+            val data = root?.getAsJsonArray("data") ?: throw ProviderFailure(detail = "Missing embeddings")
             require(data.size() == input.size)
             val rows = data.map { row ->
                 val item = row.asJsonObject
