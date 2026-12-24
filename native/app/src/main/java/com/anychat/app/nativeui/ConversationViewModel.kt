@@ -1511,7 +1511,24 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     internal val endSwipe = mutableEndSwipe.asStateFlow()
     private val mutableAutoEmptyTrash = MutableStateFlow(prefs.getBoolean("trash_auto_empty", false))
     val autoEmptyTrash = mutableAutoEmptyTrash.asStateFlow()
+    private val mutableChatHeaderStyle = MutableStateFlow(enumPreference("chat_header_style", ChatHeaderStyle.COMPACT))
+    internal val chatHeaderStyle = mutableChatHeaderStyle.asStateFlow()
+    private val mutableChatContextDisplay = MutableStateFlow(enumPreference("chat_context_display", ChatContextDisplay.NUMBERS))
+    internal val chatContextDisplay = mutableChatContextDisplay.asStateFlow()
     private var trashCleanup: Job? = null
+
+    private inline fun <reified T : Enum<T>> enumPreference(key: String, fallback: T): T =
+        enumValues<T>().firstOrNull { it.name == prefs.getString(key, null) } ?: fallback
+
+    internal fun setChatHeaderStyle(style: ChatHeaderStyle) {
+        mutableChatHeaderStyle.value = style
+        prefs.edit().putString("chat_header_style", style.name).apply()
+    }
+
+    internal fun setChatContextDisplay(display: ChatContextDisplay) {
+        mutableChatContextDisplay.value = display
+        prefs.edit().putString("chat_context_display", display.name).apply()
+    }
 
     private fun readSwipe(key: String, fallback: HistorySwipe) = HistorySwipe.entries.firstOrNull { it.name == prefs.getString(key, null) } ?: fallback
 

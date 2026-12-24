@@ -147,6 +147,14 @@
     <string name="forked_chat">Ответвлённый чат</string>
     <string name="message_stopped">Ответ остановлен</string>
     <string name="chat_tools">Инструменты</string>
+    <string name="chat_options">Действия с чатом</string>
+    <string name="chat_header_style">Шапка чата</string>
+    <string name="chat_header_compact">Компактная</string>
+    <string name="chat_header_classic">Классическая</string>
+    <string name="chat_context_display">Индикатор контекста</string>
+    <string name="chat_context_numbers">Число токенов</string>
+    <string name="chat_context_ring">Кольцо</string>
+    <string name="chat_context_menu">В меню</string>
     <string name="profile_saved">Профиль сохранён</string>
     <string name="project_saved">Проект сохранён</string>
     <string name="image_model">Модель изображений</string>

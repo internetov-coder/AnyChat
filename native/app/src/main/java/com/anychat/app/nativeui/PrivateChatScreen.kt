@@ -43,7 +43,11 @@ import java.io.File
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun PrivateChatScreen(model: PrivateChatViewModel, provider: ProviderConfig?, speech: SpeechOutput, onConfigure: () -> Unit, onEffort: (String) -> Unit, onSelectImageModel: () -> Unit) {
+internal fun PrivateChatScreen(
+    model: PrivateChatViewModel, provider: ProviderConfig?, speech: SpeechOutput,
+    headerStyle: ChatHeaderStyle, contextDisplay: ChatContextDisplay, onBack: () -> Unit, onPickModel: (Boolean) -> Unit,
+    onConfigure: () -> Unit, onEffort: (String) -> Unit, onSelectImageModel: () -> Unit,
+) {
     val entries by model.entries.collectAsStateWithLifecycle()
     val live by model.live.collectAsStateWithLifecycle()
     val draft by model.draft.collectAsStateWithLifecycle()
@@ -91,6 +95,13 @@ internal fun PrivateChatScreen(model: PrivateChatViewModel, provider: ProviderCo
             answer?.contextTrimmed == true || actual == null && estimated > retained)
     }
     Column(Modifier.fillMaxSize()) {
+        ConversationHeader(
+            style = headerStyle, contextDisplay = contextDisplay, chat = null, modelLabel = displayedChatModel(provider, imageMode),
+            contextEstimate = contextValue.takeIf { entries.isNotEmpty() && !imageMode && contextDisplay != ChatContextDisplay.MENU },
+            live = null, draft = draft, privateChat = true, canSwitchModel = !busy && !importing,
+            onBack = onBack, onPickModel = { onPickModel(imageMode) }, onTogglePrivate = onBack.takeIf { entries.isEmpty() && !busy },
+            onRename = null, onAppearance = null, menuItems = null,
+        )
         Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
             Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -122,7 +133,8 @@ internal fun PrivateChatScreen(model: PrivateChatViewModel, provider: ProviderCo
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
         Composer(draft, model::updateDraft, busy, imageMode, { imageMode = it }, imageSize, { imageSize = it }, provider,
-            contextValue, onConfigure, files, importing, onAttach = { picker.launch(if (imageMode) arrayOf("image/*") else arrayOf("*/*")) },
+            contextValue.takeIf { entries.isEmpty() || contextDisplay == ChatContextDisplay.MENU }, onConfigure, files, importing,
+            onAttach = { picker.launch(if (imageMode) arrayOf("image/*") else arrayOf("*/*")) },
             onRemoveAttachment = model::removeAttachment, onVoice = {
                 runCatching { voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)

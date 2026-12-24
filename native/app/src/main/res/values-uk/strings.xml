@@ -147,6 +147,14 @@
     <string name="forked_chat">Відгалужений чат</string>
     <string name="message_stopped">Відповідь зупинено</string>
     <string name="chat_tools">Інструменти</string>
+    <string name="chat_options">Дії з чатом</string>
+    <string name="chat_header_style">Заголовок чату</string>
+    <string name="chat_header_compact">Компактний</string>
+    <string name="chat_header_classic">Класичний</string>
+    <string name="chat_context_display">Індикатор контексту</string>
+    <string name="chat_context_numbers">Кількість токенів</string>
+    <string name="chat_context_ring">Кільце</string>
+    <string name="chat_context_menu">У меню</string>
     <string name="profile_saved">Профіль збережено</string>
     <string name="project_saved">Проєкт збережено</string>
     <string name="image_model">Модель зображень</string>

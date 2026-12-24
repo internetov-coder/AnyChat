@@ -147,6 +147,14 @@
     <string name="forked_chat">Branched chat</string>
     <string name="message_stopped">Response stopped</string>
     <string name="chat_tools">Tools</string>
+    <string name="chat_options">Chat options</string>
+    <string name="chat_header_style">Chat header</string>
+    <string name="chat_header_compact">Compact</string>
+    <string name="chat_header_classic">Classic</string>
+    <string name="chat_context_display">Context indicator</string>
+    <string name="chat_context_numbers">Token count</string>
+    <string name="chat_context_ring">Ring</string>
+    <string name="chat_context_menu">In the menu</string>
     <string name="profile_saved">Profile saved</string>
     <string name="project_saved">Project saved</string>
     <string name="image_model">Image model</string>
