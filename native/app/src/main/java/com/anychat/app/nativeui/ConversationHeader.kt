@@ -103,6 +103,7 @@ internal fun ConversationHeader(
     onRename: (() -> Unit)?,
     onAppearance: (() -> Unit)?,
     menuItems: (@Composable (close: () -> Unit) -> Unit)?,
+    privateToggleEnabled: Boolean = true,
 ) {
     val title = chat?.title ?: stringResource(if (privateChat) R.string.private_chat else R.string.new_chat)
     val meter = contextEstimate?.let { currentContextMeter(it, live, draft) }
@@ -137,11 +138,11 @@ internal fun ConversationHeader(
             },
             actions = {
                 if (chat == null) {
-                    if (onTogglePrivate != null) PrivateHeaderButton(privateChat, onTogglePrivate)
                     HeaderModelButton(modelLabel, canSwitchModel, tonal = true, onPickModel, Modifier.widthIn(max = 158.dp).padding(end = 4.dp))
                 }
                 contextButton()
                 menu(false)
+                if (onTogglePrivate != null) PrivateHeaderButton(privateChat, onTogglePrivate, privateToggleEnabled)
             },
         )
     } else {
@@ -173,9 +174,9 @@ internal fun ConversationHeader(
                     }
                 }
             }
-            Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (menuItems != null) menu(true)
-                else if (onTogglePrivate != null) PrivateHeaderButton(privateChat, onTogglePrivate)
+                if (onTogglePrivate != null) PrivateHeaderButton(privateChat, onTogglePrivate, privateToggleEnabled)
             }
         }
     }
@@ -199,9 +200,10 @@ private fun HeaderBack(onBack: () -> Unit, tonal: Boolean) {
 }
 
 @Composable
-private fun PrivateHeaderButton(active: Boolean, onClick: () -> Unit) {
+private fun PrivateHeaderButton(active: Boolean, onClick: () -> Unit, enabled: Boolean = true) {
     FilledTonalIconButton(
         onClick = onClick,
+        enabled = enabled,
         colors = IconButtonDefaults.filledTonalIconButtonColors(
             containerColor = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
             contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,

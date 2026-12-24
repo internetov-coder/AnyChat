@@ -99,8 +99,8 @@ internal fun PrivateChatScreen(
             style = headerStyle, contextDisplay = contextDisplay, chat = null, modelLabel = displayedChatModel(provider, imageMode),
             contextEstimate = contextValue.takeIf { !imageMode && contextDisplay != ChatContextDisplay.MENU },
             live = null, draft = draft, privateChat = true, canSwitchModel = !busy && !importing,
-            onBack = onBack, onPickModel = { onPickModel(imageMode) }, onTogglePrivate = onBack.takeIf { entries.isEmpty() && !busy },
-            onRename = null, onAppearance = null, menuItems = null,
+            onBack = onBack, onPickModel = { onPickModel(imageMode) }, onTogglePrivate = onBack.takeIf { entries.isEmpty() },
+            onRename = null, onAppearance = null, menuItems = null, privateToggleEnabled = !busy,
         )
         Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {

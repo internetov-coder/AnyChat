@@ -713,7 +713,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                              contextEstimate = contextEstimate.takeIf { !imageInput && !videoInput }, live = model.live.takeIf { busy },
                              draft = draft, privateChat = false, canSwitchModel = !busy && !importing,
                              onBack = ::back, onPickModel = ::pickModel,
-                             onTogglePrivate = if (selected == null && !busy && !importing) ({ openPrivateChat(returnToChat = true) }) else null,
+                             onTogglePrivate = if (!importing) ({ openPrivateChat(returnToChat = true) }) else null,
+                             privateToggleEnabled = !busy,
                              onRename = current?.takeIf { !busy }?.let { chat -> { renameChat = chat } },
                              onAppearance = current?.takeIf { !busy }?.let { chat -> { badgeChatId = chat.id } },
                              menuItems = current?.let { chat ->

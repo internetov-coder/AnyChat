@@ -726,7 +726,7 @@ internal class NativeLinuxEnvironment(private val context: Context) {
         private const val debianCommit = "c6456e3451089a15330de6fa33c75d47fa1ef247"
         private const val debianUrl =
             "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/" +
-                "$debianCommit/dist-arm64v8/trixie/slim/oci/blobs/rootfs.tar.gz"
+                "$debianCommit/trixie/slim/oci/blobs/rootfs.tar.gz"
         private const val debianSha256 =
             "9ecb652be573c707bd41b8b97f2597c2edd52a5ca421b966f5c8fc8a118ba6ed"
     }
