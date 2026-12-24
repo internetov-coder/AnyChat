@@ -13,14 +13,19 @@ internal data class QuestionOptions(val question: String, val choices: List<Stri
         fun parse(args: JsonObject): QuestionOptions {
             val text = args.get("question")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
                 ?.asString?.trim().orEmpty()
+            require(text.length in 1..400)
+            return QuestionOptions(text, parseChoices(args))
+        }
+
+        fun parseChoices(args: JsonObject): List<String> {
             val choices = args.get("choices")?.takeIf { it.isJsonArray }?.asJsonArray ?: error("Missing choices")
-            require(text.length in 1..400 && choices.size() in 2..6)
+            require(choices.size() in 2..6)
             val options = choices.map {
                 require(it.isJsonPrimitive && it.asJsonPrimitive.isString)
                 it.asString.trim().also { label -> require(label.length in 1..100) }
             }
             require(options.distinct().size == options.size)
-            return QuestionOptions(text, options)
+            return options
         }
     }
 }

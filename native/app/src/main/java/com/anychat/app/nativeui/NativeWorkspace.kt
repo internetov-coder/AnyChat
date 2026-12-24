@@ -55,6 +55,7 @@ import com.anychat.app.nativeui.agent.AgentSettingsScreen
 import com.anychat.app.nativeui.agent.AgentStep
 import com.anychat.app.nativeui.agent.AgentTimeline
 import com.anychat.app.nativeui.agent.AgentQuestionCard
+import com.anychat.app.nativeui.agent.suggestedReplies
 import com.anychat.app.nativeui.agent.ToolApprovalDialog
 import com.anychat.app.nativeui.tasks.TasksScreen
 import com.anychat.app.nativeui.data.Conversation
@@ -824,6 +825,17 @@ private fun QueuedMessagesStrip(messages: List<ConversationViewModel.QueuedMessa
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReplySuggestions(choices: List<String>, onChoose: (String) -> Unit) {
+    Column(Modifier.padding(top = 8.dp)) {
+        Text(stringResource(R.string.suggested_replies), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            choices.forEach { choice -> AssistChip(onClick = { onChoose(choice) }, label = { Text(choice) }) }
+        }
+    }
+}
+
 @Composable
 private fun effortLabel(effort: String): String = when (effort) {
     "" -> stringResource(R.string.reasoning_auto)
@@ -969,6 +981,12 @@ private fun ChatTurn(turn: Turn, live: LiveTurn?, busy: Boolean, latest: Boolean
             }
             AttachmentStrip(attachments)
             if (text.isNotBlank()) RichMarkdown(text, isStreaming, Modifier.padding(horizontal = 2.dp))
+            if (latest && !busy && turn.status == "complete") {
+                val suggestions = remember(steps) { suggestedReplies(steps) }
+                if (suggestions.isNotEmpty()) ReplySuggestions(suggestions) { choice ->
+                    model.updateDraft(listOf(model.draft.value, choice).filter(String::isNotBlank).joinToString("\n"))
+                }
+            }
             turn.imagePath?.let { ImageResult(it, model, onEdit = { if (!busy) onStageImage(it, true) }, onUse = { if (!busy) onStageImage(it, false) }, enabled = !busy) }
             if (isStreaming && text.isBlank() && reasoning.isBlank() && steps.lastOrNull()?.resultsJson != "[]") {
                 Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

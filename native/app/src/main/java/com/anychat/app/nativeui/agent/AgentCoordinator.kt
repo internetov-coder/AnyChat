@@ -152,6 +152,11 @@ internal class AgentCoordinator(private val context: Context) {
             val selected = questions.ask(call.id, QuestionOptions.parse(args))
             ToolOutcome(call.id, call.name, gson.toJson(if (selected == null) mapOf("skipped" to true) else mapOf("answer" to selected)))
         }
+        if (toolsAllowed) register(ToolDefinition("show_ui", "Offer 2–6 short optional follow-up messages below your final answer. The user can tap one to send it. Do not pause or wait.",
+            JsonParser.parseString("""{"type":"object","properties":{"choices":{"type":"array","items":{"type":"string","maxLength":100},"minItems":2,"maxItems":6}},"required":["choices"]}""").asJsonObject)) { call, args ->
+            val choices = QuestionOptions.parseChoices(args)
+            ToolOutcome(call.id, call.name, gson.toJson(choices))
+        }
         if (toolsAllowed && profile?.memoryEnabled == true && allows(ProfileTool.MEMORY) && memory != null) {
             val profileId = profile.id
             register(ToolDefinition("memory_search", "Find saved notes belonging to this assistant profile. Use a relevant query, or an empty query for recent notes.", stringSchema("query"))) { call, args ->

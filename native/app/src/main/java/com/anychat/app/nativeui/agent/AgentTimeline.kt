@@ -36,8 +36,10 @@ internal fun AgentTimeline(steps: List<AgentStep>, active: Boolean) {
             calls.forEach { call ->
                 key(call.id) {
                     val outcome = results[call.id]
-                    if (call.name == "ask_user") SavedQuestion(call.arguments, outcome)
-                    else {
+                    when (call.name) {
+                    "ask_user" -> SavedQuestion(call.arguments, outcome)
+                    "show_ui" -> Unit
+                    else -> {
                     val pending = outcome == null && active && step.step == steps.lastOrNull()?.step
                     var details by rememberSaveable { mutableStateOf(false) }
                     Surface(onClick = { details = !details },
@@ -77,10 +79,20 @@ internal fun AgentTimeline(steps: List<AgentStep>, active: Boolean) {
                         }
                     }
                     }
+                    }
                 }
             }
         } }
     }
+}
+
+internal fun suggestedReplies(steps: List<AgentStep>): List<String> {
+    val outcome = steps.asReversed().firstNotNullOfOrNull { step ->
+        step.results().lastOrNull { it.name == "show_ui" && !it.failed }
+    } ?: return emptyList()
+    return runCatching {
+        QuestionOptions.parseChoices(com.google.gson.JsonObject().apply { add("choices", com.google.gson.JsonParser.parseString(outcome.output)) })
+    }.getOrDefault(emptyList())
 }
 
 @Composable

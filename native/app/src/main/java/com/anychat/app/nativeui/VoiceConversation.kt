@@ -29,6 +29,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anychat.app.nativeui.data.Turn
+import com.anychat.app.nativeui.agent.AgentQuestionCard
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -44,6 +45,7 @@ internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutpu
     val selected by model.conversationId.collectAsStateWithLifecycle()
     val importing by model.importingAttachments.collectAsStateWithLifecycle()
     val tts by model.voiceProviders.output.collectAsStateWithLifecycle()
+    val question by model.agentQuestion.collectAsStateWithLifecycle()
     val draftFiles = attachments.filter { it.draftKey == (selected ?: "new") }
     val recordingScope = rememberCoroutineScope()
     val input = remember(context, model, recordingScope) { NativeSpeechInput(context, recordingScope, model.voiceProviders) { spoken ->
@@ -118,7 +120,8 @@ internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutpu
                             }
                         }
                     }
-                    if (input.partial.isNotBlank()) Text(input.partial, style = MaterialTheme.typography.bodyLarge)
+                     if (input.partial.isNotBlank()) Text(input.partial, style = MaterialTheme.typography.bodyLarge)
+                     question?.let { active -> key(active.id) { AgentQuestionCard(active) { model.answerAgentQuestion(active.id, it) } } }
                     AttachmentStrip(draftFiles, onRemove = model::removeAttachment)
                     OutlinedTextField(draft, model::updateDraft, label = { Text(stringResource(R.string.voice_transcript)) },
                         minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())

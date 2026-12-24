@@ -492,4 +492,5 @@
     <string name="voice_preview_text">Hi, this is how AnyChat sounds.</string>
     <string name="memory_pinned">Always in context</string>
     <string name="memory_pin_detail">Include this note in every request for this profile when memory is enabled.</string>
+    <string name="suggested_replies">Suggested replies</string>
 </resources>

@@ -492,4 +492,5 @@
     <string name="voice_preview_text">Привет! Вот как звучит AnyChat.</string>
     <string name="memory_pinned">Всегда в контексте</string>
     <string name="memory_pin_detail">Добавлять эту заметку в каждый запрос профиля, когда включена память.</string>
+    <string name="suggested_replies">Варианты ответа</string>
 </resources>
