@@ -59,6 +59,7 @@ import com.anychat.app.nativeui.agent.suggestedReplies
 import com.anychat.app.nativeui.agent.ToolApprovalDialog
 import com.anychat.app.nativeui.tasks.TasksScreen
 import com.anychat.app.nativeui.data.Conversation
+import com.anychat.app.nativeui.data.SavedQueuedMessage
 import com.anychat.app.nativeui.data.AssistantProfile
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
@@ -422,7 +423,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
              bottomBar = {
                  if (screen == "chat") {
                      Column(Modifier.imePadding().navigationBarsPadding()) {
-                     if (queuedMessages.isNotEmpty()) QueuedMessagesStrip(queuedMessages, model::removeQueuedMessage)
+                     val pendingMessages = queuedMessages.filter { it.chatId == selected }
+                     if (pendingMessages.isNotEmpty()) QueuedMessagesStrip(pendingMessages, model::removeQueuedMessage, if (busy) null else model::resumeQueuedMessages)
                      agentQuestion?.let { question -> key(question.id) {
                          AgentQuestionCard(question) { model.answerAgentQuestion(question.id, it) }
                      } }
@@ -442,7 +444,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                         onEffort = model::setEffort,
                         onSelectImageModel = { pickerForImages = true; picker = true },
                         onQueue = if (selected != null && !imageMode && draftFiles.isEmpty() && !importing && queuedMessages.size < 8) ({
-                            if (model.queueMessage(draft)) model.updateDraft("")
+                            model.queueMessage(draft)
                         }) else null,
                         onSend = {
                             if (busy) model.stop()
@@ -816,10 +818,11 @@ internal fun Composer(
 }
 
 @Composable
-private fun QueuedMessagesStrip(messages: List<ConversationViewModel.QueuedMessage>, onRemove: (String) -> Unit) {
+private fun QueuedMessagesStrip(messages: List<SavedQueuedMessage>, onRemove: (String) -> Unit, onResume: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.queued_messages), style = MaterialTheme.typography.labelMedium)
+        onResume?.let { resume -> TextButton(onClick = resume) { Text(stringResource(R.string.queue_resume)) } }
         messages.forEach { message ->
             InputChip(selected = false, onClick = { onRemove(message.id) },
                 label = { Text(message.text, Modifier.widthIn(max = 160.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },

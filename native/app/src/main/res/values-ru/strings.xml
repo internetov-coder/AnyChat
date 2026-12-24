@@ -505,4 +505,5 @@
     <string name="checklist_done">Готово</string>
     <string name="checklist_working">В работе</string>
     <string name="checklist_pending">Ожидает</string>
+    <string name="queue_resume">Продолжить очередь</string>
 </resources>

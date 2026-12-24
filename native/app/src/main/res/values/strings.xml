@@ -503,4 +503,5 @@
     <string name="checklist_done">Done</string>
     <string name="checklist_working">In progress</string>
     <string name="checklist_pending">Pending</string>
+    <string name="queue_resume">Resume queue</string>
 </resources>

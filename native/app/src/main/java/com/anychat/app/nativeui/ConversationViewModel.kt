@@ -16,6 +16,7 @@ import com.anychat.app.nativeui.agent.McpServer
 import com.anychat.app.nativeui.agent.ToolOutcome
 import com.anychat.app.nativeui.data.ProfileTool
 import com.anychat.app.nativeui.data.ProfilePrompt
+import com.anychat.app.nativeui.data.SavedQueuedMessage
 import com.anychat.app.nativeui.agent.PreparedAgent
 import com.anychat.app.nativeui.linux.NativeLinuxEnvironment
 import com.anychat.app.nativeui.tasks.TaskScheduler
@@ -489,26 +490,49 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     private val mutableNotice = MutableStateFlow<WorkspaceNotice?>(null)
     val notice = mutableNotice.asStateFlow()
     private var generation: Job? = null
-    internal data class QueuedMessage(val id: String, val chatId: String, val text: String)
-    private val mutableQueuedMessages = MutableStateFlow<List<QueuedMessage>>(emptyList())
-    internal val queuedMessages = mutableQueuedMessages.asStateFlow()
+    internal val queuedMessages = selected.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else dao.observeQueuedMessages(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private var queueJob: Job? = null
+    private var queuePaused = true
+    private var queueInsertPending = false
 
-    internal fun queueMessage(text: String): Boolean {
-        val run = notificationRun ?: return false
-        val messages = mutableQueuedMessages.value
+    internal fun queueMessage(text: String) {
+        val run = notificationRun ?: return
         val prompt = text.trim()
-        if (selected.value != run.chatId || !mutableBusy.value || messages.size >= 8 || prompt.isBlank() || prompt.length > 32_000) return false
-        mutableQueuedMessages.value = messages + QueuedMessage(UUID.randomUUID().toString(), run.chatId, prompt)
-        return true
+        if (selected.value != run.chatId || !mutableBusy.value || prompt.isBlank() || prompt.length > 32_000 || queuePaused || queueInsertPending) return
+        queueInsertPending = true
+        viewModelScope.launch {
+            try {
+                val inserted = db.withTransaction {
+                    if (queuePaused || dao.queuedCount(run.chatId) >= 8 || dao.conversation(run.chatId)?.let { it.trashedAt == null } != true) false
+                    else { dao.insertQueuedMessage(SavedQueuedMessage(UUID.randomUUID().toString(), run.chatId, prompt, dao.nextQueuePosition(run.chatId))); true }
+                }
+                if (inserted && selected.value == run.chatId && mutableDraft.value == text) updateDraft("")
+                if (inserted) drainQueuedMessages()
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { mutableNotice.value = WorkspaceNotice.SAVE_FAILED }
+            finally { queueInsertPending = false }
+        }
     }
 
-    internal fun removeQueuedMessage(id: String) { mutableQueuedMessages.value = mutableQueuedMessages.value.filterNot { it.id == id } }
+    internal fun removeQueuedMessage(id: String) {
+        val chatId = selected.value ?: return
+        viewModelScope.launch { runCatching { dao.deleteQueuedMessage(id, chatId) } }
+    }
+
+    internal fun resumeQueuedMessages() { if (!mutableBusy.value) { queuePaused = false; drainQueuedMessages() } }
 
     private fun drainQueuedMessages() {
-        if (mutableBusy.value || mutableImporting.value) return
+        if (mutableBusy.value || mutableImporting.value || queuePaused || queueJob?.isActive == true) return
         val current = selected.value ?: return
-        val next = mutableQueuedMessages.value.firstOrNull()?.takeIf { it.chatId == current } ?: return
-        if (send(next.text, image = false, size = "", fromQueue = true)) removeQueuedMessage(next.id)
+        queueJob = viewModelScope.launch {
+            try {
+                val next = dao.firstQueuedMessage(current) ?: return@launch
+                queueJob = null
+                if (selected.value == current && !queuePaused) startSend(next.text, image = false, size = "", queued = next)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { mutableNotice.value = WorkspaceNotice.SAVE_FAILED }
+        }
     }
 
     private fun onGenerationComplete(job: Job) {
@@ -516,7 +540,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             viewModelScope.launch {
                 mutableLive.value = null
                 mutableBusy.value = false
-                if (error !is CancellationException) drainQueuedMessages()
+                if (error !is CancellationException && !queuePaused) drainQueuedMessages()
             }
         }
     }
@@ -529,7 +553,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     init {
         viewModelScope.launch { agentQuestion.collect { refreshActiveResponseNotification() } }
-        viewModelScope.launch { importingAttachments.collect { if (!it) drainQueuedMessages() } }
+        viewModelScope.launch { importingAttachments.collect { if (!it && !queuePaused) drainQueuedMessages() } }
         viewModelScope.launch {
             dao.recoverInterruptedTurns()
             agent.recoverInterrupted()
@@ -567,7 +591,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun openChat(id: String?) {
         if (mutableBusy.value || selected.value == id) return
         if (id != null && conversations.value.any { it.id == id && it.trashedAt != null }) return
-        mutableQueuedMessages.value = emptyList()
+        queuePaused = true
         val revision = ++modelSelectionRevision
         val previous = selected.value
         val previousDraft = mutableDraft.value
@@ -911,7 +935,14 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         return true
     }
 
-    fun send(input: String, image: Boolean, size: String, fromQueue: Boolean = false): Boolean {
+    fun send(input: String, image: Boolean, size: String): Boolean {
+        val sent = startSend(input, image, size)
+        if (sent) queuePaused = false
+        return sent
+    }
+
+    private fun startSend(input: String, image: Boolean, size: String, queued: SavedQueuedMessage? = null): Boolean {
+        val fromQueue = queued != null
         val config = provider.value ?: return false
         val prompt = input.trim()
         val key = draftKey(selected.value)
@@ -940,6 +971,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val assistant = db.withTransaction {
                     val latest = if (existing != null) dao.conversation(conversation.id)?.takeIf { it.trashedAt == null } ?: return@withTransaction null
                         else conversation.copy(folderId = mutableFolderFilter.value?.takeIf { dao.hasFolder(it) })
+                    if (queued != null && (queuePaused || dao.deleteQueuedMessage(queued.id, conversation.id) != 1)) return@withTransaction null
                     dao.saveConversation(latest.copy(updatedAt = System.currentTimeMillis(), providerId = config.id, model = config.model,
                          profileId = mutableProfileId.value, draft = if (fromQueue) latest.draft else ""))
                     val userTurnId = dao.insertTurn(Turn(conversationId = conversation.id, role = "user", content = prompt, imageRequest = image, imageSize = size))
@@ -954,6 +986,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                if (fromQueue) queuePaused = true
                 mutableNotice.value = WorkspaceNotice.SAVE_FAILED
             } finally {
                 withContext(NonCancellable) { runCatching { dao.recoverInterruptedTurns() } }
@@ -965,6 +998,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun retry(turnId: Long) {
         val config = provider.value ?: return
         if (mutableBusy.value) return
+        queuePaused = false
         mutableBusy.value = true
         generation = viewModelScope.launch {
             try {
@@ -1002,6 +1036,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         val config = provider.value ?: return
         val prompt = edited.trim()
         if (mutableBusy.value || prompt.isBlank()) return
+        queuePaused = false
         mutableBusy.value = true
         generation = viewModelScope.launch {
             try {
@@ -1067,7 +1102,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     private suspend fun generate(pending: Turn, config: ProviderConfig, prompt: String) {
         val job = kotlinx.coroutines.currentCoroutineContext()[Job]
         val run = ResponseNotifications.start(pending.conversationId) {
-            mutableQueuedMessages.value = emptyList()
+            queuePaused = true
             job?.cancel()
         }
         notificationRun = run
@@ -1272,7 +1307,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun stop() { mutableQueuedMessages.value = emptyList(); generation?.cancel() }
+    fun stop() { queuePaused = true; generation?.cancel() }
 
     private fun expandProfilePrompt(profile: AssistantProfile): String {
         if ('{' !in profile.instructions) return profile.instructions

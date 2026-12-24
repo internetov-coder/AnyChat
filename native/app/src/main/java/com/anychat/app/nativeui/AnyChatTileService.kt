@@ -1,5 +1,6 @@
 package com.anychat.app.nativeui
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
@@ -13,7 +14,6 @@ abstract class AnyChatTileService(private val entry: String) : TileService() {
         qsTile?.apply { state = Tile.STATE_INACTIVE; updateTile() }
     }
 
-    @Suppress("DEPRECATION")
     override fun onClick() {
         super.onClick()
         unlockAndRun {
@@ -21,9 +21,14 @@ abstract class AnyChatTileService(private val entry: String) : TileService() {
                 .setData(Uri.parse("anychat://quick-entry/$entry")).putExtra(ENTRY_EXTRA, entry)
             if (Build.VERSION.SDK_INT >= 34) {
                 startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            } else startActivityAndCollapse(intent)
+            } else launchBeforeAndroid14(intent)
         }
     }
+
+    // The PendingIntent overload does not exist until API 34.
+    @SuppressLint("StartActivityAndCollapseDeprecated")
+    @Suppress("DEPRECATION")
+    private fun launchBeforeAndroid14(intent: Intent) = startActivityAndCollapse(intent)
 
     companion object { const val ENTRY_EXTRA = "anychat_quick_entry" }
 }

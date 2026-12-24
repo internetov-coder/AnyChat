@@ -56,6 +56,10 @@ data class Conversation(
 @Entity(tableName = "chat_folders")
 data class ChatFolder(@PrimaryKey val id: String = UUID.randomUUID().toString(), val name: String)
 
+@Entity(tableName = "queued_messages", foreignKeys = [ForeignKey(entity = Conversation::class,
+    parentColumns = ["id"], childColumns = ["chatId"], onDelete = ForeignKey.CASCADE)], indices = [Index("chatId")])
+data class SavedQueuedMessage(@PrimaryKey val id: String, val chatId: String, val text: String, val position: Long)
+
 data class HistoryPreview(val conversationId: String, val preview: String?, val matchId: Long?)
 
 @Entity(tableName = "chat_projects")
@@ -299,6 +303,18 @@ interface ConversationDao {
     @Query("SELECT COUNT(*) FROM turns WHERE conversationId = :chatId AND id > :turnId")
     suspend fun turnsAfter(chatId: String, turnId: Long): Int
 
+    @Query("SELECT * FROM queued_messages WHERE chatId = :chatId ORDER BY position, id")
+    fun observeQueuedMessages(chatId: String): Flow<List<SavedQueuedMessage>>
+    @Query("SELECT * FROM queued_messages WHERE chatId = :chatId ORDER BY position, id LIMIT 1")
+    suspend fun firstQueuedMessage(chatId: String): SavedQueuedMessage?
+    @Query("SELECT COUNT(*) FROM queued_messages WHERE chatId = :chatId")
+    suspend fun queuedCount(chatId: String): Int
+    @Query("SELECT COALESCE(MAX(position), 0) + 1 FROM queued_messages WHERE chatId = :chatId")
+    suspend fun nextQueuePosition(chatId: String): Long
+    @Insert suspend fun insertQueuedMessage(message: SavedQueuedMessage)
+    @Query("DELETE FROM queued_messages WHERE id = :id AND chatId = :chatId")
+    suspend fun deleteQueuedMessage(id: String, chatId: String): Int
+
     @Query("SELECT * FROM chat_projects ORDER BY name COLLATE NOCASE")
     fun observeProjects(): Flow<List<ChatProject>>
     @Query("SELECT * FROM chat_projects WHERE id = :id")
@@ -411,7 +427,7 @@ interface ConversationDao {
     suspend fun imageReferences(path: String): Int
 }
 
-@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class, ChatFolder::class], version = 16, exportSchema = true)
+@Database(entities = [ProviderConfig::class, Conversation::class, Turn::class, AnswerVariant::class, ChatProject::class, AssistantProfile::class, StoredAttachment::class, LegacyImportRecord::class, ProfileMemoryEntry::class, UsageRecord::class, ChatFolder::class, SavedQueuedMessage::class], version = 17, exportSchema = true)
 abstract class ConversationDatabase : RoomDatabase() {
     abstract fun dao(): ConversationDao
 
@@ -543,8 +559,14 @@ abstract class ConversationDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE profile_memory ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
             }
         }
+        private val migration16To17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS queued_messages (id TEXT NOT NULL PRIMARY KEY, chatId TEXT NOT NULL, text TEXT NOT NULL, position INTEGER NOT NULL, FOREIGN KEY(chatId) REFERENCES conversations(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_queued_messages_chatId ON queued_messages(chatId)")
+            }
+        }
         fun open(context: Context): ConversationDatabase =
             Room.databaseBuilder(context, ConversationDatabase::class.java, "anychat-conversations.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14, migration14To15, migration15To16).build()
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14, migration14To15, migration15To16, migration16To17).build()
     }
 }
