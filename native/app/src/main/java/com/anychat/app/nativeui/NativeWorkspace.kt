@@ -542,10 +542,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                              if (chat.id == selected || (!busy && !importing)) {
                                  if (chat.id != selected) imageMode = false
                                  model.openChat(chat.id)
-                                 pendingSearchTurn = turnId
-                                 navigate("chat")
-                   }
-                   }
+                                  pendingSearchTurn = turnId
+                                  navigate("chat")
+                              }
                          },
                          activeChat = selected,
                          onRename = { renameChat = it }, onAssign = { assignChat = it }, onExport = ::export,
@@ -594,7 +593,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                              profile = profiles.firstOrNull { it.id == profileId },
                              searchTurn = pendingSearchTurn, onSearchTurnShown = { pendingSearchTurn = null },
                              onStageImage = { path, edit -> imageMode = edit; textAfterImage = !edit; freshImage = false; model.stageGeneratedImage(path) })
-                     }
+                      }
+                  }
                   }
                    if (tab != null) AnimatedVisibility(showNavigation, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 10.dp),
                        enter = fadeIn(tween(150)) + scaleIn(initialScale = .9f), exit = fadeOut(tween(110)) + scaleOut(targetScale = .92f)) {
