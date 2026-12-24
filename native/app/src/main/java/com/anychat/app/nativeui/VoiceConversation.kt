@@ -98,7 +98,7 @@ internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutpu
                 })
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                     AnyChatMark(72.dp, profile = profile, working = busy)
+                     AnyChatMark(72.dp, profile = profile, working = busy, lively = true, typedCharacters = draft.length)
                     Text(provider?.model.orEmpty(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(stringResource(status), style = MaterialTheme.typography.titleLarge,
                         color = if (permissionDenied || input.status == VoiceInputStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)

@@ -1,6 +1,14 @@
 package com.anychat.app.nativeui
 
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
@@ -24,6 +32,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -54,35 +64,41 @@ internal enum class WorkspaceTab(val route: String, val label: Int) {
 
 @Composable
 internal fun WorkspaceNavigation(
-    selected: WorkspaceTab, canCreate: Boolean, onSelect: (WorkspaceTab) -> Unit, onNewChat: () -> Unit,
+    selected: WorkspaceTab, expanded: Boolean, canCreate: Boolean, onSelect: (WorkspaceTab) -> Unit, onNewChat: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Surface(shape = CircleShape, color = colors.primaryContainer, shadowElevation = 4.dp) {
             Row(Modifier.padding(6.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                 WorkspaceTab.entries.forEach { tab ->
                     val label = stringResource(tab.label)
                     val active = tab == selected
-                    val tint = if (active) colors.onPrimary else colors.onPrimaryContainer
-                    Row(Modifier.height(48.dp).clip(CircleShape).background(if (active) colors.primary else Color.Transparent)
-                        .selectable(selected = active, role = Role.Tab, onClick = { onSelect(tab) }).padding(horizontal = 12.dp),
+                    val labeled = active && expanded
+                    val tint by animateColorAsState(if (active) colors.onPrimary else colors.onPrimaryContainer, tween(180), label = "Tab icon")
+                    val background by animateColorAsState(if (active) colors.primary else colors.primaryContainer, tween(180), label = "Selected tab")
+                    Row(Modifier.height(48.dp).clip(CircleShape).background(background)
+                        .selectable(selected = active, role = Role.Tab, onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            onSelect(tab)
+                        }).padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         when (tab) {
-                            WorkspaceTab.CHATS -> Icon(painterResource(R.drawable.ic_chat_outline), label.takeUnless { active }, tint = tint)
-                            WorkspaceTab.FILES -> Icon(painterResource(R.drawable.ic_folder_outline), label.takeUnless { active }, tint = tint)
-                            WorkspaceTab.SETTINGS -> Icon(Icons.Default.Settings, label.takeUnless { active }, tint = tint)
+                            WorkspaceTab.CHATS -> Icon(painterResource(R.drawable.ic_chat_outline), label.takeUnless { labeled }, tint = tint)
+                            WorkspaceTab.FILES -> Icon(painterResource(R.drawable.ic_folder_outline), label.takeUnless { labeled }, tint = tint)
+                            WorkspaceTab.SETTINGS -> Icon(Icons.Default.Settings, label.takeUnless { labeled }, tint = tint)
                         }
-                        if (active) {
-                            Spacer(Modifier.width(6.dp))
+                        AnimatedVisibility(labeled, enter = expandHorizontally(spring(dampingRatio = .8f, stiffness = 420f)) + fadeIn(tween(190)),
+                            exit = shrinkHorizontally(tween(210)) + fadeOut(tween(120))) {
                             Text(label, color = tint, style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 92.dp))
+                                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp).widthIn(max = 92.dp))
                         }
                     }
                 }
             }
         }
-        FilledIconButton(onClick = onNewChat, enabled = canCreate, modifier = Modifier.size(56.dp),
+        FilledIconButton(onClick = { haptics.performHapticFeedback(HapticFeedbackType.VirtualKey); onNewChat() }, enabled = canCreate, modifier = Modifier.size(56.dp),
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer)) {
             Icon(Icons.Default.Edit, stringResource(R.string.new_chat))
         }
@@ -249,7 +265,8 @@ internal fun ChatHistoryScreen(
                     val archive = { onArchive(setOf(chat.id)) }
                     val trash = { onTrash(setOf(chat.id)) }
                     val restore = { onRestore(setOf(chat.id)) }
-                    SwipeHistoryRow(section, shape, startSwipe, endSwipe, enabled = !busy && marks.isEmpty(), onArchive = archive, onTrash = trash, onRestore = restore) {
+                    SwipeHistoryRow(section, shape, startSwipe, endSwipe, enabled = !busy && marks.isEmpty(), onArchive = archive, onTrash = trash, onRestore = restore,
+                        modifier = Modifier.animateItem()) {
                         HistoryChatRow(chat, enabled = !busy || chat.id == activeChat, actionsEnabled = !busy, section = section,
                             title = remember(chat.title, visibleQuery, colors.primary) { highlighted(chat.title, visibleQuery, colors.primary) },
                             preview = remember(preview, visibleQuery, colors.primary) { preview?.let { highlighted(it, visibleQuery, colors.primary) } },
@@ -267,7 +284,7 @@ internal fun ChatHistoryScreen(
 @Composable
 private fun SwipeHistoryRow(
     section: HistorySection, shape: RoundedCornerShape, startSwipe: HistorySwipe, endSwipe: HistorySwipe, enabled: Boolean,
-    onArchive: () -> Unit, onTrash: () -> Unit, onRestore: () -> Unit, content: @Composable () -> Unit,
+    onArchive: () -> Unit, onTrash: () -> Unit, onRestore: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit,
 ) {
     val state = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, positionalThreshold = { it * .35f }) }
     val startAction = if (section == HistorySection.TRASH) HistorySwipe.ARCHIVE else startSwipe
@@ -291,7 +308,7 @@ private fun SwipeHistoryRow(
         }
     }
     val colors = MaterialTheme.colorScheme
-    SwipeToDismissBox(state, modifier = Modifier.clip(shape), gesturesEnabled = enabled,
+    SwipeToDismissBox(state, modifier = modifier.clip(shape), gesturesEnabled = enabled,
         enableDismissFromStartToEnd = startAction != HistorySwipe.NONE,
         enableDismissFromEndToStart = endAction != HistorySwipe.NONE,
         backgroundContent = {

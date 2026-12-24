@@ -9,7 +9,6 @@ import android.content.Context
 import androidx.core.content.FileProvider
 import android.speech.RecognizerIntent
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -43,6 +42,19 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.draw.rotate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -199,6 +211,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val density = LocalDensity.current
     val keyboardVisible by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     val showNavigation = tab != null && !keyboardVisible && markedChats.isEmpty()
+    var toolbarExpanded by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(tab) { if (tab != null) toolbarExpanded = true }
+    val toolbarScroll = workspaceToolbarScroll { if (tab != null) toolbarExpanded = it }
     fun navigate(target: String) {
         focus.clearFocus()
         markedChats = emptySet()
@@ -342,7 +357,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         model.filterFolder(null)
         scope.launch { historyListState.scrollToItem(0) }
     }
-    BackHandler(screen != "home" || markedChats.isNotEmpty() || historySection != HistorySection.CHATS || historySearch.isNotEmpty() || folderFilter != null) {
+    val backMotion = workspaceBackMotion(screen != "home" || markedChats.isNotEmpty() || historySection != HistorySection.CHATS || historySearch.isNotEmpty() || folderFilter != null) {
         when {
             screen != "home" -> back()
             markedChats.isNotEmpty() -> markedChats = emptySet()
@@ -356,6 +371,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         else { exportId = chat.id; exportLauncher.launch("$filename.json") }
     }
     Scaffold(
+            modifier = backMotion,
             snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (showNavigation) WorkspaceNavigationClearance else 0.dp)) },
              topBar = {
                  if (screen != "profiles") TopAppBar(
@@ -502,8 +518,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                  }
             },
         ) { padding ->
-             Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                 when (screen) {
+              Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).nestedScroll(toolbarScroll)) {
+                 AnimatedWorkspaceBody(screen, allowTabSwipe = !keyboardVisible && markedChats.isEmpty(), onTabSwipe = { target ->
+                     if (tab != null && target != tab) { settingsParent = false; navigate(target.route) }
+                 }) { destination ->
+                 when (destination) {
                      "home" -> ChatHistoryScreen(
                           model = model, section = historySection, chats = conversations, projects = projects, projectFilter = projectFilter,
                           folders = folders, folderFilter = folderFilter,
@@ -525,7 +544,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                  model.openChat(chat.id)
                                  pendingSearchTurn = turnId
                                  navigate("chat")
-                             }
+                   }
+                   }
                          },
                          activeChat = selected,
                          onRename = { renameChat = it }, onAssign = { assignChat = it }, onExport = ::export,
@@ -568,7 +588,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                     "agent" -> AgentSettingsScreen(model)
                     "tasks" -> TasksScreen(model)
                     else -> if (turns.isEmpty() && !busy) {
-                         ChatWelcome(current?.title ?: profiles.firstOrNull { it.id == profileId }?.name, providers.isEmpty(), onConfigure = ::configureProvider)
+                          ChatWelcome(current?.title ?: profiles.firstOrNull { it.id == profileId }?.name, providers.isEmpty(), draft.length, onConfigure = ::configureProvider)
                     } else key(selected) {
                          ConversationContent(turns, live, busy, pageSize, model, filesByTurn, tracesByTurn, speech,
                              profile = profiles.firstOrNull { it.id == profileId },
@@ -576,12 +596,14 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                              onStageImage = { path, edit -> imageMode = edit; textAfterImage = !edit; freshImage = false; model.stageGeneratedImage(path) })
                      }
                   }
-                  if (tab != null && showNavigation) WorkspaceNavigation(
-                     selected = tab, canCreate = !busy && !importing,
-                     onSelect = { target -> if (target != tab) { settingsParent = false; navigate(target.route) } },
-                     onNewChat = ::openNewChat,
-                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 10.dp),
-                 )
+                   if (tab != null) AnimatedVisibility(showNavigation, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 10.dp),
+                       enter = fadeIn(tween(150)) + scaleIn(initialScale = .9f), exit = fadeOut(tween(110)) + scaleOut(targetScale = .92f)) {
+                       WorkspaceNavigation(selected = tab, expanded = toolbarExpanded, canCreate = !busy && !importing,
+                           onSelect = { target ->
+                               if (target != tab) { settingsParent = false; navigate(target.route) }
+                               else if (target == WorkspaceTab.CHATS) scope.launch { historyListState.animateScrollToItem(0) }
+                           }, onNewChat = ::openNewChat)
+                   }
              }
     }
     if (voicePanel) VoiceConversation(model, speech, turns, profiles.firstOrNull { it.id == profileId }) { voicePanel = false }
@@ -752,13 +774,13 @@ internal fun ChatManagementItems(onRename: () -> Unit, onAssign: () -> Unit, onE
 }
 
 @Composable
-private fun ChatWelcome(title: String?, noProvider: Boolean, onConfigure: () -> Unit) {
+private fun ChatWelcome(title: String?, noProvider: Boolean, typedCharacters: Int, onConfigure: () -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        AnyChatMark(72.dp)
+        AnyChatMark(84.dp, lively = true, typedCharacters = typedCharacters)
         Spacer(Modifier.height(20.dp))
         Text(title ?: stringResource(R.string.chat_welcome), style = MaterialTheme.typography.headlineMedium)
         if (noProvider) {
@@ -793,9 +815,11 @@ internal fun Composer(
         (draft.isNotBlank() || (!imageMode && attachments.isNotEmpty())) && (!imageMode || imageSupported) && !importingAttachments
     val colors = MaterialTheme.colorScheme
     val hasContent = draft.isNotBlank() || attachments.isNotEmpty()
+    val action = when { busy -> ComposerAction.STOP; hasContent -> ComposerAction.SEND; else -> ComposerAction.VOICE }
+    val toolsAngle by animateFloatAsState(if (settingsMenu) 18f else 0f, spring(dampingRatio = .67f, stiffness = 520f), label = "Attachment button")
     Surface(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(30.dp), color = colors.surfaceContainerHighest) {
-        Column(Modifier.padding(horizontal = 6.dp, vertical = 5.dp)) {
+         shape = RoundedCornerShape(30.dp), color = colors.surfaceContainerHighest) {
+        Column(Modifier.animateContentSize(spring(dampingRatio = .88f, stiffness = 500f)).padding(horizontal = 6.dp, vertical = 5.dp)) {
             AttachmentStrip(attachments, onRemove = onRemoveAttachment)
             if (!imageMode && provider != null && attachments.any { !com.anychat.app.nativeui.data.AttachmentStore.supportsPayload(it, provider) }) {
                 Text(stringResource(R.string.attachment_text_fallback), style = MaterialTheme.typography.labelSmall,
@@ -814,7 +838,7 @@ internal fun Composer(
                     else if (imageMode) R.string.image_prompt else R.string.chat_input_hint)
                 Box {
                     IconButton(onClick = { settingsMenu = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(painterResource(R.drawable.ic_attachment), stringResource(R.string.composer_tools))
+                         Icon(painterResource(R.drawable.ic_attachment), stringResource(R.string.composer_tools), Modifier.rotate(toolsAngle))
                     }
                     DropdownMenu(expanded = settingsMenu, onDismissRequest = { settingsMenu = false }) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.attach_files)) }, enabled = !importingAttachments,
@@ -853,12 +877,17 @@ internal fun Composer(
                             input()
                         }
                     })
-                FilledIconButton(onClick = if (!hasContent && !busy) onVoice else onSend,
-                    enabled = busy || !hasContent || canSend, modifier = Modifier.size(48.dp)) {
-                    when {
-                        busy -> Icon(Icons.Default.Close, stringResource(R.string.stop))
-                        hasContent -> Icon(painterResource(R.drawable.ic_send_up), stringResource(R.string.send))
-                        else -> Icon(painterResource(R.drawable.ic_microphone), stringResource(R.string.voice_input))
+                FilledIconButton(onClick = if (action == ComposerAction.VOICE) onVoice else onSend,
+                     enabled = busy || !hasContent || canSend, modifier = Modifier.size(48.dp)) {
+                    AnimatedContent(action, label = "Composer action", transitionSpec = {
+                        (scaleIn(initialScale = .58f, animationSpec = tween(220)) + fadeIn(tween(160))) togetherWith
+                            (scaleOut(targetScale = .68f, animationSpec = tween(110)) + fadeOut(tween(100)))
+                    }) { icon ->
+                        when (icon) {
+                            ComposerAction.STOP -> Icon(painterResource(R.drawable.ic_stop_reply), stringResource(R.string.stop))
+                            ComposerAction.SEND -> Icon(painterResource(R.drawable.ic_send_up), stringResource(R.string.send))
+                            ComposerAction.VOICE -> Icon(painterResource(R.drawable.ic_microphone), stringResource(R.string.voice_input))
+                        }
                     }
                 }
                 if (busy && onQueue != null && draft.isNotBlank()) {
@@ -882,6 +911,8 @@ internal fun Composer(
         )
     }
 }
+
+private enum class ComposerAction { STOP, SEND, VOICE }
 
 @Composable
 private fun QueuedMessagesStrip(messages: List<SavedQueuedMessage>, onRemove: (String) -> Unit, onResume: (() -> Unit)?) {
