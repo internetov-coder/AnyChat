@@ -76,6 +76,7 @@ internal fun PrivateChatScreen(model: PrivateChatViewModel, provider: ProviderCo
     }) }
     LaunchedEffect(noticeText) { noticeText?.let { snackbar.showSnackbar(it); model.dismissNotice() } }
     val latest = entries.lastOrNull() as? PrivateAssistant
+    val previousImage = entries.asReversed().firstNotNullOfOrNull { entry -> (entry as? PrivateAssistant)?.answer?.takeIf { it.status == "complete" }?.image }
     val textBytes = remember(entries) { entries.sumOf { entry -> when (entry) {
         is PrivateUser -> if (entry.imageRequest) 0L else entry.text.toByteArray(Charsets.UTF_8).size.toLong()
         is PrivateAssistant -> entry.answer.content.toByteArray(Charsets.UTF_8).size.toLong()
@@ -129,7 +130,7 @@ internal fun PrivateChatScreen(model: PrivateChatViewModel, provider: ProviderCo
                 }) }.onFailure { scope.launch { snackbar.showSnackbar(unavailable) } }
              }, agentEnabled = false, onAgent = {}, onEffort = onEffort, onSend = { if (busy) model.stop() else if (model.send(provider, imageMode, imageSize, freshImage)) freshImage = false },
              agentAvailable = false, onSelectImageModel = onSelectImageModel, freshImage = freshImage,
-             autoImageReference = latest?.answer?.image != null && !freshImage && files.isEmpty(), onFreshImage = { freshImage = !freshImage })
+             autoImageReference = previousImage != null && !freshImage && files.isEmpty(), onFreshImage = { freshImage = !freshImage })
     }
 }
 

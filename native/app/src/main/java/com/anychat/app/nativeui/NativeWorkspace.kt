@@ -190,7 +190,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     var freshImage by rememberSaveable(selected) { mutableStateOf(false) }
     var textAfterImage by rememberSaveable(selected) { mutableStateOf(false) }
     val lastAssistant = turns.firstOrNull { it.role == "assistant" }
-    val continuingImage = lastAssistant?.let { it.imagePath != null && it.status == "complete" && it.imageRequest } == true
+    val continuingImage = lastAssistant?.imageRequest == true
+    val previousImage = turns.firstOrNull { it.role == "assistant" && it.status == "complete" && it.imagePath != null }
     val imageInput = provider?.wireFormat?.supportsImageGeneration == true && (imageMode || continuingImage && !textAfterImage)
     var imageSize by rememberSaveable { mutableStateOf("") }
     val tab = WorkspaceTab.entries.firstOrNull { it.route == screen }
@@ -481,7 +482,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                         agentEnabled = agentEnabled, onAgent = model::toggleAgent,
                         onEffort = model::setEffort,
                         onSelectImageModel = { pickerForImages = true; picker = true },
-                         autoImageReference = lastAssistant?.imagePath != null && !freshImage && draftFiles.isEmpty(),
+                         autoImageReference = previousImage?.imagePath != null && !freshImage && draftFiles.isEmpty(),
                          freshImage = freshImage, onFreshImage = { freshImage = !freshImage },
                          onQueue = if (selected != null && !imageInput && draftFiles.isEmpty() && !importing && queuedMessages.size < 8) ({
                             model.queueMessage(draft)

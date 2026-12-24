@@ -1081,9 +1081,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     projectId = mutableProjectFilter.value, profileId = mutableProfileId.value,
                 )
                 if (image && !freshImage && files.isEmpty() && existing != null) {
-                    val previous = dao.lastAssistantBefore(existing.id, Long.MAX_VALUE)
-                    if (previous?.status == "complete" && previous.imagePath != null) {
-                        withContext(NonCancellable + Dispatchers.IO) { inheritedImage = attachmentStore.copyGeneratedImage(previous.imagePath, key) }
+                    val previous = dao.lastGeneratedImageBefore(existing.id, Long.MAX_VALUE)
+                    if (previous != null) {
+                        withContext(NonCancellable + Dispatchers.IO) { inheritedImage = attachmentStore.copyGeneratedImage(previous, key) }
                     }
                 }
                 val assistant = db.withTransaction {
@@ -1262,7 +1262,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val imageTool = imageProvider?.let { destination ->
                     val user = dao.lastUserBefore(pending.conversationId, pending.id)
                     val supplied = dao.chatAttachments(pending.conversationId).filter { it.turnId == user?.id && it.kind == "image" }.lastOrNull()
-                    val previousImage = dao.lastAssistantBefore(pending.conversationId, pending.id)?.takeIf { it.status == "complete" }?.imagePath
+                    val previousImage = dao.lastGeneratedImageBefore(pending.conversationId, pending.id)
                     val imageLock = Mutex()
                     AgentImageTool("${destination.name} · ${destination.imageModel}", supplied != null || previousImage != null) { description, size, edit ->
                         imageLock.withLock {

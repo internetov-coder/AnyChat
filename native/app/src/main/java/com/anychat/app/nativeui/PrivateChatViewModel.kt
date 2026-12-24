@@ -158,7 +158,9 @@ internal class PrivateChatViewModel(application: Application) : AndroidViewModel
             mutableNotice.value = WorkspaceNotice.ATTACHMENT_TOO_LARGE; return false
         }
         val reference = if (image && !freshImage && attachments.isEmpty()) {
-            (mutableEntries.value.lastOrNull() as? PrivateAssistant)?.answer?.takeIf { it.status == "complete" }?.image
+            mutableEntries.value.asReversed().firstNotNullOfOrNull { entry ->
+                (entry as? PrivateAssistant)?.answer?.takeIf { it.status == "complete" }?.image
+            }
         } else null
         val user = PrivateUser(nextId++, prompt, attachments, image, size, reference)
         val answer = PrivateAssistant(nextId++, listOf(PrivateAnswer(model = if (image) config.imageModel else config.model)), 0)
