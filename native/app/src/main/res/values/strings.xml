@@ -522,4 +522,5 @@
     <string name="rewind_chat">Rewind to this message</string>
     <string name="rewind_detail">All later messages in this chat will be permanently removed. Existing branches will be kept.</string>
     <string name="system_assistant">Android digital assistant</string>
+    <string name="library_generated">Generated</string>
 </resources>

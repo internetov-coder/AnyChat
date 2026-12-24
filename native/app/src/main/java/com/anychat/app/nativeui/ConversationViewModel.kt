@@ -699,6 +699,14 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     fun profileMemories(id: String) = dao.observeMemories(id)
     fun fileLibrary() = dao.observeFileLibrary()
+    internal fun generatedLibraryImages() = dao.observeGeneratedImages().map { paths ->
+        withContext(Dispatchers.IO) { paths.mapNotNull { path ->
+            runCatching { attachmentStore.backupImage(path) }.getOrNull()?.let { file ->
+                StoredAttachment(id = "generated:$path", name = file.name, mime = if (file.extension.equals("png", true)) "image/png" else
+                    if (file.extension.equals("webp", true)) "image/webp" else "image/jpeg", size = file.length(), path = path, kind = "image")
+            }
+        } }
+    }
 
     fun stageLibraryFiles(ids: Set<String>) {
         if (ids.isEmpty() || mutableBusy.value || mutableImporting.value) return
@@ -706,9 +714,18 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         mutableImporting.value = true
         viewModelScope.launch {
             try {
+                for (id in ids.take(32).filter { it.startsWith("generated:") }) {
+                    val path = id.removePrefix("generated:")
+                    if (!dao.hasLibraryImage(path)) continue
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        val file = attachmentStore.copyGeneratedImage(path, key)
+                        try { dao.insertAttachment(file) }
+                        catch (failure: Exception) { attachmentStore.delete(file.path); throw failure }
+                    }
+                }
                 db.withTransaction {
                     val paths = dao.draftAttachments(key).mapTo(hashSetOf()) { it.path }
-                    for (id in ids.take(32)) {
+                    for (id in ids.take(32).filterNot { it.startsWith("generated:") }) {
                         val file = dao.attachment(id) ?: continue
                         if (file.draftKey != null || (file.turnId == null && file.projectId == null)) continue
                         if (paths.add(file.path)) dao.insertAttachment(file.copy(id = UUID.randomUUID().toString(), turnId = null, projectId = null, draftKey = key))

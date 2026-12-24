@@ -416,6 +416,10 @@ interface ConversationDao {
         ORDER BY a.name COLLATE NOCASE, a.id
     """)
     fun observeFileLibrary(): Flow<List<StoredAttachment>>
+    @Query("SELECT DISTINCT t.imagePath FROM turns t INNER JOIN conversations c ON c.id = t.conversationId WHERE t.imagePath IS NOT NULL AND c.trashedAt IS NULL ORDER BY t.id DESC")
+    fun observeGeneratedImages(): Flow<List<String>>
+    @Query("SELECT EXISTS(SELECT 1 FROM turns t INNER JOIN conversations c ON c.id = t.conversationId WHERE t.imagePath = :path AND c.trashedAt IS NULL)")
+    suspend fun hasLibraryImage(path: String): Boolean
     @Query("SELECT * FROM attachments WHERE turnId IN (SELECT id FROM turns WHERE conversationId = :chatId AND id >= :from AND id < :before AND imageRequest = 0)")
     suspend fun historyAttachments(chatId: String, from: Long, before: Long): List<StoredAttachment>
     @Query("SELECT * FROM attachments WHERE id = :id")

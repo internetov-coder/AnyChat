@@ -524,4 +524,5 @@
     <string name="rewind_chat">Повернутися до цього повідомлення</string>
     <string name="rewind_detail">Усі пізніші повідомлення цього чату буде видалено назавжди. Наявні гілки збережуться.</string>
     <string name="system_assistant">Цифровий помічник Android</string>
+    <string name="library_generated">Створені</string>
 </resources>
