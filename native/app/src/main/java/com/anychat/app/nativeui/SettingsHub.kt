@@ -24,8 +24,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -89,6 +90,7 @@ internal fun assistantRoleIntent(context: Context): Intent {
 @Composable
 internal fun SettingsHub(bottomSpace: Dp, query: String, onQuery: (String) -> Unit, onOpen: (String) -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val configuration = LocalConfiguration.current
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -96,15 +98,15 @@ internal fun SettingsHub(bottomSpace: Dp, query: String, onQuery: (String) -> Un
     val listState = rememberLazyListState()
     val searching = query.isNotBlank()
     LaunchedEffect(searching) { if (searching) listState.scrollToItem(0) }
-    val matches = remember(query, context, configuration) {
+    val matches = remember(query, resources, configuration) {
         val words = query.lowercase().split(Regex("\\s+")).filter(String::isNotBlank)
         if (words.isEmpty()) emptyList() else settingsGroups.flatMap { group ->
             group.entries.flatMap { entry ->
-                val destination = context.getString(entry.title).lowercase()
-                val description = entry.description?.let { context.getString(it) }.orEmpty().lowercase()
-                val section = context.getString(group.title).lowercase()
+                val destination = resources.getString(entry.title).lowercase()
+                val description = entry.description?.let { resources.getString(it) }.orEmpty().lowercase()
+                val section = resources.getString(group.title).lowercase()
                 (listOf(entry.title) + entry.topics).mapNotNull { title ->
-                    val label = context.getString(title).lowercase()
+                    val label = resources.getString(title).lowercase()
                     val isPage = title == entry.title
                     val haystack = if (isPage) "$label $description $section" else "$label $destination"
                     if (words.all(haystack::contains) && (isPage || words.any(label::contains))) {
