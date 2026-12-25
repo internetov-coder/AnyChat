@@ -144,6 +144,7 @@
     <string name="chat_title">Название чата</string>
     <string name="fork_message">Продолжить отсюда</string>
     <string name="edit_and_fork">Изменить и продолжить</string>
+    <string name="edit_and_regenerate">Сохранить и получить ответ</string>
     <string name="forked_chat">Ответвлённый чат</string>
     <string name="message_stopped">Ответ остановлен</string>
     <string name="chat_tools">Инструменты</string>

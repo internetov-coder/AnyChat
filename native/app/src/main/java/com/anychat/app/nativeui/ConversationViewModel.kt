@@ -1336,6 +1336,61 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         onGenerationComplete(owner, job)
     }
 
+    fun editMessage(turnId: Long, edited: String) {
+        val config = provider.value ?: return
+        val prompt = edited.trim()
+        val originId = selected.value ?: return
+        val owner = session(originId)
+        if (owner.busy.value || prompt.isBlank()) return
+        owner.queuePaused = false
+        owner.busy.value = true
+        markActive(owner)
+        val job = viewModelScope.launch {
+            try {
+                val source = dao.turn(turnId)?.takeIf { it.role == "user" && it.conversationId == originId } ?: return@launch
+                if (source.videoRequest && (!config.wireFormat.supportsVideoGeneration || config.videoModel.isBlank())) return@launch
+                if (source.imageRequest && !config.wireFormat.supportsImageGeneration) return@launch
+                if (!source.imageRequest && !source.videoRequest && config.model.isBlank()) return@launch
+                val cleanup = db.withTransaction {
+                    val current = dao.turn(turnId)?.takeIf { it.role == "user" && it.conversationId == originId } ?: return@withTransaction null
+                    val removed = dao.turnIdsAfter(originId, turnId)
+                    val images = dao.imagesAfter(originId, turnId)
+                    val videos = dao.videosAfter(originId, turnId)
+                    val attachments = dao.attachmentPathsAfter(originId, turnId)
+                    dao.unlinkForkAnchorsAfter(originId, turnId)
+                    dao.deleteTurnsAfter(originId, turnId)
+                    dao.updateTurn(current.copy(content = prompt))
+                    val pending = Turn(conversationId = originId, role = "assistant", status = "streaming",
+                        model = when { current.videoRequest -> config.videoModel.ifBlank { null }; current.imageRequest -> config.imageModel.ifBlank { null }; else -> config.model },
+                        imageRequest = current.imageRequest, imageSize = current.imageSize,
+                        videoRequest = current.videoRequest, videoAspect = current.videoAspect,
+                        videoResolution = current.videoResolution, videoSeconds = current.videoSeconds)
+                    val pendingId = dao.insertTurn(pending)
+                    Quad(removed, images, videos, attachments) to pending.copy(id = pendingId)
+                }
+                if (cleanup != null) {
+                    val (truncated, pending) = cleanup
+                    withContext(NonCancellable) {
+                        truncated.first.chunked(400).forEach { agent.dao.deleteTurnSteps(originId, it) }
+                        deleteUnusedAttachments(truncated.fourth)
+                        for (path in truncated.second) if (dao.imageReferences(path) == 0) withContext(Dispatchers.IO) { File(path).delete() }
+                        for (path in truncated.third) if (dao.videoReferences(path) == 0) withContext(Dispatchers.IO) { File(path).delete() }
+                    }
+                    dao.savePendingRun(PendingRun(originId, pending.id, prompt, pending.imageRequest, pending.imageSize,
+                        videoRequest = pending.videoRequest, videoAspect = pending.videoAspect,
+                        videoResolution = pending.videoResolution, videoSeconds = pending.videoSeconds))
+                    generate(owner, pending, config, prompt)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutableNotice.value = WorkspaceNotice.SAVE_FAILED
+            }
+        }
+        owner.generation = job
+        onGenerationComplete(owner, job)
+    }
+
     fun forkMessage(turnId: Long, edited: String) {
         val config = provider.value ?: return
         val prompt = edited.trim()

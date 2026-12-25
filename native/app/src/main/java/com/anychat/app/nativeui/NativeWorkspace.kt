@@ -1546,10 +1546,10 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
     }
     if (editing) {
         var edited by rememberSaveable(turn.id) { mutableStateOf(turn.content) }
-        AlertDialog(onDismissRequest = { editing = false }, title = { Text(stringResource(R.string.fork_message)) },
+        AlertDialog(onDismissRequest = { editing = false }, title = { Text(stringResource(R.string.edit_message)) },
             text = { OutlinedTextField(edited, { edited = it }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8) },
-            confirmButton = { TextButton(onClick = { model.forkMessage(turn.id, edited); editing = false }, enabled = edited.isNotBlank()) {
-                Text(stringResource(R.string.edit_and_fork))
+            confirmButton = { TextButton(onClick = { model.editMessage(turn.id, edited); editing = false }, enabled = edited.isNotBlank()) {
+                Text(stringResource(R.string.edit_and_regenerate))
             } },
             dismissButton = { TextButton(onClick = { editing = false }) { Text(stringResource(R.string.cancel)) } })
     }

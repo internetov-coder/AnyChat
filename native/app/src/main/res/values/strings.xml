@@ -144,6 +144,7 @@
     <string name="chat_title">Chat title</string>
     <string name="fork_message">Continue from here</string>
     <string name="edit_and_fork">Edit and continue</string>
+    <string name="edit_and_regenerate">Save and regenerate</string>
     <string name="forked_chat">Branched chat</string>
     <string name="message_stopped">Response stopped</string>
     <string name="chat_tools">Tools</string>
