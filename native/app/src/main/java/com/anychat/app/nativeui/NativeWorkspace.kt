@@ -1238,6 +1238,20 @@ internal fun Composer(
     }
 }
 
+private fun advanceReveal(shown: String, target: String, streaming: Boolean): String {
+    var base = shown
+    if (!target.startsWith(base)) {
+        if (!streaming && base.startsWith(target)) return target
+        base = ""
+    }
+    val remaining = target.length - base.length
+    if (remaining <= 0) return target
+    val step = if (streaming) ((remaining + 11) / 12).coerceIn(2, 48) else ((remaining + 3) / 4).coerceIn(8, 192)
+    var end = (base.length + step).coerceAtMost(target.length)
+    if (end < target.length && Character.isHighSurrogate(target[end - 1])) end--
+    return target.substring(0, end)
+}
+
 private enum class ComposerAction { STOP, SEND, VOICE, FINISH_VOICE, TRANSCRIBING }
 
 @Composable
@@ -1339,7 +1353,8 @@ private fun ConversationContent(
                     MaterialTheme.shapes.medium,
                 )) {
                     ChatTurn(turn, busy, turn.id == newestId, model, filesByTurn[turn.id].orEmpty(), speech,
-                        tracesByTurn[turn.id to turn.variantIndex].orEmpty(), onStageImage, profile, showTokenUsage)
+                        tracesByTurn[turn.id to turn.variantIndex].orEmpty(), onStageImage, profile, showTokenUsage,
+                        readingHistory = awayFromBottom)
                 }
             }
             if (turns.size == pageSize) item {
@@ -1356,7 +1371,7 @@ private fun ConversationContent(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>, onStageImage: (String, Boolean) -> Unit, profile: AssistantProfile?, showTokenUsage: Boolean = false) {
+private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>, onStageImage: (String, Boolean) -> Unit, profile: AssistantProfile?, showTokenUsage: Boolean = false, readingHistory: Boolean = false) {
     if (turn.role == "tool" || turn.role == "system") {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large,
             modifier = Modifier.fillMaxWidth()) {
@@ -1372,15 +1387,50 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
     val user = turn.role == "user"
     val context = LocalContext.current
     val speechUnavailable = stringResource(R.string.speech_unavailable)
-    val isStreaming = turn.status == "streaming" && busy
-    val live = if (isStreaming) model.live.collectAsStateWithLifecycle().value?.takeIf { it.id == turn.id } else null
-    val text = if (turn.status == "streaming") live?.text ?: turn.content else turn.content
+    val streamingTurn = turn.status == "streaming"
+    val isStreaming = streamingTurn && busy
+    val live = if (streamingTurn) model.live.collectAsStateWithLifecycle().value?.takeIf { it.id == turn.id } else null
+    val targetText = if (streamingTurn) live?.text ?: turn.content else turn.content
+    val targetReasoning = if (streamingTurn) live?.reasoning ?: turn.reasoning else turn.reasoning
+    var shownText by remember(turn.id) { mutableStateOf(targetText) }
+    var shownReasoning by remember(turn.id) { mutableStateOf(targetReasoning) }
+    val targetTextState = rememberUpdatedState(targetText)
+    val targetReasoningState = rememberUpdatedState(targetReasoning)
+    val holdReveal = rememberUpdatedState(readingHistory)
+    LaunchedEffect(turn.id, isStreaming) {
+        if (!isStreaming) {
+            shownText = targetTextState.value
+            shownReasoning = targetReasoningState.value
+            return@LaunchedEffect
+        }
+        while (true) {
+            kotlinx.coroutines.delay(30)
+            if (holdReveal.value) continue
+            val nextText = advanceReveal(shownText, targetTextState.value, true)
+            val nextReasoning = advanceReveal(shownReasoning, targetReasoningState.value, true)
+            if (nextText != shownText || nextReasoning != shownReasoning) {
+                shownText = nextText
+                shownReasoning = nextReasoning
+            }
+        }
+    }
+    val text = when {
+        !streamingTurn -> targetText
+        busy -> shownText
+        targetText.isNotEmpty() -> targetText
+        else -> shownText
+    }
+    val reasoning = when {
+        !streamingTurn -> targetReasoning
+        busy -> shownReasoning
+        targetReasoning.isNotEmpty() -> targetReasoning
+        else -> shownReasoning
+    }
     val quoteMessage = {
-        val source = text.trim().take(4000).lineSequence().joinToString("\n") { "> $it" }
+        val source = turn.content.trim().take(4000).lineSequence().joinToString("\n") { "> $it" }
         val draft = model.draft.value
         model.updateDraft(if (draft.isBlank()) "$source\n\n" else "${draft.trimEnd()}\n\n$source\n\n")
     }
-    val reasoning = if (turn.status == "streaming") live?.reasoning ?: turn.reasoning else turn.reasoning
     var expanded by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var rewinding by rememberSaveable { mutableStateOf(false) }
@@ -1388,10 +1438,10 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
     var usageDetails by rememberSaveable { mutableStateOf(false) }
     val copyMessage = {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("AnyChat", text))
+        clipboard.setPrimaryClip(ClipData.newPlainText("AnyChat", turn.content))
     }
     val shareMessage = {
-        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }, null))
+        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, turn.content) }, null))
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
         if (user) {
@@ -1404,7 +1454,7 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
                 Column(Modifier.combinedClickable(enabled = !busy, onClick = { messageMenu = true }, onLongClick = { messageMenu = true },
                     onLongClickLabel = stringResource(R.string.message_actions)).padding(horizontal = 16.dp, vertical = 12.dp)) {
                     AttachmentStrip(attachments)
-                    if (text.isNotBlank()) SelectionContainer { Text(text, style = MaterialTheme.typography.bodyLarge) }
+                    if (turn.content.isNotBlank()) SelectionContainer { Text(turn.content, style = MaterialTheme.typography.bodyLarge) }
                 }
             }
             if (!busy) {

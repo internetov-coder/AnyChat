@@ -1,24 +1,31 @@
 package com.anychat.app.nativeui.agent
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anychat.app.nativeui.R
@@ -56,22 +63,76 @@ internal fun AgentTimeline(steps: List<AgentStep>, active: Boolean) {
 private fun ChecklistCard(items: List<ChecklistItem>, active: Boolean) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val pendingLabel = stringResource(R.string.checklist_pending)
-    Surface(onClick = { expanded = !expanded }, shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.agent_checklist, items.count { it.state == ChecklistState.DONE }, items.size),
-                    Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                Icon(Icons.Default.ArrowDropDown, null)
+    val done = items.count { it.state == ChecklistState.DONE }
+    val progress = if (items.isEmpty()) 0f else done.toFloat() / items.size
+    val showItems = expanded || active
+    val angle by animateFloatAsState(if (showItems) 180f else 0f, tween(200), label = "Checklist chevron")
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = if (showItems) stringResource(R.string.collapse_text) else stringResource(R.string.expand_text)) {
+                    expanded = !expanded
+                }.padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.size(36.dp),
+                        strokeWidth = 3.dp,
+                        color = if (done == items.size) colors.primary else colors.tertiary,
+                        trackColor = colors.outlineVariant,
+                    )
+                    Text("$done", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                }
+                Text(
+                    stringResource(R.string.agent_checklist, done, items.size),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Icon(Icons.Default.ArrowDropDown, null, Modifier.size(22.dp).rotate(angle))
             }
-            if (expanded || active) items.forEach { item ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    when (item.state) {
-                        ChecklistState.DONE -> Icon(Icons.Default.Check, stringResource(R.string.checklist_done), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                        ChecklistState.IN_PROGRESS -> Icon(Icons.Default.Info, stringResource(R.string.checklist_working), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.tertiary)
-                        ChecklistState.PENDING -> Text("○", Modifier.width(18.dp).semantics { contentDescription = pendingLabel })
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth(),
+                color = if (done == items.size) colors.primary else colors.tertiary,
+                trackColor = colors.outlineVariant,
+            )
+            if (showItems) Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                items.forEach { item ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Surface(
+                            shape = CircleShape,
+                            color = when (item.state) {
+                                ChecklistState.DONE -> colors.primaryContainer
+                                ChecklistState.IN_PROGRESS -> colors.tertiaryContainer
+                                ChecklistState.PENDING -> colors.surfaceContainerHighest
+                            },
+                            contentColor = when (item.state) {
+                                ChecklistState.DONE -> colors.onPrimaryContainer
+                                ChecklistState.IN_PROGRESS -> colors.onTertiaryContainer
+                                ChecklistState.PENDING -> colors.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(26.dp),
+                        ) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                when (item.state) {
+                                    ChecklistState.DONE -> Icon(Icons.Default.Check, stringResource(R.string.checklist_done), Modifier.size(16.dp))
+                                    ChecklistState.IN_PROGRESS -> Icon(Icons.Default.Info, stringResource(R.string.checklist_working), Modifier.size(16.dp))
+                                    ChecklistState.PENDING -> Box(Modifier.size(7.dp).background(colors.onSurfaceVariant, CircleShape).semantics { contentDescription = pendingLabel })
+                                }
+                            }
+                        }
+                        Text(
+                            item.title,
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (item.state == ChecklistState.DONE) colors.onSurfaceVariant else colors.onSurface,
+                        )
                     }
-                    Text(item.title, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
