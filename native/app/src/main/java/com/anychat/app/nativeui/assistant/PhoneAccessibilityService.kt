@@ -5,6 +5,7 @@ import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Path
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
@@ -54,7 +55,7 @@ class PhoneAccessibilityService : AccessibilityService() {
         val label = buildList {
             node.text?.toString()?.trim()?.takeIf(String::isNotEmpty)?.let(::add)
             node.contentDescription?.toString()?.trim()?.takeIf(String::isNotEmpty)?.let(::add)
-            node.hintText?.toString()?.trim()?.takeIf(String::isNotEmpty)?.let(::add)
+            if (Build.VERSION.SDK_INT >= 26) node.hintText?.toString()?.trim()?.takeIf(String::isNotEmpty)?.let(::add)
         }.distinct().joinToString(" · ")
         if (label.isNotEmpty()) out.append("  ".repeat(depth)).append(label).append('\n')
         for (index in 0 until node.childCount) {
