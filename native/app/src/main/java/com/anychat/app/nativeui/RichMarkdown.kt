@@ -325,7 +325,6 @@ private fun MarkdownAudioBlock(node: org.commonmark.node.Image) {
         SelectionContainer { Text(listOf(markdownAlt(node), url).filter { it.isNotBlank() }.joinToString("\n"), style = MaterialTheme.typography.bodyMedium) }
         return
     }
-    val context = LocalContext.current
     val (title, subtitle) = remember(node, url) { markdownMediaTitle(node, url) }
     var player by remember(url) { mutableStateOf<MediaPlayer?>(null) }
     var prepared by remember(url) { mutableStateOf(false) }
@@ -336,7 +335,7 @@ private fun MarkdownAudioBlock(node: org.commonmark.node.Image) {
         runCatching {
             media.setAudioAttributes(AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            media.setDataSource(context, Uri.parse(url))
+            media.setDataSource(url)
             media.setOnPreparedListener { prepared = true }
             media.setOnCompletionListener { playing = false; runCatching { media.seekTo(0) } }
             media.setOnErrorListener { _, _, _ -> failed = true; playing = false; true }
