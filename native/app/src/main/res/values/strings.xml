@@ -701,6 +701,14 @@
     <string name="greeting_afternoon">Good afternoon</string>
     <string name="greeting_evening">Good evening</string>
     <string name="greeting_night">Good night</string>
+    <string name="welcome_start">What should we start with?</string>
+    <string name="empty_chat_hint">Send your first message to start the conversation.</string>
+    <string name="starter_explain">Explain a topic</string>
+    <string name="starter_write">Draft a text</string>
+    <string name="starter_code">Review code</string>
+    <string name="prompt_explain">Help me understand a topic with a simple example. Ask me which topic first.</string>
+    <string name="prompt_write">Help me write a clear first draft. Ask me what I’m writing and who will read it.</string>
+    <string name="prompt_code">Help me review a piece of code. Ask me for the snippet and what it should do.</string>
     <string name="show_token_usage">Show token usage</string>
     <string name="show_token_usage_desc">Display input and output tokens below answers.</string>
     <string name="auto_title">Automatic chat title</string>

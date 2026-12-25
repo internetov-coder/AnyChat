@@ -703,6 +703,14 @@
     <string name="greeting_afternoon">Добрий день</string>
     <string name="greeting_evening">Добрий вечір</string>
     <string name="greeting_night">Добраніч</string>
+    <string name="welcome_start">З чого почнемо?</string>
+    <string name="empty_chat_hint">Надішліть перше повідомлення, щоб почати діалог.</string>
+    <string name="starter_explain">Розібрати тему</string>
+    <string name="starter_write">Написати чернетку</string>
+    <string name="starter_code">Перевірити код</string>
+    <string name="prompt_explain">Поясни тему на простому прикладі. Спочатку запитай, яка тема мене цікавить.</string>
+    <string name="prompt_write">Допоможи написати зрозумілу чернетку. Спочатку запитай, про що текст і хто його читатиме.</string>
+    <string name="prompt_code">Допоможи перевірити код. Попроси мене надіслати фрагмент і описати, що він має робити.</string>
     <string name="show_token_usage">Показувати токени</string>
     <string name="show_token_usage_desc">Показувати вхідні й вихідні токени під відповідями.</string>
     <string name="auto_title">Автоматичний заголовок чату</string>
