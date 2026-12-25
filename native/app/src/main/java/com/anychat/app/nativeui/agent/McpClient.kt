@@ -11,6 +11,7 @@ import java.util.UUID
 data class McpTool(val name: String, val description: String, val schema: JsonObject)
 
 internal interface McpConnection {
+    val serverInstructions: String? get() = null
     suspend fun connect(): List<McpTool>
     suspend fun invoke(name: String, arguments: JsonObject): String
     fun close()
@@ -24,6 +25,8 @@ internal class McpClient(private val server: McpServer, private val key: String,
     private val legacy = if (server.transport == "sse") LegacySseTransport(endpoint, key, http) else null
     private var session: String? = null
     private var protocol: String? = null
+    override var serverInstructions: String? = null
+        private set
 
     override suspend fun connect(): List<McpTool> {
         legacy?.open()
@@ -35,6 +38,7 @@ internal class McpClient(private val server: McpServer, private val key: String,
         protocol = initialized.str("protocolVersion")?.takeIf {
             it in setOf("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
         } ?: error("Unsupported MCP protocol")
+        serverInstructions = initialized.str("instructions")?.trim()?.takeIf { it.isNotEmpty() }?.take(6000)
         notifyInitialized()
         val tools = mutableListOf<McpTool>()
         var cursor: String? = null

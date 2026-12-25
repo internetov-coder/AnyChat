@@ -121,6 +121,7 @@ import androidx.compose.ui.util.lerp as lerpFloat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anychat.app.nativeui.AnyChatMark
+import com.anychat.app.nativeui.AutoSpeech
 import com.anychat.app.nativeui.AttachmentCard
 import com.anychat.app.nativeui.AttachmentStrip
 import com.anychat.app.nativeui.ConversationViewModel
@@ -195,6 +196,7 @@ private fun AssistantOverlayContent(
     val selected by model.conversationId.collectAsStateWithLifecycle()
     val draft by model.draft.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
+    val autoSpeech by model.voiceProviders.autoSpeech.collectAsStateWithLifecycle()
     val live by model.live.collectAsStateWithLifecycle()
     val provider by model.provider.collectAsStateWithLifecycle()
     val approvals by model.toolApproval.collectAsStateWithLifecycle()
@@ -248,6 +250,8 @@ private fun AssistantOverlayContent(
     var capturing by remember(activation) { mutableStateOf(false) }
     var glowProgress by remember(activation) { mutableFloatStateOf(0f) }
     var closing by remember(activation) { mutableStateOf(false) }
+    var pendingAutoSpeech by remember(activation) { mutableStateOf(false) }
+    val latestAssistant = messages.firstOrNull { it.role == "assistant" && it.status == "complete" && it.content.isNotBlank() }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         model.addAttachments(uris)
@@ -346,6 +350,16 @@ private fun AssistantOverlayContent(
     LaunchedEffect(selected) {
         if (messages.isNotEmpty() && sheet.target == AssistantSheetValue.Compact) {
             runCatching { sheet.settleAt(AssistantSheetValue.Half, fastSpec) }
+        }
+    }
+    LaunchedEffect(busy) {
+        if (busy) pendingAutoSpeech = true
+    }
+    LaunchedEffect(busy, latestAssistant?.id, autoSpeech) {
+        val answer = latestAssistant
+        if (!busy && pendingAutoSpeech && answer != null && autoSpeech == AutoSpeech.ALWAYS) {
+            pendingAutoSpeech = false
+            speech.speak(answer.id, answer.content, voice = profile?.speechVoice)
         }
     }
 

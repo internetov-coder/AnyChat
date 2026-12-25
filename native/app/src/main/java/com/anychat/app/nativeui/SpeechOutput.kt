@@ -71,7 +71,7 @@ internal class SpeechOutput(private val context: Context, private val scope: Cor
             playing = id
             remoteJob = scope.launch {
                 try {
-                    for (piece in splitText(text, 3000)) {
+                    for (piece in splitText(text, 420)) {
                         val bytes = providers.synthesize(piece, voice)
                         val file = File.createTempFile("voice-output-", ".mp3", context.cacheDir)
                         remoteFile = file

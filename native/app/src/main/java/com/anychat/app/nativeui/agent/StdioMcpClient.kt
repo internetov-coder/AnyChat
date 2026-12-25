@@ -20,6 +20,8 @@ internal class StdioMcpClient(
     private var output: java.io.BufferedWriter? = null
     private val pending = ConcurrentHashMap<String, CompletableDeferred<JsonObject>>()
     private val lock = Any()
+    override var serverInstructions: String? = null
+        private set
 
     override suspend fun connect(): List<McpTool> {
         val arguments = JsonParser.parseString(server.argumentsJson).arr().map { it.asString }
@@ -59,6 +61,7 @@ internal class StdioMcpClient(
             add("clientInfo", jsonObject { addProperty("name", "AnyChat"); addProperty("version", "1.0") })
         })
         require(initialized.str("protocolVersion") in setOf("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"))
+        serverInstructions = initialized.str("instructions")?.trim()?.takeIf { it.isNotEmpty() }?.take(6000)
         emit(jsonObject { addProperty("jsonrpc", "2.0"); addProperty("method", "notifications/initialized") })
         val tools = mutableListOf<McpTool>()
         var cursor: String? = null
