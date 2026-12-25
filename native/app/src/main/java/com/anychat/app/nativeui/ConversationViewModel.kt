@@ -1591,7 +1591,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     expandProfilePrompt(profile).takeIf { it.isNotBlank() },
                 ).joinToString("\n\n")
                 val instructions = listOfNotNull(
-                    ProfilePrompt.style(config.format),
+                    ProfilePrompt.style(config.wireFormat),
                     "# Agent instructions\n$agentInstructions",
                     ProfilePrompt.displayNotes,
                     profile?.memory?.takeIf { profile.memoryEnabled && profile.allows(ProfileTool.MEMORY) && it.isNotBlank() },

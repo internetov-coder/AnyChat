@@ -85,18 +85,23 @@ class PhoneAccessibilityService : AccessibilityService() {
         return suspendCancellableCoroutine { continuation ->
             val callback = object : TakeScreenshotCallback {
                 override fun onSuccess(screenshot: ScreenshotResult) {
-                    val bitmap = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
-                    val bytes = runCatching {
-                        val copy = bitmap?.copy(Bitmap.Config.ARGB_8888, false)
-                        bitmap?.recycle()
+                    val bytes: ByteArray? = try {
+                        val wrapped = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                        val copy = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
+                        wrapped?.recycle()
                         screenshot.hardwareBuffer.close()
-                        copy?.use { image ->
-                            ByteArrayOutputStream().use { out ->
-                                image.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(40, 95), out)
+                        if (copy == null) null else {
+                            val out = ByteArrayOutputStream()
+                            try {
+                                copy.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(40, 95), out)
                                 out.toByteArray()
+                            } finally {
+                                copy.recycle()
                             }
                         }
-                    }.getOrNull()
+                    } catch (_: Exception) {
+                        null
+                    }
                     if (continuation.isActive) continuation.resume(bytes)
                 }
 

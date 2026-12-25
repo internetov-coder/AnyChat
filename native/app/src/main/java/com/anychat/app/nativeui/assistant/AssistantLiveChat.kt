@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -115,6 +116,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.util.lerp as lerpFloat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -336,9 +338,10 @@ private fun AssistantOverlayContent(
             glowProgress = 0f
         }
     }
+    val fastSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     LaunchedEffect(selected) {
         if (messages.isNotEmpty() && sheet.target == AssistantSheetValue.Compact) {
-            runCatching { sheet.settleAt(AssistantSheetValue.Half, MaterialTheme.motionScheme.fastSpatialSpec()) }
+            runCatching { sheet.settleAt(AssistantSheetValue.Half, fastSpec) }
         }
     }
 
@@ -422,7 +425,7 @@ private fun AssistantOverlayContent(
                     } else if (model.send(draft, false, "")) {
                         model.updateDraft("")
                         if (compact && sheet.target == AssistantSheetValue.Compact) {
-                            scope.launch { runCatching { sheet.settleAt(AssistantSheetValue.Half, MaterialTheme.motionScheme.fastSpatialSpec()) } }
+                            scope.launch { runCatching { sheet.settleAt(AssistantSheetValue.Half, fastSpec) } }
                         }
                     }
                 },
