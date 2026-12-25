@@ -6,9 +6,9 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.result.ActivityResultContract
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityOptionsCompat
 import java.util.concurrent.ConcurrentHashMap
@@ -35,10 +35,6 @@ internal object AssistantResultRelay {
 
 internal class AssistantResultRegistry(private val context: Context) : ActivityResultRegistry() {
     override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
-        launch(requestCode, contract.createIntent(context, input))
-    }
-
-    override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I) {
         launch(requestCode, contract.createIntent(context, input))
     }
 
