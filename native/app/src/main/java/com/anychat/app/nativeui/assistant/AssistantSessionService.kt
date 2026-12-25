@@ -2,6 +2,7 @@ package com.anychat.app.nativeui.assistant
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
@@ -18,8 +19,10 @@ private class AssistantVoiceSession(private val appContext: Context) : VoiceInte
             action = Intent.ACTION_ASSIST
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
-        runCatching { startAssistantActivity(intent) }
-            .onFailure { runCatching { appContext.startActivity(intent) } }
+        if (Build.VERSION.SDK_INT >= 26) {
+            runCatching { startAssistantActivity(intent) }
+                .onFailure { runCatching { appContext.startActivity(intent) } }
+        } else runCatching { appContext.startActivity(intent) }
         hide()
     }
 }
