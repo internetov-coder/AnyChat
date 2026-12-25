@@ -121,6 +121,7 @@ private fun markdownNotes(tree: Node): Map<String, MarkdownNote> {
         .mapIndexed { index, (label, definition) -> label to MarkdownNote(index + 1, definition) }.toMap()
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun RichMarkdown(text: String, streaming: Boolean, modifier: Modifier = Modifier) {
     val boundary = remember { MarkdownBoundary() }
@@ -165,7 +166,7 @@ private fun pendingVisualTail(tail: String): Boolean {
         if (info in setOf("anychat-chart", "anychat-math", "anychat-plot", "anychat-ui", "mermaid", "svg")) return true
     }
     val trimmed = tail.trimStart()
-    if (trimmed.startsWith("$$")) return tail.count("$$") % 2 == 1
+    if (trimmed.startsWith("$$")) return Regex("\\$\\$").findAll(tail).count() % 2 == 1
     if (trimmed.startsWith("\\[")) return tail.contains("\\[") && !tail.contains("\\]")
     return false
 }

@@ -207,6 +207,7 @@ private fun formatCommandOutput(output: String): String? {
     }.joinToString("\n")
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ToolActionDetails(call: ModelToolCall, outcome: ToolOutcome?, pending: Boolean) {
     var details by rememberSaveable(call.id) { mutableStateOf(false) }
