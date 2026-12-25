@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -92,6 +93,7 @@ private fun AgentSettingsOverview(model: ConversationViewModel, onOpen: (String)
     val mcpSummary = if (enabledServers == 0) stringResource(R.string.mcp_disconnected)
     else stringResource(R.string.agent_mcp_summary, connectedServers, enabledServers)
     val skillsSummary = stringResource(R.string.agent_skills_summary, enabledSkills, skills.size)
+    var rootWarning by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.agent_environment), Modifier.padding(start = 12.dp, top = 8.dp, bottom = 6.dp),
@@ -100,6 +102,17 @@ private fun AgentSettingsOverview(model: ConversationViewModel, onOpen: (String)
             AgentSettingsRow(Icons.Default.Build, R.string.linux_environment, linuxSummary) { onOpen("linux") }
             HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
             AgentSettingsRow(Icons.Default.List, R.string.workspace, workspaceName) { onOpen("workspace") }
+        }
+        Text(stringResource(R.string.linux_shell_access), Modifier.padding(start = 12.dp, top = 14.dp, bottom = 6.dp),
+            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        AgentSettingsGroup {
+            AgentSwitchRow(Icons.Default.PlayArrow, stringResource(R.string.linux_shell_enabled),
+                stringResource(R.string.linux_confirm_commands), preferences.shellEnabled) { model.configureLinux(shell = it) }
+            HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+            AgentSwitchRow(Icons.Default.Lock, "ROOT · Android", stringResource(R.string.root_shell_description),
+                preferences.rootShellEnabled, danger = true) {
+                if (it) rootWarning = true else model.configureLinux(rootShell = false)
+            }
         }
         Text(stringResource(R.string.agent_extensions), Modifier.padding(start = 12.dp, top = 14.dp, bottom = 6.dp),
             style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
@@ -112,6 +125,12 @@ private fun AgentSettingsOverview(model: ConversationViewModel, onOpen: (String)
         }
         Spacer(Modifier.height(24.dp))
     }
+    if (rootWarning) AlertDialog(onDismissRequest = { rootWarning = false },
+        title = { Text("ROOT · Android") }, text = { Text(stringResource(R.string.root_shell_warning)) },
+        confirmButton = { Button(onClick = { rootWarning = false; model.configureLinux(rootShell = true) }) {
+            Text(stringResource(R.string.approve_tool))
+        } },
+        dismissButton = { TextButton(onClick = { rootWarning = false }) { Text(stringResource(R.string.cancel)) } })
 }
 
 @Composable
@@ -119,6 +138,27 @@ private fun AgentSettingsGroup(content: @Composable () -> Unit) {
     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth()) {
         Column(content = { content() })
+    }
+}
+
+@Composable
+private fun AgentSwitchRow(icon: ImageVector, title: String, subtitle: String, checked: Boolean, danger: Boolean = false, onChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(shape = RoundedCornerShape(14.dp), color = if (danger) colors.errorContainer else colors.secondaryContainer, modifier = Modifier.size(42.dp)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(21.dp), tint = if (danger) colors.onErrorContainer else colors.onSecondaryContainer)
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = if (danger) colors.error else colors.onSurface)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 

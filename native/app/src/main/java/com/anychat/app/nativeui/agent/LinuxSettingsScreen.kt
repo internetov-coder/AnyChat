@@ -20,7 +20,6 @@ internal fun LinuxSettingsScreen(model: ConversationViewModel) {
     val progress by model.linuxProgress.collectAsStateWithLifecycle()
     val busy = state.working || progress.stage.isNotBlank()
     var confirmation by remember { mutableStateOf<String?>(null) }
-    var rootWarning by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { model.inspectLinux() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
@@ -57,27 +56,6 @@ internal fun LinuxSettingsScreen(model: ConversationViewModel) {
                 if (state.output.isNotBlank()) Text(state.output.take(1800), style = MaterialTheme.typography.bodySmall)
             }
         }
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.linux_shell_access), style = MaterialTheme.typography.titleMedium)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.linux_shell_enabled), style = MaterialTheme.typography.bodyLarge)
-                        Text(stringResource(R.string.linux_confirm_commands), style = MaterialTheme.typography.bodySmall)
-                    }
-                    Switch(config.shellEnabled, { model.configureLinux(shell = it) }, enabled = !busy)
-                }
-                Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("ROOT · Android", color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.titleSmall)
-                            Text(stringResource(R.string.root_shell_description), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(config.rootShellEnabled, { if (it) rootWarning = true else model.configureLinux(rootShell = false) }, enabled = !busy)
-                    }
-                }
-            }
-        }
     }
     confirmation?.let { action ->
         AlertDialog(onDismissRequest = { confirmation = null },
@@ -86,8 +64,4 @@ internal fun LinuxSettingsScreen(model: ConversationViewModel) {
             confirmButton = { TextButton(onClick = { confirmation = null; model.linuxAction(action) }) { Text(stringResource(R.string.approve_tool)) } },
             dismissButton = { TextButton(onClick = { confirmation = null }) { Text(stringResource(R.string.cancel)) } })
     }
-    if (rootWarning) AlertDialog(onDismissRequest = { rootWarning = false },
-        title = { Text("ROOT · Android") }, text = { Text(stringResource(R.string.root_shell_warning)) },
-        confirmButton = { Button(onClick = { rootWarning = false; model.configureLinux(rootShell = true) }) { Text(stringResource(R.string.approve_tool)) } },
-        dismissButton = { TextButton(onClick = { rootWarning = false }) { Text(stringResource(R.string.cancel)) } })
 }
