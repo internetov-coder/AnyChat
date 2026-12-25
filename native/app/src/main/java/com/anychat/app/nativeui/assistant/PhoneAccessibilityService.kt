@@ -4,14 +4,18 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.core.content.ContextCompat
 import com.google.gson.JsonObject
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 
 class PhoneAccessibilityService : AccessibilityService() {
@@ -71,6 +75,39 @@ class PhoneAccessibilityService : AccessibilityService() {
     }
 
     fun snapshot(): String = if (lastText.isBlank()) readScreen() else "Current app: $lastPackage\n$lastText"
+
+    fun currentPackageName(): String? = lastPackage.takeIf { it.isNotBlank() }
+
+    fun currentScreenText(): String? = lastText.takeIf { it.isNotBlank() }
+
+    suspend fun captureJpeg(quality: Int = 85): ByteArray? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        return suspendCancellableCoroutine { continuation ->
+            val callback = object : TakeScreenshotCallback {
+                override fun onSuccess(screenshot: ScreenshotResult) {
+                    val bitmap = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                    val bytes = runCatching {
+                        val copy = bitmap?.copy(Bitmap.Config.ARGB_8888, false)
+                        bitmap?.recycle()
+                        screenshot.hardwareBuffer.close()
+                        copy?.use { image ->
+                            ByteArrayOutputStream().use { out ->
+                                image.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(40, 95), out)
+                                out.toByteArray()
+                            }
+                        }
+                    }.getOrNull()
+                    if (continuation.isActive) continuation.resume(bytes)
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    if (continuation.isActive) continuation.resume(null)
+                }
+            }
+            runCatching { takeScreenshot(Display.DEFAULT_DISPLAY, ContextCompat.getMainExecutor(this), callback) }
+                .onFailure { if (continuation.isActive) continuation.resume(null) }
+        }
+    }
 
     suspend fun tap(x: Float, y: Float): Boolean {
         val path = Path().apply { moveTo(x, y) }

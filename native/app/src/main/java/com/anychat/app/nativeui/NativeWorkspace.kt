@@ -80,6 +80,7 @@ import com.anychat.app.nativeui.agent.AgentSettingsScreen
 import com.anychat.app.nativeui.agent.AgentStep
 import com.anychat.app.nativeui.agent.AgentTimeline
 import com.anychat.app.nativeui.agent.AgentQuestionCard
+import com.anychat.app.nativeui.assistant.AssistantSettingsScreen
 import com.anychat.app.nativeui.agent.Skill
 import com.anychat.app.nativeui.agent.SkillMarkdown
 import com.anychat.app.nativeui.agent.AnswerSources
@@ -449,7 +450,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             screen == "edit" -> "providers"
             screen == "setup" && settingsParent -> "settings"
             screen == "playground" -> "about"
-            settingsParent && screen in listOf("appearance", "agent", "backup", "usage", "chat_settings", "voice_settings", "projects", "profiles", "tasks", "about") -> "settings"
+            settingsParent && screen in listOf("appearance", "assistant", "agent", "backup", "usage", "chat_settings", "voice_settings", "projects", "profiles", "tasks", "about") -> "settings"
             else -> "home"
         })
         if (screen == "home") settingsParent = false
@@ -509,6 +510,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                              "folders" -> R.string.chat_folders
                             "files" -> R.string.file_library
                             "agent" -> R.string.agent_tools
+                            "assistant" -> R.string.assistant_settings_title
                             "tasks" -> R.string.tasks
                             "settings" -> R.string.settings
                             "usage" -> R.string.usage_title
@@ -707,6 +709,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                           model.stageLibraryFiles(ids); imageMode = false; navigate("chat")
                      }
                     "agent" -> AgentSettingsScreen(model)
+                    "assistant" -> AssistantSettingsScreen()
                     "tasks" -> TasksScreen(model)
                      "chat" -> ConversationViewport(overlay = headerStyle == ChatHeaderStyle.COMPACT, header = {
                          val activeProfile = profiles.firstOrNull { it.id == profileId }
@@ -1664,7 +1667,7 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
 }
 
 @Composable
-private fun VideoResult(path: String, model: ConversationViewModel) {
+internal fun VideoResult(path: String, model: ConversationViewModel) {
     val context = LocalContext.current
     val shareFailed = stringResource(R.string.open_file_failed)
     val mime = remember(path) { videoMime(path) }
@@ -1761,7 +1764,7 @@ private fun VideoResult(path: String, model: ConversationViewModel) {
 }
 
 @Composable
-private fun ImageResult(path: String, model: ConversationViewModel, onEdit: () -> Unit, onUse: () -> Unit, enabled: Boolean) {
+internal fun ImageResult(path: String, model: ConversationViewModel, onEdit: () -> Unit, onUse: () -> Unit, enabled: Boolean) {
     val context = LocalContext.current
     val shareFailed = stringResource(R.string.open_file_failed)
     val fullscreenLabel = stringResource(R.string.open_fullscreen)

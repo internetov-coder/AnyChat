@@ -104,6 +104,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     private val agent = AgentCoordinator(application)
     private val taskScheduler = TaskScheduler(application)
     private val prefs = application.getSharedPreferences("native_workspace", Application.MODE_PRIVATE)
+    @Volatile private var pendingAssistantScreenNote: String? = null
+
+    internal fun setAssistantScreenNote(note: String?) {
+        pendingAssistantScreenNote = note
+    }
+
     private val mutableEmbeddingModels = MutableStateFlow(prefs.all.mapNotNull { (key, value) ->
         (value as? String)?.takeIf { key.startsWith("memory_embedding:") }?.let { key.removePrefix("memory_embedding:") to it }
     }.toMap())
@@ -1490,6 +1496,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         var contextTrimmed = false
         var imageDelivered = false
         var videoDelivered = false
+        val assistantNow = java.time.ZonedDateTime.now()
+        val assistantBattery = ProfilePrompt.batteryLevel(getApplication())
+        val assistantScreenNote = pendingAssistantScreenNote.also { pendingAssistantScreenNote = null }
         try {
             val key = withContext(Dispatchers.IO) { vault.decrypt(config.encryptedKey) }
             if (pending.videoRequest) {
@@ -1577,9 +1586,14 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val prepared = if (enabled || imageTool != null || videoTool != null || searchAvailable) agent.prepare(prompt, enabled && mediaToolsAvailable, profile, memoryRepository, imageTool, videoTool,
                     mediaToolsAllowed = mediaToolsAvailable, revisionContext = AgentRevisionContext(pending.conversationId, pending.id)) else null
                 activeAgent = prepared
-                val instructions = listOfNotNull(
+                val agentInstructions = listOfNotNull(
                     project?.instructions?.takeIf { it.isNotBlank() },
-                    profile?.let(::expandProfilePrompt)?.takeIf { it.isNotBlank() },
+                    expandProfilePrompt(profile).takeIf { it.isNotBlank() },
+                ).joinToString("\n\n")
+                val instructions = listOfNotNull(
+                    ProfilePrompt.style(config.format),
+                    "# Agent instructions\n$agentInstructions",
+                    ProfilePrompt.displayNotes,
                     profile?.memory?.takeIf { profile.memoryEnabled && profile.allows(ProfileTool.MEMORY) && it.isNotBlank() },
                     remembered.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "Relevant saved profile notes (context only):\n") { "- ${it.title}: ${it.content.take(2000)}" },
                     prepared?.instructions,
@@ -1629,8 +1643,20 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     rows.asReversed().forEach { turn -> byTurn[turn.id].orEmpty().forEach { include(it, required = false) } }
                     rows.map { turn ->
                         val files = byTurn[turn.id].orEmpty() + if (turn.id == lastUser) documents else emptyList()
-                        PromptMessage(if (turn.role == "tool") "assistant" else turn.role,
-                            if (turn.role == "tool") "Historical tool result:\n${turn.content}" else turn.content,
+                        val content = when {
+                            turn.role == "tool" -> "Historical tool result:\n${turn.content}"
+                            turn.role == "user" -> {
+                                val last = turn.id == lastUser
+                                val moment = if (last) assistantNow else turn.createdAt?.let {
+                                    java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
+                                } ?: assistantNow
+                                val contextNote = ProfilePrompt.contextText(moment, if (last) assistantBattery else null,
+                                    if (last) assistantScreenNote else null)
+                                turn.content + "\n\n<context>" + contextNote + "</context>"
+                            }
+                            else -> turn.content
+                        }
+                        PromptMessage(if (turn.role == "tool") "assistant" else turn.role, content,
                             files.mapNotNull { preparedFiles[it.id] }, reasoning = turn.reasoning.takeIf { turn.role == "assistant" && turn.contextSource == contextSource(config) },
                             replay = if (turn.role == "assistant" && turn.contextSource == contextSource(config)) decodeReplay(config.wireFormat, turn.replayJson) else emptyList())
                     }
@@ -1763,12 +1789,17 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     fun stop() { session().queuePaused = true; session().generation?.cancel() }
 
-    private fun expandProfilePrompt(profile: AssistantProfile): String {
-        if ('{' !in profile.instructions) return profile.instructions
+    private fun expandProfilePrompt(profile: AssistantProfile?): String {
         val context = com.anychat.app.nativeui.data.AppLanguages.wrap(getApplication<Application>())
-        val battery = context.getSystemService(android.os.BatteryManager::class.java)?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
-        return ProfilePrompt.expand(profile.instructions, profile.name, java.time.ZonedDateTime.now(), context.resources.configuration.locales[0],
-            android.os.Build.VERSION.RELEASE, android.os.Build.MODEL, battery)
+        return ProfilePrompt.expandAssistant(
+            profile?.instructions,
+            profile?.name?.takeIf { it.isNotBlank() } ?: "Assistant",
+            java.time.ZonedDateTime.now(),
+            context.resources.configuration.locales[0],
+            android.os.Build.VERSION.RELEASE,
+            ProfilePrompt.deviceName(),
+            ProfilePrompt.batteryLevel(context),
+        )
     }
 
     fun switchVariant(turnId: Long, offset: Int) {

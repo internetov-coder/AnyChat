@@ -71,6 +71,8 @@ private val settingsGroups = listOf(
     SettingsGroup(R.string.agent_tools, listOf(
         SettingDestination("agent", R.string.agent_tools, Icons.Default.Build, R.string.settings_agent_summary,
             listOf(R.string.search_provider, R.string.skills, R.string.mcp_servers, R.string.workspace_select)),
+        SettingDestination("assistant", R.string.assistant_settings_title, Icons.Default.Settings, R.string.setup_assistant_detail,
+            listOf(R.string.assistant_settings_layout, R.string.assistant_settings_glow_title, R.string.assistant_settings_lock_title)),
         SettingDestination("tasks", R.string.tasks, Icons.Default.DateRange),
         SettingDestination("system_assistant", R.string.system_assistant, Icons.Default.Phone, R.string.setup_assistant_detail),
     )),

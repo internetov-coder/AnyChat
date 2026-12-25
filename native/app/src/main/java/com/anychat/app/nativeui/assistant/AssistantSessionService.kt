@@ -2,6 +2,7 @@ package com.anychat.app.nativeui.assistant
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import android.service.voice.VoiceInteractionSession
@@ -41,6 +42,7 @@ private class LiveAssistantSession(private val appContext: Context) : VoiceInter
     private var host: FrameLayout? = null
     private var activation = 0
     private var currentChatId: String? = null
+    private var backHandler: (() -> Boolean)? = null
 
     override val lifecycle: Lifecycle get() = lifecycleRegistry
     override val viewModelStore = ViewModelStore()
@@ -59,6 +61,8 @@ private class LiveAssistantSession(private val appContext: Context) : VoiceInter
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
+        AssistantScreenContext.clear()
+        AssistantScreenContext.captureAccessibility()
         activation++
         mountContent()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
@@ -66,8 +70,17 @@ private class LiveAssistantSession(private val appContext: Context) : VoiceInter
 
     override fun onHide() {
         host?.removeAllViews()
+        backHandler = null
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         super.onHide()
+    }
+
+    override fun onHandleAssist(state: AssistState) {
+        AssistantScreenContext.recordStructure(state.assistStructure)
+    }
+
+    override fun onHandleScreenshot(screenshot: Bitmap?) {
+        AssistantScreenContext.recordScreenshot(screenshot)
     }
 
     override fun onDestroy() {
@@ -77,7 +90,7 @@ private class LiveAssistantSession(private val appContext: Context) : VoiceInter
     }
 
     override fun onBackPressed() {
-        hide()
+        if (backHandler?.invoke() != true) hide()
     }
 
     private fun configureWindow() {
@@ -87,7 +100,7 @@ private class LiveAssistantSession(private val appContext: Context) : VoiceInter
             sessionWindow.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             sessionWindow.setGravity(Gravity.FILL)
             sessionWindow.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-            sessionWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            sessionWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
             sessionWindow.decorView.let { decor ->
                 decor.setViewTreeLifecycleOwner(this)
                 decor.setViewTreeViewModelStoreOwner(this)
@@ -111,6 +124,7 @@ private class LiveAssistantSession(private val appContext: Context) : VoiceInter
                         currentChatId = model.conversationId.value
                         openInApp()
                     },
+                    onBackHandler = { backHandler = it },
                 )
             }
         }
