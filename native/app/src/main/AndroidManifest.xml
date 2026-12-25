@@ -32,6 +32,9 @@
         <activity android:name=".assistant.DeviceAuthActivity" android:excludeFromRecents="true" android:exported="false"
             android:showWhenLocked="true" android:taskAffinity="" android:turnScreenOn="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name=".assistant.AssistantResultProxyActivity" android:excludeFromRecents="true"
+            android:exported="false" android:noHistory="true" android:taskAffinity=""
+            android:theme="@style/Theme.AnyChat.Overlay" />
         <activity android:name=".assistant.AssistantOverlayActivity" android:excludeFromRecents="true" android:exported="true"
             android:launchMode="singleTask" android:taskAffinity="" android:theme="@style/Theme.AnyChat.Overlay"
             android:windowSoftInputMode="adjustNothing">

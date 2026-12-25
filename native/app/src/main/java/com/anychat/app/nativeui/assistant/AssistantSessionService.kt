@@ -14,6 +14,8 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -116,18 +118,21 @@ private class LiveAssistantSession(private val appContext: Context) : VoiceInter
         host.removeAllViews()
         val application = appContext.applicationContext as android.app.Application
         val model = ConversationSession.model(application)
+        val resultOwner = AssistantResultRegistryOwner(context)
         val view = ComposeView(context).apply {
             setContent {
-                LiveAssistantChat(
-                    model = model,
-                    activation = activation,
-                    onDismiss = { hide() },
-                    onOpenApp = {
-                        currentChatId = model.conversationId.value
-                        openInApp()
-                    },
-                    onBackHandler = { backHandler = it },
-                )
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides resultOwner) {
+                    LiveAssistantChat(
+                        model = model,
+                        activation = activation,
+                        onDismiss = { hide() },
+                        onOpenApp = {
+                            currentChatId = model.conversationId.value
+                            openInApp()
+                        },
+                        onBackHandler = { backHandler = it },
+                    )
+                }
             }
         }
         host.addView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
