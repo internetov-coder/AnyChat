@@ -83,7 +83,6 @@ internal fun SetupScreen(
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasMicrophone = it }
     val mediaRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { hasMediaAccess = mediaGranted() }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), model::setResponseNotifications)
-    val roleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     val page = steps.indexOf(step).coerceAtLeast(0)
     val pager = rememberPagerState(initialPage = page) { steps.size }
     val haptic = workspaceHaptic()
@@ -201,7 +200,7 @@ internal fun SetupScreen(
                         }
                         SetupStep.ASSISTANT -> {
                             SetupParagraph(R.string.setup_assistant_detail)
-                            FilledTonalButton(onClick = { runCatching { roleRequest.launch(assistantRoleIntent(context)) } }, modifier = Modifier.fillMaxWidth()) {
+                            FilledTonalButton(onClick = { openAssistantRole(context) }, modifier = Modifier.fillMaxWidth()) {
                                 Text(stringResource(R.string.system_assistant))
                             }
                         }

@@ -82,13 +82,22 @@ private val settingsGroups = listOf(
     )),
 )
 
-internal fun assistantRoleIntent(context: Context): Intent {
-    val role = if (Build.VERSION.SDK_INT >= 29) context.getSystemService(RoleManager::class.java)?.let { manager ->
-        if (manager.isRoleAvailable(RoleManager.ROLE_ASSISTANT) && !manager.isRoleHeld(RoleManager.ROLE_ASSISTANT)) {
-            manager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)
-        } else null
-    } else null
-    return role ?: Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
+internal fun openAssistantRole(context: Context): Boolean {
+    val candidates = buildList {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val manager = context.getSystemService(RoleManager::class.java)
+            if (manager?.isRoleAvailable(RoleManager.ROLE_ASSISTANT) == true && !manager.isRoleHeld(RoleManager.ROLE_ASSISTANT)) {
+                runCatching { manager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT) }.getOrNull()?.let(::add)
+            }
+        }
+        add(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
+        add(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+        add(Intent(Settings.ACTION_SETTINGS))
+    }
+    for (intent in candidates) {
+        if (runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return true
+    }
+    return false
 }
 
 @Composable
@@ -98,7 +107,6 @@ internal fun SettingsHub(bottomSpace: Dp, query: String, onQuery: (String) -> Un
     val configuration = LocalConfiguration.current
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val roleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     val overlayPermission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     var pendingOverlay by remember { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -131,7 +139,7 @@ internal fun SettingsHub(bottomSpace: Dp, query: String, onQuery: (String) -> Un
     fun open(route: String) {
         focus.clearFocus()
         keyboard?.hide()
-        if (route == "system_assistant") runCatching { roleRequest.launch(assistantRoleIntent(context)) }
+        if (route == "system_assistant") openAssistantRole(context)
         else if (route == "floating") {
             if (FloatingAssistant.allowed(context)) FloatingAssistant.show(context)
             else {
