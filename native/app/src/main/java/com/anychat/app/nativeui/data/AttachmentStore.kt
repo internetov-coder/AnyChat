@@ -70,6 +70,35 @@ class AttachmentStore(private val context: Context, privateDirectory: File? = nu
         }
     }
 
+    fun importLocal(source: File, draftKey: String? = null, projectId: String? = null): StoredAttachment {
+        require(source.isFile && source.canRead()) { "File is not readable" }
+        require(source.length() <= MAX_BYTES) { "File is too large" }
+        val label = source.name.take(240).ifBlank { "attachment" }
+        val extension = label.substringAfterLast('.', "").lowercase(Locale.ROOT)
+            .takeIf { it.matches(Regex("[a-z0-9]{1,12}")) }.orEmpty()
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
+        val destination = File(directory, UUID.randomUUID().toString() + if (extension.isBlank()) "" else ".$extension")
+        try {
+            source.inputStream().buffered().use { input ->
+                destination.outputStream().buffered().use { output -> input.copyTo(output) }
+            }
+            val kind = when {
+                mime.startsWith("image/") -> "image"
+                mime.startsWith("audio/") -> "audio"
+                mime.startsWith("video/") -> "video"
+                mime == "application/pdf" || extension == "pdf" -> "pdf"
+                isText(destination) -> "text"
+                else -> "binary"
+            }
+            return StoredAttachment(name = label, mime = if (kind == "pdf") "application/pdf" else mime,
+                size = destination.length(), path = destination.absolutePath, kind = kind,
+                draftKey = draftKey, projectId = projectId)
+        } catch (failure: Exception) {
+            destination.delete()
+            throw failure
+        }
+    }
+
     internal fun stageLegacyPayload(payload: String, runId: String, hash: String): File {
         require(runId.matches(Regex("[a-f0-9-]{36}")) && hash.matches(Regex("[a-f0-9]{64}")))
         if (payload.length.toLong() > (MAX_BYTES * 4 / 3 + 4)) throw AttachmentException(AttachmentProblem.TOO_LARGE)

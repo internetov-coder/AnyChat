@@ -796,4 +796,6 @@
     <string name="assistant_stop_speaking">Остановить озвучивание</string>
     <string name="assistant_copy_message">Копировать сообщение</string>
     <string name="assistant_retry">Повторить</string>
+    <string name="chat_compacted_title">Диалог сжат</string>
+    <string name="chat_compacting">Сжимаем диалог…</string>
 </resources>

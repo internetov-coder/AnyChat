@@ -1415,6 +1415,21 @@ private fun ConversationContent(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>, onStageImage: (String, Boolean) -> Unit, profile: AssistantProfile?, showTokenUsage: Boolean = false, readingHistory: Boolean = false) {
+    if (turn.role == "compaction") {
+        val streaming = turn.status == "streaming" && busy
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (streaming) LoadingIndicator(Modifier.size(18.dp))
+                    else Icon(Icons.Default.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(if (streaming) R.string.chat_compacting else R.string.chat_compacted_title),
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+                if (turn.content.isNotBlank()) RichMarkdown(turn.content, false)
+            }
+        }
+        return
+    }
     if (turn.role == "tool" || turn.role == "system") {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large,
             modifier = Modifier.fillMaxWidth()) {

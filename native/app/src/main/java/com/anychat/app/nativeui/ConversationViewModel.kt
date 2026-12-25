@@ -24,6 +24,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.anychat.app.nativeui.data.ProfileTool
 import com.anychat.app.nativeui.data.ProfilePrompt
+import com.anychat.app.nativeui.data.ChatCompaction
 import com.anychat.app.nativeui.data.BackupSection
 import com.anychat.app.nativeui.data.sectionCounts
 import com.anychat.app.nativeui.data.SavedQueuedMessage
@@ -1206,10 +1207,65 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     fun send(input: String, image: Boolean, size: String, freshImage: Boolean = false, video: Boolean = false,
              videoSeconds: Int = 8, videoAspect: String = "16:9", videoResolution: String = "480p"): Boolean {
+        if (!image && !video && input.trim().equals("/compact", ignoreCase = true)) {
+            compactChat()
+            return true
+        }
         val sent = startSend(input, image, size, freshImage = freshImage, video = video, videoSeconds = videoSeconds,
             videoAspect = videoAspect, videoResolution = videoResolution)
         if (sent) queuePaused = false
         return sent
+    }
+
+    internal fun compactChat() {
+        val config = provider.value ?: return
+        val chatId = selected.value ?: return
+        val owner = session(chatId)
+        if (owner.busy.value || mutableImporting.value) return
+        owner.queuePaused = true
+        owner.busy.value = true
+        markActive(owner)
+        val job = viewModelScope.launch {
+            var placeholder: Turn? = null
+            try {
+                val key = withContext(Dispatchers.IO) { vault.decrypt(config.encryptedKey) }
+                val all = dao.turns(chatId).filter { it.role in setOf("user", "assistant", "compaction") }
+                val lastCompaction = all.indexOfLast { it.role == "compaction" && it.status == "complete" }
+                val effective = if (lastCompaction >= 0) listOf(all[lastCompaction]) + all.drop(lastCompaction + 1) else all
+                if (effective.none { it.role in setOf("user", "assistant") && it.content.isNotBlank() }) return@launch
+                val created = dao.insertTurn(Turn(conversationId = chatId, role = "compaction", status = "streaming", model = config.model))
+                placeholder = Turn(conversationId = chatId, role = "compaction", status = "streaming", model = config.model, id = created)
+                owner.live.value = LiveTurn(created)
+                val messages = mutableListOf<PromptMessage>()
+                messages.add(PromptMessage("system", ProfilePrompt.style(config.wireFormat)))
+                for (turn in effective) {
+                    if (turn.role == "compaction") messages.add(PromptMessage("user", ChatCompaction.wrap(turn.content)))
+                    else if (turn.content.isNotBlank()) messages.add(PromptMessage(turn.role, turn.content))
+                }
+                messages.add(PromptMessage("user", ChatCompaction.INSTRUCTION))
+                val collector = ResponseCollector(created, owner.live, config.wireFormat)
+                api.chat(config, key, messages, emptyList(), GenerationOptions(), collector::accept)
+                val snapshot = collector.snapshot()
+                val text = snapshot.text.trim()
+                if (text.isEmpty()) throw ProviderFailure(detail = "Empty compaction summary")
+                val result = placeholder!!.copy(content = text, status = "complete",
+                    inputTokens = snapshot.usage.input ?: 0, outputTokens = snapshot.usage.output ?: 0,
+                    reasoningTokens = snapshot.usage.reasoning ?: 0, cachedTokens = snapshot.usage.cached ?: 0)
+                db.withTransaction {
+                    dao.updateTurn(result)
+                    UsageRecord.from(config, config.model, snapshot.usage)?.let { dao.insertUsage(it) }
+                }
+            } catch (cancelled: CancellationException) {
+                placeholder?.let { runCatching { dao.updateTurn(it.copy(status = "stopped")) } }
+                throw cancelled
+            } catch (_: Exception) {
+                placeholder?.let { runCatching { dao.updateTurn(it.copy(status = "failed", error = "compact|")) } }
+            } finally {
+                owner.queuePaused = false
+            }
+        }
+        owner.generation = job
+        onGenerationComplete(owner, job)
     }
 
     private fun startSend(input: String, image: Boolean, size: String, queued: SavedQueuedMessage? = null, freshImage: Boolean = false,
@@ -1616,8 +1672,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 val firstId = costs.getOrNull(start)?.id ?: pending.id
                 val previousSteps = agent.dao.historySteps(pending.conversationId, firstId, pending.id)
                 val stepTurnIds = previousSteps.mapTo(hashSetOf()) { it.turnId }
-                val rows = dao.historyTurns(pending.conversationId, firstId, pending.id)
-                    .filter { it.role == "user" || it.content.isNotBlank() || it.replayJson != null || it.id in stepTurnIds }
+                val rawRows = dao.historyTurns(pending.conversationId, firstId, pending.id)
+                    .filter { it.role == "user" || it.role == "compaction" || it.content.isNotBlank() || it.replayJson != null || it.id in stepTurnIds }
+                val compactionIndex = rawRows.indexOfLast { it.role == "compaction" && it.status == "complete" }
+                val rows = if (compactionIndex > 0) listOf(rawRows[compactionIndex]) + rawRows.drop(compactionIndex + 1) else rawRows
                 val includedTurns = rows.mapTo(hashSetOf()) { it.id }
                 val attachments = dao.historyAttachments(pending.conversationId, firstId, pending.id).filter { it.turnId in includedTurns }
                 val documents = project?.id?.let { dao.projectDocuments(it) }.orEmpty()
@@ -1649,6 +1707,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         val files = byTurn[turn.id].orEmpty() + if (turn.id == lastUser) documents else emptyList()
                         val content = when {
                             turn.role == "tool" -> "Historical tool result:\n${turn.content}"
+                            turn.role == "compaction" -> ChatCompaction.wrap(turn.content)
                             turn.role == "user" -> {
                                 val last = turn.id == lastUser
                                 val moment = if (last) assistantNow else turn.createdAt?.let {
@@ -1660,7 +1719,11 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                             }
                             else -> turn.content
                         }
-                        PromptMessage(if (turn.role == "tool") "assistant" else turn.role, content,
+                        PromptMessage(when (turn.role) {
+                            "tool" -> "assistant"
+                            "compaction" -> "user"
+                            else -> turn.role
+                        }, content,
                             files.mapNotNull { preparedFiles[it.id] }, reasoning = turn.reasoning.takeIf { turn.role == "assistant" && turn.contextSource == contextSource(config) },
                             replay = if (turn.role == "assistant" && turn.contextSource == contextSource(config)) decodeReplay(config.wireFormat, turn.replayJson) else emptyList())
                     }
@@ -1743,6 +1806,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     agent.dao.saveStep(record.copy(resultsJson = agent.saveResults(results)))
                     context.add(PromptMessage("assistant", snapshot.text, toolCalls = calls, reasoning = snapshot.reasoning, replay = replay))
                     results.forEach { output ->
+                        output.extraAttachments?.forEach { file ->
+                            runCatching {
+                                dao.insertAttachment(file.copy(id = UUID.randomUUID().toString(), turnId = pending.id,
+                                    draftKey = null, projectId = null))
+                            }
+                        }
                         context.add(PromptMessage("tool", output.output, toolCallId = output.id,
                             toolName = calls.first { it.id == output.id }.name))
                     }
@@ -1873,6 +1942,36 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         }
                     }
                     ToolOutcome(call.id, call.name, gson.toJson(matches))
+                },
+            ),
+            AgentExtraTool(
+                ToolDefinition("send_files", "Show files from the phone to the user right in the chat as attachment cards. Use it whenever the user wants to see or get a file instead of just naming the path. Give absolute paths, up to 10 files.",
+                    JsonParser.parseString("""{"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":10},"captions":{"type":"array","items":{"type":"string"},"maxItems":10}},"required":["paths"]}""").asJsonObject)),
+                { call, args ->
+                    val array = args.getAsJsonArray("paths") ?: error("Give at least one path in paths")
+                    val paths = array.mapNotNull { it.takeIf { item -> item.isJsonPrimitive && item.asJsonPrimitive.isString }?.asString?.trim()?.takeIf(String::isNotEmpty) }
+                    require(paths.isNotEmpty() && paths.size <= 10) { "Up to 10 file paths are allowed" }
+                    val captions = args.getAsJsonArray("captions")?.mapNotNull {
+                        it.takeIf { item -> item.isJsonPrimitive && item.asJsonPrimitive.isString }?.asString?.trim()?.takeIf(String::isNotEmpty)
+                    }.orEmpty()
+                    val sent = mutableListOf<StoredAttachment>()
+                    val failures = mutableListOf<String>()
+                    for ((index, path) in paths.withIndex()) {
+                        val file = File(path)
+                        try {
+                            require(file.isFile && file.canRead()) { "File is not readable" }
+                            require(file.length() <= AttachmentStore.MAX_BYTES) { "File is too large" }
+                            val imported = withContext(Dispatchers.IO) { attachmentStore.importLocal(file) }
+                            sent += imported
+                        } catch (failure: Exception) {
+                            failures += "$path: ${failure.message ?: "Could not read file"}"
+                        }
+                    }
+                    val report = buildList {
+                        if (sent.isNotEmpty()) add("Shown to the user: ${sent.joinToString { it.name }}")
+                        if (failures.isNotEmpty()) add("Could not send:\n" + failures.joinToString("\n"))
+                    }.joinToString("\n")
+                    ToolOutcome(call.id, call.name, report, failed = sent.isEmpty(), extraAttachments = sent.takeIf { it.isNotEmpty() })
                 },
             ),
             AgentExtraTool(

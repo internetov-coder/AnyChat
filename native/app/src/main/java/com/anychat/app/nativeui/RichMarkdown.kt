@@ -1,6 +1,7 @@
 package com.anychat.app.nativeui
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -23,7 +24,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -202,7 +205,11 @@ private fun MarkdownBlock(node: Node, math: Map<String, MathExpression>, depth: 
     if (depth > 12) return
     val colors = MaterialTheme.colorScheme
     when (node) {
-        is Paragraph -> SelectionContainer { MathText(node, math, style = MaterialTheme.typography.bodyLarge) }
+        is Paragraph -> {
+            val image = node.firstChild as? org.commonmark.node.Image
+            if (image != null && image.next == null) MarkdownImageBlock(image)
+            else SelectionContainer { MathText(node, math, style = MaterialTheme.typography.bodyLarge) }
+        }
         is Heading -> SelectionContainer {
             MathText(node, math, style = when (node.level) {
                 1 -> MaterialTheme.typography.headlineSmall
@@ -252,6 +259,71 @@ private fun MarkdownBlock(node: Node, math: Map<String, MathExpression>, depth: 
         is FootnoteDefinition -> Unit
         is HtmlBlock -> SelectionContainer { Text(node.literal, style = MaterialTheme.typography.bodyMedium) }
         else -> node.children().forEach { MarkdownBlock(it, math, depth + 1) }
+    }
+}
+
+@Composable
+private fun MarkdownImageBlock(node: org.commonmark.node.Image) {
+    val url = node.destination.orEmpty().trim()
+    val title = node.title.orEmpty().trim()
+    val alt = remember(node) {
+        buildString {
+            fun collect(item: Node?) {
+                var current = item
+                while (current != null) {
+                    if (current is org.commonmark.node.Text) append(current.literal)
+                    else collect(current.firstChild)
+                    current = current.next
+                }
+            }
+            collect(node.firstChild)
+        }.trim()
+    }
+    if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) {
+        SelectionContainer { Text(listOf(alt, url).filter { it.isNotBlank() }.joinToString("\n"), style = MaterialTheme.typography.bodyMedium) }
+        return
+    }
+    val bitmap by produceState<Bitmap?>(null, url) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val client = okhttp3.OkHttpClient.Builder()
+                    .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+                    .followRedirects(true).followSslRedirects(true).build()
+                val request = okhttp3.Request.Builder().url(url)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36")
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@runCatching null
+                    val body = response.body ?: return@runCatching null
+                    if (body.contentLength() > 12L * 1024 * 1024) return@runCatching null
+                    val source = body.source()
+                    if (source.request(12L * 1024 * 1024 + 1)) return@runCatching null
+                    val bytes = source.readByteArray(12L * 1024 * 1024 + 1)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }
+            }.getOrNull()
+        }
+    }
+    val image = bitmap
+    if (image == null) {
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LoadingIndicator(Modifier.size(22.dp))
+                Text(alt.ifBlank { url }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2)
+            }
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Image(
+                image.asImageBitmap(),
+                contentDescription = alt.ifBlank { null },
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large),
+            )
+            if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

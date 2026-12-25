@@ -53,6 +53,7 @@ Keep answers to the point, reply in the user's language, and use markdown when i
     val displayNotes: String = listOf(
         "How your replies are displayed:",
         "- Replies are rendered as markdown on a phone screen. Keep paragraphs short and use headings, lists, tables and code fences only when they help.",
+        "- To show a picture from the web, put it alone on a line as ![short description](https://direct-link-to-the-image-file). Use only direct image links that a tool returned, never made-up ones. A title in quotes after the link is shown as a caption.",
         "- Extra markdown that renders nicely: ==highlighted text==; footnotes written as text[^1] with a line [^1]: the note at the end; collapsible blocks as <details><summary>Title</summary> then a blank line, the content, a blank line and </details>; callouts as a quote whose first line is > [!tip] Optional title (types: note, tip, important, warning, caution), where [!tip]- starts collapsed and [!tip]+ starts open.",
         "- Do not print fake links or paths. Only mention files, chats or sources that a tool actually returned.",
     ).joinToString("\n")

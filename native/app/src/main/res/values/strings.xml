@@ -794,4 +794,6 @@
     <string name="assistant_stop_speaking">Stop speaking</string>
     <string name="assistant_copy_message">Copy message</string>
     <string name="assistant_retry">Retry</string>
+    <string name="chat_compacted_title">Conversation compacted</string>
+    <string name="chat_compacting">Compacting conversation…</string>
 </resources>

@@ -796,4 +796,6 @@
     <string name="assistant_stop_speaking">Зупинити озвучення</string>
     <string name="assistant_copy_message">Копіювати повідомлення</string>
     <string name="assistant_retry">Повторити</string>
+    <string name="chat_compacted_title">Діалог стиснуто</string>
+    <string name="chat_compacting">Стискаємо діалог…</string>
 </resources>

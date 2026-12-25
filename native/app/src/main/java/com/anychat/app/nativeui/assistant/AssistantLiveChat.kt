@@ -398,6 +398,11 @@ private fun AssistantOverlayContent(
             question?.let { asked ->
                 AssistantQuestionPanel(asked) { model.answerAgentQuestion(asked.id, it) }
             }
+            approvals?.let { request ->
+                androidx.compose.runtime.key(request.id) {
+                    AssistantApprovalPanel(request) { model.approveTool(request.id, it) }
+                }
+            }
             val composerModifier = Modifier
                 .wrapContentHeight(Alignment.Top, unbounded = true)
                 .onSizeChanged { composerHeight = it.height.toFloat() }
@@ -449,9 +454,39 @@ private fun AssistantOverlayContent(
         if (appFilesOpen) {
             AppFilesPanel(model = model, onDismiss = { appFilesOpen = false })
         }
-        approvals?.let { request ->
-            androidx.compose.runtime.key(request.id) {
-                ToolApprovalDialog(request) { model.approveTool(request.id, it) }
+    }
+}
+
+@Composable
+private fun AssistantApprovalPanel(approval: com.anychat.app.nativeui.agent.ToolApproval, onDecision: (Boolean) -> Unit) {
+    val root = approval.tool == "run_root_shell" || approval.title.startsWith("ROOT")
+    Surface(
+        color = if (root) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.tool_approval), style = MaterialTheme.typography.titleMedium,
+                color = if (root) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface)
+            Text(approval.title, style = MaterialTheme.typography.labelLarge,
+                color = if (root) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary)
+            val body = approval.preview?.takeIf { it.isNotBlank() } ?: approval.arguments.takeIf { it.isNotBlank() }
+            body?.let {
+                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.fillMaxWidth()) {
+                    SelectionContainer {
+                        Text(it.take(6000), Modifier.fillMaxWidth().padding(10.dp),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = { onDecision(false) }, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.cancel))
+                }
+                androidx.compose.material3.Button(onClick = { onDecision(true) }, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.approve_tool))
+                }
             }
         }
     }
@@ -523,6 +558,21 @@ private fun AssistantMessage(
     model: ConversationViewModel,
     speech: SpeechOutput,
 ) {
+    if (turn.role == "compaction") {
+        val streaming = turn.status == "streaming" && busy
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (streaming) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Icon(Icons.Default.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(if (streaming) R.string.chat_compacting else R.string.chat_compacted_title),
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+                if (turn.content.isNotBlank()) RichMarkdown(turn.content, false)
+            }
+        }
+        return
+    }
     if (turn.role != "user" && turn.role != "assistant") return
     val context = LocalContext.current
     if (turn.role == "user") {
