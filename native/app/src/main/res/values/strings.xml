@@ -217,6 +217,11 @@
     <string name="search_provider">Search provider</string>
     <string name="search_api_key">Search API key</string>
     <string name="search_enabled">Web search enabled</string>
+    <string name="search_disabled">Web search disabled</string>
+    <string name="agent_environment">Execution environment</string>
+    <string name="agent_extensions">Extensions</string>
+    <string name="agent_skills_summary">%1$d active · %2$d total</string>
+    <string name="agent_mcp_summary">%1$d connected · %2$d enabled</string>
     <string name="search_brave">Brave Search</string>
     <string name="search_exa">Exa Search</string>
     <string name="agent_tools">Agent tools</string>

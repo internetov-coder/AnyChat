@@ -1,21 +1,32 @@
 package com.anychat.app.nativeui.agent
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,20 +40,106 @@ import com.google.gson.JsonParser
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AgentSettingsScreen(model: ConversationViewModel) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var page by rememberSaveable { mutableStateOf("overview") }
+    BackHandler(enabled = page != "overview") { page = "overview" }
+    if (page == "overview") {
+        AgentSettingsOverview(model) { page = it }
+        return
+    }
+    val title = when (page) {
+        "search" -> R.string.tool_web_search
+        "skills" -> R.string.skills
+        "mcp" -> R.string.mcp_servers
+        "workspace" -> R.string.workspace
+        else -> R.string.linux_environment
+    }
     Column(Modifier.fillMaxSize()) {
-        PrimaryScrollableTabRow(selectedTabIndex = tab) {
-            listOf(R.string.tool_web_search, R.string.skills, R.string.mcp_servers, R.string.workspace, R.string.linux_environment).forEachIndexed { index, label ->
-                Tab(selected = tab == index, onClick = { tab = index }, text = { Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis) })
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { page = "overview" }) { Icon(Icons.Default.ArrowBack, stringResource(R.string.back)) }
+            Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
+        }
+        when (page) {
+            "search" -> SearchSettings(model)
+            "skills" -> SkillSettings(model)
+            "mcp" -> McpSettings(model)
+            "workspace" -> WorkspaceSettings(model)
+            else -> LinuxSettingsScreen(model)
+        }
+    }
+}
+
+@Composable
+private fun AgentSettingsOverview(model: ConversationViewModel, onOpen: (String) -> Unit) {
+    val preferences by model.agentPreferences.collectAsStateWithLifecycle()
+    val linuxState by model.linuxState.collectAsStateWithLifecycle()
+    val skills by model.skills.collectAsStateWithLifecycle()
+    val servers by model.mcpServers.collectAsStateWithLifecycle()
+    val statuses by model.mcpStatuses.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { model.inspectLinux() }
+    val installed = stringResource(if (linuxState.installed) R.string.linux_installed else R.string.linux_not_installed)
+    val linuxSummary = "${preferences.linuxDistro.replaceFirstChar { it.uppercaseChar() }} · ${preferences.linuxBackend.replaceFirstChar { it.uppercaseChar() }} · $installed"
+    val workspaceName = preferences.workspaceUri?.let { android.net.Uri.parse(it).lastPathSegment } ?: stringResource(R.string.workspace_none)
+    val enabledSkills = skills.count { it.enabled }
+    val enabledServers = servers.count { it.enabled }
+    val connectedServers = servers.count { server ->
+        val status = statuses[server.id]
+        server.enabled && status != null && !status.failed
+    }
+    val searchSummary = listOf(
+        preferences.searchProvider.replaceFirstChar { it.uppercaseChar() },
+        stringResource(if (preferences.searchEnabled) R.string.search_enabled else R.string.search_disabled),
+    ).joinToString(" · ")
+    val mcpSummary = if (enabledServers == 0) stringResource(R.string.mcp_disconnected)
+    else stringResource(R.string.agent_mcp_summary, connectedServers, enabledServers)
+    val skillsSummary = stringResource(R.string.agent_skills_summary, enabledSkills, skills.size)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.agent_environment), Modifier.padding(start = 12.dp, top = 8.dp, bottom = 6.dp),
+            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        AgentSettingsGroup {
+            AgentSettingsRow(Icons.Default.Build, R.string.linux_environment, linuxSummary) { onOpen("linux") }
+            HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+            AgentSettingsRow(Icons.Default.List, R.string.workspace, workspaceName) { onOpen("workspace") }
+        }
+        Text(stringResource(R.string.agent_extensions), Modifier.padding(start = 12.dp, top = 14.dp, bottom = 6.dp),
+            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        AgentSettingsGroup {
+            AgentSettingsRow(Icons.Default.Search, R.string.tool_web_search, searchSummary) { onOpen("search") }
+            HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+            AgentSettingsRow(Icons.Default.Star, R.string.skills, skillsSummary) { onOpen("skills") }
+            HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+            AgentSettingsRow(Icons.Default.Settings, R.string.mcp_servers, mcpSummary) { onOpen("mcp") }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun AgentSettingsGroup(content: @Composable () -> Unit) {
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth()) {
+        Column(content = { content() })
+    }
+}
+
+@Composable
+private fun AgentSettingsRow(icon: ImageVector, title: Int, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(42.dp)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
             }
         }
-        when (tab) {
-            0 -> SearchSettings(model)
-            1 -> SkillSettings(model)
-            2 -> McpSettings(model)
-            3 -> WorkspaceSettings(model)
-            4 -> LinuxSettingsScreen(model)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        Icon(Icons.Default.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

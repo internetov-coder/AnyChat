@@ -216,6 +216,11 @@
     <string name="search_provider">Провайдер пошуку</string>
     <string name="search_api_key">Ключ API пошуку</string>
     <string name="search_enabled">Пошук в інтернеті ввімкнено</string>
+    <string name="search_disabled">Пошук в інтернеті вимкнено</string>
+    <string name="agent_environment">Середовище виконання</string>
+    <string name="agent_extensions">Розширення</string>
+    <string name="agent_skills_summary">Активно: %1$d з %2$d</string>
+    <string name="agent_mcp_summary">Підключено: %1$d · увімкнено: %2$d</string>
     <string name="search_brave">Brave Search</string>
     <string name="search_exa">Exa Search</string>
     <string name="agent_tools">Інструменти агента</string>
