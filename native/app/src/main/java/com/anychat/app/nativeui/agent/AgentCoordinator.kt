@@ -1,6 +1,7 @@
 package com.anychat.app.nativeui.agent
 
 import android.content.Context
+import com.anychat.app.nativeui.assistant.PhoneAccessibilityService
 import com.anychat.app.nativeui.data.ProviderKeyVault
 import com.anychat.app.nativeui.data.AssistantProfile
 import com.anychat.app.nativeui.data.ProfileTool
@@ -55,6 +56,11 @@ internal class AgentCoordinator(private val context: Context) {
                 searchEnabled = enabled, braveKey = if (brave.isNotBlank()) vault.encrypt(brave.trim()) else stored.braveKey,
                 exaKey = if (exa.isNotBlank()) vault.encrypt(exa.trim()) else stored.exaKey))
         }
+    }
+
+    suspend fun setPhoneControl(enabled: Boolean) {
+        val current = dao.preferences() ?: AgentPreferences()
+        dao.savePreferences(current.copy(phoneControlEnabled = enabled))
     }
 
     suspend fun configureLinux(distro: String, backend: String, shell: Boolean, rootShell: Boolean,
@@ -283,6 +289,27 @@ internal class AgentCoordinator(private val context: Context) {
                     val result = linuxMutex.withLock { linux.execute("runRootShell", settings.linuxDistro, settings.linuxBackend, command) }
                     ToolOutcome(call.id, call.name, gson.toJson(result.toMap()), failed = result.exitCode != 0)
                 } else ToolOutcome(call.id, call.name, "User declined root command", failed = true)
+            }
+        }
+        if (toolsAllowed && settings.phoneControlEnabled) {
+            val noArgsSchema = JsonParser.parseString("""{"type":"object","properties":{}}""").asJsonObject
+            register(ToolDefinition("read_screen", "Read the text currently visible on the active phone screen. Use it when the user refers to what is on screen.", noArgsSchema)) { call, _ ->
+                ToolOutcome(call.id, call.name, PhoneAccessibilityService.currentScreen() ?: "Phone control is not enabled in Android accessibility settings")
+            }
+            register(ToolDefinition("phone_screen", "Inspect the active phone screen as a readable list of elements.", noArgsSchema)) { call, _ ->
+                ToolOutcome(call.id, call.name, PhoneAccessibilityService.currentScreen() ?: "Phone control is not enabled in Android accessibility settings")
+            }
+            register(ToolDefinition("phone_action", "Perform a phone UI action. Requires approval. Actions: tap{x,y}, swipe{x1,y1,x2,y2,duration}, scroll{direction}, text{text}, back, home, recents, notifications.",
+                JsonParser.parseString("""{"type":"object","properties":{"action":{"type":"string","enum":["tap","swipe","scroll","text","back","home","recents","notifications"]},"x":{"type":"number"},"y":{"type":"number"},"x1":{"type":"number"},"y1":{"type":"number"},"x2":{"type":"number"},"y2":{"type":"number"},"duration":{"type":"integer","minimum":20,"maximum":3000},"direction":{"type":"string","enum":["up","down","left","right"]},"text":{"type":"string","maxLength":4000}},"required":["action"]}""").asJsonObject)) { call, args ->
+                val action = args.str("action").orEmpty()
+                val service = PhoneAccessibilityService.currentService()
+                if (service == null) ToolOutcome(call.id, call.name, "Phone control is not enabled in Android accessibility settings", failed = true)
+                else if (confirm("Phone · $action", call, args.toString())) {
+                    runCatching { service.perform(action, args) }.fold(
+                        { ToolOutcome(call.id, call.name, it) },
+                        { ToolOutcome(call.id, call.name, it.message ?: "Phone action failed", failed = true) },
+                    )
+                } else ToolOutcome(call.id, call.name, "User declined phone action", failed = true)
             }
         }
         if (toolsAllowed && allows(ProfileTool.FILES) && settings.workspaceUri != null) {

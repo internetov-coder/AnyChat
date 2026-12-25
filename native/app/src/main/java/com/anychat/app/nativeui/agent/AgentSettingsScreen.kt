@@ -1,5 +1,7 @@
 package com.anychat.app.nativeui.agent
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,6 +21,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -30,13 +33,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
 import com.anychat.app.nativeui.ConversationViewModel
 import com.anychat.app.nativeui.R
+import com.anychat.app.nativeui.assistant.PhoneAccessibilityService
 import com.anychat.app.nativeui.network.*
 import com.google.gson.JsonParser
 
@@ -95,6 +102,9 @@ private fun AgentSettingsOverview(model: ConversationViewModel, onOpen: (String)
     val mcpSummary = if (enabledServers == 0) stringResource(R.string.mcp_disconnected)
     else stringResource(R.string.agent_mcp_summary, connectedServers, enabledServers)
     val skillsSummary = stringResource(R.string.agent_skills_summary, enabledSkills, skills.size)
+    val context = LocalContext.current
+    var accessibilityActive by remember { mutableStateOf(PhoneAccessibilityService.isEnabled(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { accessibilityActive = PhoneAccessibilityService.isEnabled(context) }
     var rootWarning by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -123,6 +133,22 @@ private fun AgentSettingsOverview(model: ConversationViewModel, onOpen: (String)
             AgentSwitchRow(Icons.Default.Lock, stringResource(R.string.agent_always_allow_root),
                 stringResource(R.string.agent_always_allow_root_hint), !preferences.confirmRoot, danger = true,
                 enabled = preferences.rootShellEnabled) { model.configureLinux(confirmRoot = !it) }
+        }
+        Text(stringResource(R.string.phone_control), Modifier.padding(start = 12.dp, top = 14.dp, bottom = 6.dp),
+            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        AgentSettingsGroup {
+            AgentSwitchRow(Icons.Default.Phone, stringResource(R.string.phone_control),
+                stringResource(R.string.phone_control_hint), preferences.phoneControlEnabled) { enabled ->
+                model.setPhoneControl(enabled)
+                if (enabled && !accessibilityActive) {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+            }
+            if (preferences.phoneControlEnabled && !accessibilityActive) {
+                TextButton(onClick = {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }, modifier = Modifier.padding(horizontal = 10.dp)) { Text(stringResource(R.string.phone_control_open_settings)) }
+            }
         }
         Text(stringResource(R.string.agent_extensions), Modifier.padding(start = 12.dp, top = 14.dp, bottom = 6.dp),
             style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)

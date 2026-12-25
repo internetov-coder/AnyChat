@@ -40,6 +40,11 @@
             <intent-filter><action android:name="android.speech.RecognitionService" /></intent-filter>
             <meta-data android:name="android.speech" android:resource="@xml/recognition_service" />
         </service>
+        <service android:name=".assistant.PhoneAccessibilityService" android:exported="true" android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/phone_control" />
+        </service>
         <service android:name=".FloatingAssistantService" android:foregroundServiceType="dataSync" android:exported="false" />
         <service android:name=".NewChatTileService" android:label="@string/new_chat" android:icon="@drawable/ic_chat_outline"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">

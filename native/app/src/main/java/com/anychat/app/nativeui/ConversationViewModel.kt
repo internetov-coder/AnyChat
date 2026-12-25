@@ -189,6 +189,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun setPhoneControl(enabled: Boolean) {
+        viewModelScope.launch { agent.setPhoneControl(enabled) }
+    }
+
     fun configureLinux(distro: String = agentPreferences.value.linuxDistro, backend: String = agentPreferences.value.linuxBackend,
         shell: Boolean = agentPreferences.value.shellEnabled, rootShell: Boolean = agentPreferences.value.rootShellEnabled,
         confirmShell: Boolean = agentPreferences.value.confirmShell, confirmRoot: Boolean = agentPreferences.value.confirmRoot) {

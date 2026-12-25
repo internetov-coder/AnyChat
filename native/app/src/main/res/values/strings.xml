@@ -277,6 +277,10 @@
     <string name="agent_confirm_shell_hint">Ask for approval before running each Linux command.</string>
     <string name="agent_always_allow_root">Always allow root commands</string>
     <string name="agent_always_allow_root_hint">Run root commands without asking for confirmation.</string>
+    <string name="phone_control">Phone control</string>
+    <string name="phone_control_description">Reads the current screen and performs taps, swipes and text input requested by the assistant. Only active when explicitly enabled by the user.</string>
+    <string name="phone_control_hint">Allow the assistant to read the active screen and perform taps, swipes and text input.</string>
+    <string name="phone_control_open_settings">Open accessibility settings</string>
     <string name="root_shell_description">Host commands require your approval.</string>
     <string name="root_shell_warning">Root commands can change Android and its data. Review each proposed command before running it.</string>
     <string name="root_unavailable">Root access was not granted.</string>

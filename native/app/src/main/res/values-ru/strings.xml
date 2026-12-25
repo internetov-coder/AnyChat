@@ -276,6 +276,10 @@
     <string name="agent_confirm_shell_hint">Спрашивать подтверждение перед каждой командой Linux.</string>
     <string name="agent_always_allow_root">Всегда разрешать root-команды</string>
     <string name="agent_always_allow_root_hint">Выполнять root-команды без запроса подтверждения.</string>
+    <string name="phone_control">Управление телефоном</string>
+    <string name="phone_control_description">Читает активный экран и выполняет нажатия, свайпы и ввод текста по запросу ассистента. Работает только после явного включения пользователем.</string>
+    <string name="phone_control_hint">Разрешить ассистенту читать активный экран и выполнять нажатия, свайпы и ввод текста.</string>
+    <string name="phone_control_open_settings">Открыть настройки специальных возможностей</string>
     <string name="root_shell_description">Команды Android требуют подтверждения.</string>
     <string name="root_shell_warning">Root-команды могут изменять Android и его данные. Проверяйте каждую предложенную команду перед запуском.</string>
     <string name="root_unavailable">Root-доступ не предоставлен.</string>

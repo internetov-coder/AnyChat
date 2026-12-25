@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -37,7 +38,12 @@ internal fun LiveAssistantChat(
     onDismiss: () -> Unit,
     onOpenApp: () -> Unit,
 ) {
-    LaunchedEffect(activation) { model.openChat(null) }
+    val context = LocalContext.current
+    val phoneControlActive = remember(activation) { PhoneAccessibilityService.isEnabled(context) }
+    LaunchedEffect(activation) {
+        model.openChat(null)
+        if (phoneControlActive) model.toggleAgent(true)
+    }
     val turns by model.turns.collectAsStateWithLifecycle()
     val selected by model.conversationId.collectAsStateWithLifecycle()
     val draft by model.draft.collectAsStateWithLifecycle()
