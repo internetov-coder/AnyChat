@@ -58,12 +58,11 @@ internal class AgentCoordinator(private val context: Context) {
     }
 
     suspend fun configureLinux(distro: String, backend: String, shell: Boolean, rootShell: Boolean,
-                               confirmShell: Boolean = (dao.preferences() ?: AgentPreferences()).confirmShell,
-                               confirmRoot: Boolean = (dao.preferences() ?: AgentPreferences()).confirmRoot) {
+                               confirmShell: Boolean? = null, confirmRoot: Boolean? = null) {
         require(distro in setOf("alpine", "debian") && backend in setOf("proot", "chroot"))
         val current = dao.preferences() ?: AgentPreferences()
         dao.savePreferences(current.copy(linuxDistro = distro, linuxBackend = backend, shellEnabled = shell, rootShellEnabled = rootShell,
-            confirmShell = confirmShell, confirmRoot = confirmRoot))
+            confirmShell = confirmShell ?: current.confirmShell, confirmRoot = confirmRoot ?: current.confirmRoot))
     }
 
     suspend fun setWorkspace(uri: String?) {
