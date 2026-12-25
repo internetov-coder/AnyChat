@@ -199,10 +199,36 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         val answer = latestSpeechTurn
         if (!busy && requestedPlayback && answer != null && answer.id != voiceBaseline && answer.status != "streaming") {
             if (autoSpeech == AutoSpeech.NEVER || answer.status != "complete" || answer.content.isBlank()) requestedPlayback = false
+            else if (autoSpeech == AutoSpeech.ALWAYS) requestedPlayback = false
             else if (speech.available != null || model.voiceProviders.output.value != null) {
                 requestedPlayback = false
                 speech.speak(answer.id, answer.content, voice = profiles.firstOrNull { it.id == profileId }?.speechVoice)
             }
+        }
+    }
+    LaunchedEffect(busy, autoSpeech, selected) {
+        if (!busy || autoSpeech != AutoSpeech.ALWAYS) return@LaunchedEffect
+        var live = model.live.value
+        while (live == null && model.busy.value) { kotlinx.coroutines.delay(40); live = model.live.value }
+        val target = live ?: return@LaunchedEffect
+        val stream = speech.startStream(target.id, profiles.firstOrNull { it.id == profileId }?.speechVoice) ?: return@LaunchedEffect
+        try {
+            var last = ""
+            while (model.busy.value) {
+                val currentLive = model.live.value
+                if (currentLive != null && currentLive.id == target.id && currentLive.text != last) {
+                    stream.push(currentLive.text)
+                    last = currentLive.text
+                }
+                kotlinx.coroutines.delay(70)
+            }
+            val finalText = model.turns.value.firstOrNull { it.id == target.id }?.content?.takeIf { it.isNotBlank() } ?: last
+            stream.finish(finalText)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            stream.cancel()
+            throw cancelled
+        } catch (_: Exception) {
+            stream.cancel()
         }
     }
     val measuredContext by model.contextBytes.collectAsStateWithLifecycle()

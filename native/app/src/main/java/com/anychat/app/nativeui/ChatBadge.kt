@@ -19,18 +19,27 @@ internal data class ChatBadge(val icon: Int, val shape: Int, val tone: Int) {
     fun encode(): String = "$icon:$shape:$tone"
 
     companion object {
-        const val ICON_COUNT = 15
-        const val SHAPE_COUNT = 8
-        const val TONE_COUNT = 10
+        const val ICON_COUNT = 40
+        const val SHAPE_COUNT = 16
+        const val TONE_COUNT = 12
         fun defaultForTitle(id: String, title: String): ChatBadge {
             val words = Regex("[\\p{L}\\p{N}]+").findAll(title.lowercase(java.util.Locale.ROOT)).map { it.value }.toSet()
             val fallback = resolve(id, null)
             val icon = when {
-                words.any { it in setOf("kotlin", "python", "javascript", "flutter", "compose", "код", "програмування") } -> 7
-                words.any { it in setOf("trip", "travel", "flight", "weather", "поездка", "погода", "подорож") } -> 6
+                words.any { it in setOf("kotlin", "python", "javascript", "flutter", "compose", "код", "програмування", "code", "dev") } -> 7
+                words.any { it in setOf("bug", "error", "fix", "баг", "ошибка") } -> 15
+                words.any { it in setOf("trip", "travel", "flight", "поездка", "подорож", "travel") } -> 6
+                words.any { it in setOf("weather", "погода") } -> 28
                 words.any { it in setOf("email", "letter", "письмо", "лист") } -> 8
                 words.any { it in setOf("calendar", "schedule", "план", "расписание", "розклад") } -> 5
-                words.any { it in setOf("recipe", "shopping", "рецепт", "покупки") } -> 14
+                words.any { it in setOf("recipe", "shopping", "рецепт", "покупки", "shop") } -> 14
+                words.any { it in setOf("photo", "image", "фото", "картинка", "picture") } -> 29
+                words.any { it in setOf("music", "song", "музыка", "пісня") } -> 36
+                words.any { it in setOf("game", "игра", "гра") } -> 19
+                words.any { it in setOf("money", "budget", "деньги", "гроші") } -> 12
+                words.any { it in setOf("health", "doctor", "здоровье", "лікар") } -> 3
+                words.any { it in setOf("settings", "config", "настройки", "налаштування") } -> 20
+                words.any { it in setOf("search", "find", "поиск", "пошук") } -> 13
                 else -> fallback.icon
             }
             return fallback.copy(icon = icon)

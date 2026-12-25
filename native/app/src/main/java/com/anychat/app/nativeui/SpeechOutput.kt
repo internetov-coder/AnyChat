@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -33,6 +34,10 @@ internal class SpeechOutput(private val context: Context, private val scope: Cor
         private set
     private var lastUtterance = ""
     private var remoteJob: Job? = null
+    private var streamJob: Job? = null
+    private var streamingActive = false
+    private var streamingClosed = false
+    private var streamingLastId: String? = null
     private var player: MediaPlayer? = null
     private var remoteFile: File? = null
     private var revision = 0L
@@ -49,7 +54,11 @@ internal class SpeechOutput(private val context: Context, private val scope: Cor
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) = Unit
                 override fun onDone(utteranceId: String?) {
-                     main.post { if (lastUtterance == utteranceId) { playing = null; releaseFocus() } }
+                     main.post {
+                         if (streamingActive && streamingClosed && utteranceId == streamingLastId) {
+                             streamingActive = false; playing = null; releaseFocus()
+                         } else if (lastUtterance == utteranceId) { playing = null; releaseFocus() }
+                     }
                 }
                 @Deprecated("Required for Android's TTS listener")
                 override fun onError(utteranceId: String?) {
@@ -109,6 +118,155 @@ internal class SpeechOutput(private val context: Context, private val scope: Cor
             }
         }
         return true
+    }
+
+    interface SpeechStream {
+        fun push(fullText: String)
+        fun finish(fullText: String)
+        fun cancel()
+    }
+
+    fun startStream(id: Long, voice: String? = null): SpeechStream? {
+        if (closed) return null
+        stop()
+        networkFailed = false
+        val remote = providers.output.value != null
+        if (!remote) {
+            val tts = engine ?: return null
+            if (available != true) return null
+            if (tts.setLanguage(defaultLocale) < TextToSpeech.LANG_AVAILABLE && tts.setLanguage(Locale.getDefault()) < TextToSpeech.LANG_AVAILABLE) return null
+            if (!requestFocus()) return null
+            tts.setAudioAttributes(attributes)
+            val session = System.nanoTime().toString()
+            val chunker = StreamText()
+            var count = 0
+            var lastId: String? = null
+            playing = id
+            streamingActive = true
+            streamingClosed = false
+            streamingLastId = null
+            return object : SpeechStream {
+                override fun push(fullText: String) {
+                    if (closed || !streamingActive) return
+                    for (piece in chunker.take(fullText, final = false)) {
+                        val utterance = "$session:${count++}"
+                        tts.speak(piece, if (count == 1) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, utterance)
+                        streamingLastId = utterance
+                        lastId = utterance
+                    }
+                }
+
+                override fun finish(fullText: String) {
+                    if (closed || !streamingActive) return
+                    push(fullText)
+                    for (piece in chunker.take(fullText, final = true)) {
+                        val utterance = "$session:${count++}"
+                        tts.speak(piece, if (count == 1) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, utterance)
+                        streamingLastId = utterance
+                        lastId = utterance
+                    }
+                    if (lastId == null) { stop(); return }
+                    streamingClosed = true
+                    lastUtterance = lastId.orEmpty()
+                }
+
+                override fun cancel() { stop() }
+            }
+        }
+        val channel = Channel<String>(Channel.UNLIMITED)
+        val chunker = StreamText()
+        val current = revision
+        playing = id
+        streamJob = scope.launch {
+            try {
+                for (piece in channel) {
+                    if (current != revision) break
+                    val bytes = providers.synthesize(piece, voice)
+                    val file = File.createTempFile("voice-output-", ".mp3", context.cacheDir)
+                    remoteFile = file
+                    try {
+                        withContext(Dispatchers.IO) { file.writeBytes(bytes) }
+                        if (current != revision) break
+                        playRemoteChunk(file)
+                    } finally {
+                        file.delete()
+                        if (remoteFile === file) remoteFile = null
+                    }
+                }
+            } catch (_: kotlinx.coroutines.TimeoutCancellationException) { if (current == revision) networkFailed = true }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { if (current == revision) networkFailed = true }
+            finally { if (current == revision) { releaseRemote(); releaseFocus(); playing = null } }
+        }
+        return object : SpeechStream {
+            override fun push(fullText: String) {
+                for (piece in chunker.take(fullText, final = false)) channel.trySend(piece)
+            }
+
+            override fun finish(fullText: String) {
+                for (piece in chunker.take(fullText, final = true)) channel.trySend(piece)
+                channel.close()
+            }
+
+            override fun cancel() {
+                channel.close()
+                streamJob?.cancel()
+                stop()
+            }
+        }
+    }
+
+    private class StreamText {
+        private var consumed = 0
+        fun take(full: String, final: Boolean): List<String> {
+            if (full.length <= consumed) return emptyList()
+            val end = if (final) full.length else boundary(full)
+            if (end <= consumed) return emptyList()
+            val raw = full.substring(consumed, end)
+            consumed = end
+            return splitSpeech(raw)
+        }
+        private fun boundary(text: String): Int {
+            var index = text.length - 1
+            while (index >= consumed) {
+                val ch = text[index]
+                if (ch == '\n' || (ch in SENTENCE_ENDS && text.getOrNull(index + 1)?.isWhitespace() == true)) {
+                    return if (index + 1 - consumed >= MIN_CHUNK || ch == '\n') index + 1 else consumed
+                }
+                index--
+            }
+            if (text.length - consumed >= MAX_CHUNK) {
+                val at = text.lastIndexOf(' ', consumed + MAX_CHUNK).takeIf { it > consumed } ?: (consumed + MAX_CHUNK)
+                return at
+            }
+            return consumed
+        }
+        private fun splitSpeech(raw: String): List<String> {
+            val cleaned = clean(raw).trim()
+            if (cleaned.isEmpty()) return emptyList()
+            if (cleaned.length <= MAX_CHUNK) return listOf(cleaned)
+            val parts = mutableListOf<String>()
+            var rest = cleaned
+            while (rest.length > MAX_CHUNK) {
+                val at = rest.lastIndexOf(' ', MAX_CHUNK).takeIf { it > 0 } ?: MAX_CHUNK
+                parts += rest.substring(0, at).trim()
+                rest = rest.substring(at).trim()
+            }
+            if (rest.isNotBlank()) parts += rest
+            return parts.filter { it.isNotBlank() }
+        }
+        private fun clean(text: String): String = text
+            .replace(Regex("```[\\s\\S]*?```"), " ")
+            .replace(Regex("`([^`]*)`"), "$1")
+            .replace(Regex("!\\[[^]]*]\\([^)]*\\)"), " ")
+            .replace(Regex("\\[([^]]+)]\\([^)]*\\)"), "$1")
+            .replace(Regex("(?m)^\\s{0,3}(#{1,6}\\s+|>\\s?|[-*+]\\s+|\\d+[.)]\\s+)"), "")
+            .replace(Regex("[*_~#]|==\\S"), " ")
+        private companion object {
+            const val MIN_CHUNK = 24
+            const val MAX_CHUNK = 420
+            val SENTENCE_ENDS = setOf('.', '!', '?', '…', ':', ';')
+        }
     }
 
     private suspend fun playRemoteChunk(file: File) {
@@ -190,6 +348,11 @@ internal class SpeechOutput(private val context: Context, private val scope: Cor
         revision++
         remoteJob?.cancel()
         remoteJob = null
+        streamJob?.cancel()
+        streamJob = null
+        streamingActive = false
+        streamingClosed = false
+        streamingLastId = null
         releaseRemote()
         networkFailed = false
         engine?.stop()

@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -60,6 +61,11 @@ internal fun VoiceSettingsScreen(providers: VoiceProviders, speech: SpeechOutput
         var key by remember(direction) { mutableStateOf("") }
         var saving by remember { mutableStateOf(false) }
         var failed by remember { mutableStateOf(false) }
+        var voices by remember(direction) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+        var loadingVoices by remember { mutableStateOf(false) }
+        var language by rememberSaveable(direction) { mutableStateOf(endpoint?.language.orEmpty()) }
+        var speed by rememberSaveable(direction) { mutableStateOf(endpoint?.speed?.toString().orEmpty()) }
+        var responseFormat by rememberSaveable(direction) { mutableStateOf(endpoint?.responseFormat ?: "mp3") }
         AlertDialog(onDismissRequest = { if (!saving) editing = null }, title = { Text(stringResource(R.string.voice_configure)) },
             text = { Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Format", style = MaterialTheme.typography.labelLarge)
@@ -82,7 +88,37 @@ internal fun VoiceSettingsScreen(providers: VoiceProviders, speech: SpeechOutput
                 }
                 OutlinedTextField(url, { url = it }, singleLine = true, label = { Text(stringResource(R.string.voice_base_url)) })
                 OutlinedTextField(model, { model = it }, singleLine = true, label = { Text(stringResource(R.string.voice_model_id)) })
-                if (direction == VoiceDirection.OUTPUT) OutlinedTextField(voice, { voice = it }, singleLine = true, label = { Text(stringResource(R.string.voice_voice_id)) })
+                if (direction == VoiceDirection.OUTPUT) {
+                    OutlinedTextField(voice, { voice = it }, singleLine = true, label = { Text(stringResource(R.string.voice_voice_id)) })
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.voice_pick_voice), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                        TextButton(enabled = !loadingVoices && VoiceEndpoint.valid(url, model), onClick = {
+                            loadingVoices = true
+                            scope.launch {
+                                voices = providers.listVoices(url, model, format, key)
+                                loadingVoices = false
+                            }
+                        }) { Text(if (loadingVoices) "…" else stringResource(R.string.voice_load_voices)) }
+                    }
+                    if (voices.isNotEmpty()) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            voices.take(40).forEach { (id, label) ->
+                                FilterChip(selected = voice == id, onClick = { voice = id }, label = { Text(label, maxLines = 1) })
+                            }
+                        }
+                    } else {
+                        Text(builtInVoiceHint(format), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(language, { language = it.take(20) }, singleLine = true, label = { Text("Language") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(speed, { speed = it.take(5) }, singleLine = true, label = { Text("Speed") }, modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("mp3", "wav", "opus", "aac", "flac").forEach { option ->
+                            FilterChip(selected = responseFormat == option, onClick = { responseFormat = option }, label = { Text(option) })
+                        }
+                    }
+                }
                 OutlinedTextField(key, { key = it }, visualTransformation = PasswordVisualTransformation(), singleLine = true,
                     label = { Text(stringResource(R.string.voice_api_key)) })
                 if (failed) Text(stringResource(R.string.save_failed), color = MaterialTheme.colorScheme.error)
@@ -90,7 +126,10 @@ internal fun VoiceSettingsScreen(providers: VoiceProviders, speech: SpeechOutput
             confirmButton = { TextButton(enabled = !saving && VoiceEndpoint.valid(url, model), onClick = {
                 saving = true
                 scope.launch {
-                    try { providers.save(direction, url, model, voice, key, format); speech.stop(); editing = null }
+                    try {
+                        providers.save(direction, url, model, voice, key, format, language, speed.toFloatOrNull(), responseFormat)
+                        speech.stop(); editing = null
+                    }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { failed = true }
                     finally { saving = false }
@@ -98,4 +137,12 @@ internal fun VoiceSettingsScreen(providers: VoiceProviders, speech: SpeechOutput
             }) { Text(stringResource(R.string.save)) } },
             dismissButton = { TextButton(enabled = !saving, onClick = { editing = null }) { Text(stringResource(R.string.cancel)) } })
     }
+}
+
+
+private fun builtInVoiceHint(format: VoiceApiFormat): String = when (format) {
+    VoiceApiFormat.GEMINI -> "Kore, Puck, Charon, Aoede, Fenrir, Leda, Orus, Zephyr…"
+    VoiceApiFormat.DEEPSEEK -> "stella, tide"
+    VoiceApiFormat.ELEVENLABS -> "Tap load voices or enter a voice id"
+    VoiceApiFormat.OPENAI -> "alloy, ash, ballad, coral, echo, fable, nova, onyx, sage, shimmer…"
 }

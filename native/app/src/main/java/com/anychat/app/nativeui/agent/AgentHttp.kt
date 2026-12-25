@@ -19,6 +19,8 @@ import kotlin.coroutines.resumeWithException
 
 internal data class AgentHttpResult(val json: JsonObject?, val sessionId: String?)
 
+internal class McpUnauthorizedException(val resourceMetadataUrl: String?) : java.io.IOException("MCP authorization required")
+
 internal class AgentHttp {
     suspend fun execute(request: Request, rpcId: String? = null,
                         onServerRequest: ((JsonObject) -> JsonObject?)? = null): AgentHttpResult =
@@ -33,6 +35,11 @@ internal class AgentHttp {
                 override fun onResponse(call: Call, response: Response) {
                     response.use {
                         try {
+                            if (response.code == 401) {
+                                val challenge = response.header("WWW-Authenticate").orEmpty()
+                                val metadata = Regex("resource_metadata=\"([^\"]+)\"").find(challenge)?.groupValues?.get(1)
+                                throw McpUnauthorizedException(metadata)
+                            }
                             if (!response.isSuccessful) error("Tool HTTP ${response.code}")
                             val body = response.body
                             val session = response.header("Mcp-Session-Id")
@@ -62,6 +69,8 @@ internal class AgentHttp {
                                 }
                             }
                             if (continuation.isActive) continuation.resume(AgentHttpResult(payload, session))
+                        } catch (failure: McpUnauthorizedException) {
+                            if (continuation.isActive) continuation.resumeWithException(failure)
                         } catch (_: Exception) {
                             if (continuation.isActive) continuation.resumeWithException(IOException("Invalid or unsuccessful tool response"))
                         }

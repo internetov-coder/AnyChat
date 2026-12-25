@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.anychat.app.nativeui.data.AssistantProfile
 import com.anychat.app.nativeui.data.ProfileTool
 import com.anychat.app.nativeui.data.ChatProject
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun ProjectManager(projects: List<ChatProject>, model: ConversationViewModel) {
@@ -135,7 +136,9 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
     var copying by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<AssistantProfile?>(null) }
     val providers by model.providers.collectAsStateWithLifecycle()
+    val voiceEndpoint by model.voiceProviders.output.collectAsStateWithLifecycle()
     val defaultProfile by model.defaultProfileId.collectAsStateWithLifecycle()
+    val voiceScope = rememberCoroutineScope()
     var memoryProfile by rememberSaveable { mutableStateOf<String?>(null) }
     val original = profiles.firstOrNull { it.id == editingId }
     val newProfileId = rememberSaveable(editingId, creating, copying) { java.util.UUID.randomUUID().toString() }
@@ -195,6 +198,9 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
         var name by rememberSaveable(profile.id) { mutableStateOf(profile.name) }
         var instructions by rememberSaveable(profile.id) { mutableStateOf(profile.instructions) }
         var speechVoice by rememberSaveable(profile.id) { mutableStateOf(profile.speechVoice.orEmpty()) }
+        var voicePicker by remember(profile.id) { mutableStateOf(false) }
+        var voiceChoices by remember(profile.id) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+        var loadingVoices by remember(profile.id) { mutableStateOf(false) }
         var memory by rememberSaveable(profile.id) { mutableStateOf(profile.memory) }
         var memoryEnabled by rememberSaveable(profile.id) { mutableStateOf(profile.memoryEnabled) }
         var shape by rememberSaveable(profile.id) { mutableStateOf(profile.badgeShape) }
@@ -277,6 +283,36 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
                      Text(stringResource(R.string.profile_prompt_variables), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                      OutlinedTextField(speechVoice, { speechVoice = it.take(100) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                          label = { Text(stringResource(R.string.voice_voice_id)) }, supportingText = { Text(stringResource(R.string.profile_voice_hint)) })
+                     if (voiceEndpoint != null) {
+                         val endpoint = voiceEndpoint
+                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                             Text("${endpoint.format.name} · ${endpoint.model}", style = MaterialTheme.typography.bodySmall,
+                                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                             TextButton(enabled = !loadingVoices, onClick = {
+                                 loadingVoices = true
+                                 voiceScope.launch {
+                                     voiceChoices = model.voiceProviders.listVoices(endpoint.url, endpoint.model, endpoint.format)
+                                     loadingVoices = false
+                                     voicePicker = true
+                                 }
+                             }) { Text(stringResource(R.string.voice_pick_voice)) }
+                         }
+                     } else {
+                         Text(stringResource(R.string.voice_use_android), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                     }
+                     if (voicePicker) AlertDialog(onDismissRequest = { voicePicker = false },
+                         title = { Text(stringResource(R.string.voice_pick_voice)) },
+                         text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                             TextButton(onClick = { speechVoice = ""; voicePicker = false }, modifier = Modifier.fillMaxWidth()) {
+                                 Text("${stringResource(R.string.voice_use_android)} / default")
+                             }
+                             voiceChoices.forEach { (id, label) ->
+                                 TextButton(onClick = { speechVoice = id; voicePicker = false }, modifier = Modifier.fillMaxWidth()) {
+                                     Text(if (id == label) label else "$label ($id)", maxLines = 2)
+                                 }
+                             }
+                         } },
+                         confirmButton = { TextButton(onClick = { voicePicker = false }) { Text(stringResource(R.string.close)) } })
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.profile_memory_enabled), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         Switch(memoryEnabled, { memoryEnabled = it })

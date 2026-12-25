@@ -3,6 +3,7 @@ package com.anychat.app.nativeui.assistant
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -34,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -44,6 +47,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -55,6 +59,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -82,7 +87,7 @@ fun AssistantSheet(
     compactContentHeight: Dp?,
     onDismissRequest: () -> Unit,
     onDismissed: () -> Unit,
-    content: @Composable ColumnScope.(chrome: () -> Float) -> Unit,
+    content: @Composable ColumnScope.(chrome: () -> Float, drag: Modifier) -> Unit,
 ) {
     val draggable = state.draggable
     val density = LocalDensity.current
@@ -94,6 +99,19 @@ fun AssistantSheet(
     val settleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val flingThreshold = with(density) { FLING_THRESHOLD.toPx() }
     val nestedScroll = remember(draggable, settleSpec, flingThreshold) { SheetNestedScroll(draggable, settleSpec, flingThreshold) }
+    val scope = rememberCoroutineScope()
+    fun dragModifier(): Modifier = Modifier.pointerInput(draggable) {
+        fun settle() {
+            val offset = draggable.offset.takeUnless { it.isNaN() } ?: return
+            val target = draggable.anchors.closestAnchor(offset) ?: return
+            scope.launch { runCatching { draggable.animateTo(target, settleSpec) } }
+        }
+        detectVerticalDragGestures(
+            onVerticalDrag = { change, dragAmount -> change.consume(); draggable.dispatchRawDelta(dragAmount) },
+            onDragEnd = { settle() },
+            onDragCancel = { settle() },
+        )
+    }
     var hasOpened by remember(draggable) { mutableStateOf(false) }
     val openingValue = if (compactContentHeight == null) AssistantSheetValue.Half else AssistantSheetValue.Compact
 
@@ -172,9 +190,16 @@ fun AssistantSheet(
                     }
                     .navigationBarsPadding(),
             ) {
-                Box(Modifier.align(Alignment.CenterHorizontally).collapsing(chrome)) { AssistantSheetHandle() }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(DRAG_AREA_HEIGHT)
+                        .then(dragModifier())
+                        .collapsing(chrome),
+                    contentAlignment = Alignment.TopCenter,
+                ) { AssistantSheetHandle() }
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                    content(chrome)
+                    content(chrome, dragModifier())
                 }
             }
         }
@@ -296,5 +321,6 @@ private val CORNER = 28.dp
 private val HANDLE_WIDTH = 32.dp
 private val HANDLE_HEIGHT = 4.dp
 private val HANDLE_PADDING = 10.dp
+private val DRAG_AREA_HEIGHT = 26.dp
 private val FLING_THRESHOLD = 125.dp
 private val KEYBOARD_FILL_RAMP = 48.dp

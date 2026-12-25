@@ -43,9 +43,14 @@ internal data class McpAuthServer(
 
 internal data class McpOAuthClientInfo(val clientId: String, val clientSecret: String?)
 
+internal data class PendingMcpSignIn(
+    val serverId: String, val server: McpAuthServer, val client: McpOAuthClientInfo,
+    val pkce: McpPkce, val state: String,
+)
+
 class McpOAuthException(message: String) : IOException(message)
 
-internal class McpPkce private constructor(val verifier: String, val challenge: String) {
+internal data class McpPkce(val verifier: String, val challenge: String) {
     companion object {
         fun create(random: SecureRandom = SecureRandom()): McpPkce {
             val verifier = base64Url(ByteArray(48).also(random::nextBytes))
@@ -79,6 +84,25 @@ internal class McpOAuthStore(context: Context) {
     fun clear(serverId: String) {
         prefs.edit().remove(serverId).apply()
     }
+
+    fun savePending(pending: PendingMcpSignIn) {
+        val encrypted = runCatching { vault.encrypt(gson.toJson(pending)) }.getOrNull() ?: return
+        prefs.edit().putString(PENDING_KEY, encrypted).apply()
+    }
+
+    fun loadPending(): PendingMcpSignIn? {
+        val stored = prefs.getString(PENDING_KEY, null) ?: return null
+        return runCatching {
+            val raw = vault.decrypt(stored)
+            gson.fromJson(raw, PendingMcpSignIn::class.java)
+        }.getOrNull()?.takeIf { it.state.isNotBlank() && it.serverId.isNotBlank() }
+    }
+
+    fun clearPending() {
+        prefs.edit().remove(PENDING_KEY).apply()
+    }
+
+    private companion object { const val PENDING_KEY = "__pending_sign_in__" }
 }
 
 internal class McpOAuth(private val clock: () -> Long = System::currentTimeMillis) {

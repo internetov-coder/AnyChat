@@ -15,6 +15,7 @@ import kotlin.concurrent.thread
 
 internal class StdioMcpClient(
     private val server: McpServer, private val distro: String, private val linux: NativeLinuxEnvironment,
+    private val onServerRequest: (suspend (String, JsonObject?) -> JsonObject?)? = null,
 ) : McpConnection {
     private var process: Process? = null
     private var output: java.io.BufferedWriter? = null
@@ -37,7 +38,23 @@ internal class StdioMcpClient(
                         if (char < 0) break
                         if (char == '\n'.code) {
                             val value = runCatching { JsonParser.parseString(line.toString()).obj() }.getOrNull()
-                            value?.str("id")?.let { id -> pending.remove(id)?.complete(value) }
+                            val method = value?.str("method")
+                            val incomingId = value?.get("id")
+                            if (value != null && method != null && incomingId != null) {
+                                val params = value.get("params")?.takeIf { it.isJsonObject }?.asJsonObject
+                                val result = kotlinx.coroutines.runBlocking {
+                                    kotlinx.coroutines.withTimeoutOrNull(120_000) { onServerRequest?.invoke(method, params) }
+                                }
+                                val reply = JsonObject().apply {
+                                    addProperty("jsonrpc", "2.0")
+                                    add("id", incomingId)
+                                    if (result != null) add("result", result)
+                                    else add("error", JsonObject().apply {
+                                        addProperty("code", -32601); addProperty("message", "Unsupported server request")
+                                    })
+                                }
+                                kotlinx.coroutines.runBlocking { runCatching { emit(reply) } }
+                            } else value?.str("id")?.let { id -> pending.remove(id)?.complete(value) }
                             line.clear()
                         } else {
                             line.append(char.toChar())

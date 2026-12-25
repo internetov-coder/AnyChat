@@ -192,9 +192,9 @@ class ProviderApi {
                 if (provider.imageModel.isNotBlank()) addFormDataPart("model", provider.imageModel)
                 val options = decodePhotoOptions(size)
                 if (isGrokImageModel(provider.imageModel)) {
-                    if (options.aspect.isNotBlank()) addFormDataPart("aspect_ratio", options.aspect)
-                    if (options.resolution.isNotBlank()) addFormDataPart("resolution", options.resolution)
-                    if (options.quality.isNotBlank()) addFormDataPart("quality", options.quality)
+                    if (options.aspect.isNotBlank() && options.aspect != "auto") addFormDataPart("aspect_ratio", options.aspect)
+                    if (options.resolution.isNotBlank() && options.resolution != "auto") addFormDataPart("resolution", options.resolution)
+                    if (options.quality.isNotBlank() && options.quality != "auto") addFormDataPart("quality", options.quality)
                 } else {
                     if (options.size.isNotBlank() && options.size != "auto") addFormDataPart("size", options.size)
                     if (options.quality.isNotBlank() && options.quality != "auto") addFormDataPart("quality", options.quality)

@@ -30,7 +30,8 @@ data class ToolOutcome(val id: String, val name: String, val output: String, val
                        val failed: Boolean = false, @Transient val extraAttachments: List<StoredAttachment>? = null)
 data class ToolApproval(val id: String, val title: String, val arguments: String, val preview: String? = null, val tool: String? = null)
 data class McpStatus(val loading: Boolean = false, val tools: List<McpTool> = emptyList(), val failed: Boolean = false,
-                      val needsSignIn: Boolean = false, val signInError: String? = null)
+                      val needsSignIn: Boolean = false, val signInError: String? = null,
+                      val resourceMetadataUrl: String? = null)
 
 internal class PreparedAgent(
     val definitions: List<ToolDefinition>,
@@ -67,10 +68,6 @@ internal class AgentCoordinator(private val context: Context) {
     private val mcpOAuth = McpOAuth()
     private val mcpOAuthStore = McpOAuthStore(context)
     private var pendingMcpSignIn: PendingMcpSignIn? = null
-    private data class PendingMcpSignIn(
-        val serverId: String, val server: McpAuthServer, val client: McpOAuthClientInfo,
-        val pkce: McpPkce, val state: String,
-    )
 
     suspend fun savePreferences(provider: String, enabled: Boolean, brave: String, exa: String) {
         val stored = dao.preferences() ?: AgentPreferences()
@@ -123,6 +120,9 @@ internal class AgentCoordinator(private val context: Context) {
             mutableStatuses.value = mutableStatuses.value + (server.id to McpStatus(tools = tools))
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (failure: McpUnauthorizedException) {
+            mutableStatuses.value = mutableStatuses.value + (server.id to McpStatus(
+                needsSignIn = true, resourceMetadataUrl = failure.resourceMetadataUrl))
         } catch (failure: Exception) {
             val message = failure.message.orEmpty()
             val needsSignIn = server.transport != "stdio" && message.contains("401")
@@ -147,15 +147,17 @@ internal class AgentCoordinator(private val context: Context) {
         return withContext(Dispatchers.IO) { runCatching { vault.decrypt(server.encryptedKey) }.getOrDefault("") }
     }
 
-    suspend fun beginMcpSignIn(server: McpServer): String {
+    suspend fun beginMcpSignIn(server: McpServer, resourceMetadataUrl: String? = null): String {
         mutableStatuses.value = mutableStatuses.value + (server.id to McpStatus(loading = true))
         try {
-            val authServer = mcpOAuth.discover(server.url, null)
+            val authServer = mcpOAuth.discover(server.url, resourceMetadataUrl)
             val callbackUri = "anychat://oauth/callback"
             val client = mcpOAuth.register(authServer, callbackUri, "AnyChat")
             val pkce = McpPkce.create()
             val state = UUID.randomUUID().toString()
-            pendingMcpSignIn = PendingMcpSignIn(server.id, authServer, client, pkce, state)
+            val pending = PendingMcpSignIn(server.id, authServer, client, pkce, state)
+            pendingMcpSignIn = pending
+            mcpOAuthStore.savePending(pending)
             return mcpOAuth.authorizationUrl(authServer, client, callbackUri, pkce, state)
         } catch (failure: Exception) {
             mutableStatuses.value = mutableStatuses.value + (server.id to McpStatus(failed = true, signInError = failure.message))
@@ -166,8 +168,9 @@ internal class AgentCoordinator(private val context: Context) {
     fun isMcpCallback(uri: android.net.Uri?): Boolean = uri?.scheme == "anychat" && uri.host == "oauth"
 
     suspend fun completeMcpSignIn(uri: android.net.Uri) {
-        val pending = pendingMcpSignIn ?: return
+        val pending = pendingMcpSignIn ?: mcpOAuthStore.loadPending() ?: return
         pendingMcpSignIn = null
+        mcpOAuthStore.clearPending()
         val failure = when {
             uri.getQueryParameter("state") != pending.state -> "The sign-in reply does not match the request, try again"
             uri.getQueryParameter("error") != null -> uri.getQueryParameter("error_description") ?: uri.getQueryParameter("error")
@@ -270,7 +273,7 @@ internal class AgentCoordinator(private val context: Context) {
             }
         }
         if ((toolsAllowed || mediaToolsAllowed) && videoTool != null) {
-            register(ToolDefinition("generate_video", "Generate a short video using the configured video model. Supports text-to-video and optional image-to-video with one attached image. You may set duration (1-15 seconds), aspect_ratio (16:9, 9:16, 1:1, 4:3, 3:4, 3:2, 2:3, 21:9, 5:2), and resolution (480p, 720p, 1080p) yourself. Omit options to use the user's current video settings. Video generation can take several minutes and incur a charge. The video is shown in this chat; do not print a file path or a fake link.",
+            register(ToolDefinition("generate_video", "Generate a short video using the configured video model. Supports text-to-video and image-to-video. If the current message has an attached image, or this chat already has an image (for example one you just generated), it is attached automatically as the reference image — never claim that you cannot attach it. You may set duration (1-15 seconds), aspect_ratio (16:9, 9:16, 1:1, 4:3, 3:4, 3:2, 2:3, 21:9, 5:2), and resolution (480p, 720p, 1080p) yourself. Omit options to use the user's current video settings. Video generation can take several minutes and incur a charge. The video is shown in this chat; do not print a file path or a fake link.",
                 JsonParser.parseString("""{"type":"object","properties":{"prompt":{"type":"string","maxLength":8000},"duration":{"type":"integer","minimum":1,"maximum":15},"aspect_ratio":{"type":"string","enum":["16:9","9:16","1:1","4:3","3:4","3:2","2:3","21:9","5:2"]},"resolution":{"type":"string","enum":["480p","720p","1080p"]}},"required":["prompt"]}""").asJsonObject)) { call, args ->
                 val description = args.str("prompt").orEmpty().trim()
                 require(description.length in 1..8000)
@@ -466,16 +469,30 @@ internal class AgentCoordinator(private val context: Context) {
                     }
                 }
             }
-            register(ToolDefinition("phone_action", "Perform a phone UI action. Requires approval. Actions: tap{x,y}, swipe{x1,y1,x2,y2,duration}, scroll{direction}, text{text}, back, home, recents, notifications.",
-                JsonParser.parseString("""{"type":"object","properties":{"action":{"type":"string","enum":["tap","swipe","scroll","text","back","home","recents","notifications"]},"x":{"type":"number"},"y":{"type":"number"},"x1":{"type":"number"},"y1":{"type":"number"},"x2":{"type":"number"},"y2":{"type":"number"},"duration":{"type":"integer","minimum":20,"maximum":3000},"direction":{"type":"string","enum":["up","down","left","right"]},"text":{"type":"string","maxLength":4000}},"required":["action"]}""").asJsonObject)) { call, args ->
+            instructions += "\nPhone control: call phone_screen first to get numbered elements, then phone_action with element={number} or x/y. " +
+                "Use wait_for after anything that loads (condition: text_visible, text_gone, app, idle, screen_changed with timeout_ms) instead of guessing delays."
+            register(ToolDefinition("phone_action", "Perform a phone UI action on the active screen. Prefer element numbers from phone_screen over raw coordinates. Requires approval. Actions: tap, long_press, double_tap, tap_at, type, scroll, swipe, press, open_app, wait, wait_for, read_screen. Use wait_for after loading screens.",
+                JsonParser.parseString("""{"type":"object","properties":{"action":{"type":"string","enum":["tap","long_press","double_tap","tap_at","type","scroll","swipe","press","open_app","wait","wait_for","read_screen"]},"element":{"type":"integer","minimum":1,"maximum":500},"x":{"type":"number"},"y":{"type":"number"},"x1":{"type":"number"},"y1":{"type":"number"},"x2":{"type":"number"},"y2":{"type":"number"},"duration":{"type":"integer","minimum":20,"maximum":3000},"direction":{"type":"string","enum":["up","down","left","right"]},"text":{"type":"string","maxLength":4000},"submit":{"type":"boolean"},"key":{"type":"string","enum":["back","home","recents","notifications"]},"app":{"type":"string","maxLength":120},"ms":{"type":"integer","minimum":100,"maximum":10000},"condition":{"type":"string","enum":["text_visible","text_gone","app","idle","screen_changed"]},"timeout_ms":{"type":"integer","minimum":500,"maximum":120000},"say":{"type":"string","maxLength":160}},"required":["action"]}""").asJsonObject)) { call, args ->
                 val action = args.str("action").orEmpty()
                 val service = PhoneAccessibilityService.currentService()
                 if (service == null) ToolOutcome(call.id, call.name, "Phone control is not enabled in Android accessibility settings", failed = true)
                 else if (confirm("Phone · $action", call, args.toString())) {
-                    runCatching { service.perform(action, args) }.fold(
-                        { ToolOutcome(call.id, call.name, it) },
-                        { ToolOutcome(call.id, call.name, it.message ?: "Phone action failed", failed = true) },
-                    )
+                    val caption = args.str("say")?.takeIf { it.isNotBlank() } ?: when (action) {
+                        "tap" -> "Нажимаю элемент"
+                        "type" -> "Ввожу текст"
+                        "scroll" -> "Прокручиваю экран"
+                        "swipe" -> "Свайпаю"
+                        "open_app" -> "Открываю приложение"
+                        "wait_for" -> "Жду изменения экрана"
+                        else -> "Управляю телефоном"
+                    }
+                    service.beginPhoneUse(caption)
+                    try {
+                        runCatching { service.perform(action, args) }.fold(
+                            { ToolOutcome(call.id, call.name, it) },
+                            { ToolOutcome(call.id, call.name, it.message ?: "Phone action failed", failed = true) },
+                        )
+                    } finally { service.endPhoneUse() }
                 } else ToolOutcome(call.id, call.name, "User declined phone action", failed = true)
             }
         }
@@ -508,6 +525,30 @@ internal class AgentCoordinator(private val context: Context) {
                         ToolOutcome(call.id, call.name, outcome)
                     }
                     else ToolOutcome(call.id, call.name, "User declined the file change", failed = true)
+                }
+                val editSchema = JsonParser.parseString("""{"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string","maxLength":12000},"new_text":{"type":"string","maxLength":12000},"replace_all":{"type":"boolean"}},"required":["path","old_text","new_text"]}""").asJsonObject
+                register(ToolDefinition("edit_file", "Replace an exact piece of text inside an existing workspace file instead of rewriting the whole file. old_text must match exactly once unless replace_all is true. Requires user confirmation.", editSchema)) { call, args ->
+                    val path = args.str("path") ?: error("Missing path")
+                    val oldText = args.str("old_text").orEmpty()
+                    require(oldText.isNotEmpty()) { "old_text must not be empty" }
+                    val newText = args.str("new_text").orEmpty()
+                    val replaceAll = args.get("replace_all")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: false
+                    val before = files.beforeWrite(path, newText) ?: throw IllegalArgumentException("File not found: $path")
+                    val occurrences = generateSequence(before.indexOf(oldText).takeIf { it >= 0 }) { previous ->
+                        before.indexOf(oldText, previous + oldText.length).takeIf { it >= 0 }
+                    }.toList()
+                    require(occurrences.isNotEmpty()) { "old_text was not found in the file. Read the file again and copy the text exactly" }
+                    require(replaceAll || occurrences.size == 1) { "old_text appears ${occurrences.size} times. Add surrounding lines to make it unique, or set replace_all" }
+                    val after = if (replaceAll) before.replace(oldText, newText) else {
+                        val at = occurrences.first()
+                        before.replaceRange(at, at + oldText.length, newText)
+                    }
+                    val preview = "--- Before: $path\n${before.take(10000)}\n+++ After: $path\n${after.take(10000)}"
+                    if (confirm("Workspace · edit $path", call, preview)) {
+                        val outcome = files.write(path, after, before)
+                        recordRevision(path, before, after, revisionContext)
+                        ToolOutcome(call.id, call.name, "Replaced ${if (replaceAll) occurrences.size else 1} occurrence(s) in $path. $outcome")
+                    } else ToolOutcome(call.id, call.name, "User declined the file change", failed = true)
                 }
                 register(ToolDefinition("make_directory", "Create a directory in the selected workspace after user confirmation.", stringSchema("path"))) { call, args ->
                     val path = args.str("path") ?: error("Missing path")
@@ -571,8 +612,9 @@ internal class AgentCoordinator(private val context: Context) {
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                ToolOutcome(call.id, call.name, "Tool failed or unavailable", failed = true)
+            } catch (failure: Exception) {
+                val detail = failure.message?.trim()?.take(240)
+                ToolOutcome(call.id, call.name, if (detail.isNullOrBlank()) "Tool failed or unavailable" else "Tool failed: $detail", failed = true)
             }
         }, close = { clients.forEach { it.close() } })
     }
@@ -595,11 +637,13 @@ internal class AgentCoordinator(private val context: Context) {
         return result
     }
 
-    private fun connection(server: McpServer, key: String, distro: String): McpConnection =
-        if (server.transport == "stdio") StdioMcpClient(server, distro, linux)
-        else McpClient(server, key, http) { method, params ->
+    private fun connection(server: McpServer, key: String, distro: String): McpConnection {
+        val handler: suspend (String, JsonObject?) -> JsonObject? = { method, params ->
             if (method == "elicitation/create") mcpForms.ask(server.name, params) else null
         }
+        return if (server.transport == "stdio") StdioMcpClient(server, distro, linux, handler)
+        else McpClient(server, key, http, handler)
+    }
 
     private fun stringSchema(field: String): JsonObject = jsonObject {
         addProperty("type", "object")

@@ -477,9 +477,9 @@ object ProviderProtocol {
         addProperty("prompt", prompt)
         addProperty("n", 1)
         if (isGrokImageModel(model)) {
-            if (options.aspect.isNotBlank()) addProperty("aspect_ratio", options.aspect)
-            if (options.resolution.isNotBlank()) addProperty("resolution", options.resolution)
-            if (options.quality.isNotBlank()) addProperty("quality", options.quality)
+            if (options.aspect.isNotBlank() && options.aspect != "auto") addProperty("aspect_ratio", options.aspect)
+            if (options.resolution.isNotBlank() && options.resolution != "auto") addProperty("resolution", options.resolution)
+            if (options.quality.isNotBlank() && options.quality != "auto") addProperty("quality", options.quality)
         } else {
             if (options.size.isNotBlank() && options.size != "auto") addProperty("size", options.size)
             if (options.quality.isNotBlank() && options.quality != "auto") addProperty("quality", options.quality)

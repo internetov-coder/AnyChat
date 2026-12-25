@@ -71,6 +71,7 @@ import com.anychat.app.nativeui.network.TokenUsage
 import com.anychat.app.nativeui.network.ReasoningReplay
 import com.anychat.app.nativeui.network.PhotoOptions
 import com.anychat.app.nativeui.network.encodePhotoOptions
+import com.anychat.app.nativeui.network.isGrokImageModel
 import com.anychat.app.nativeui.network.ReplayItem
 import com.anychat.app.nativeui.network.decodeReplay
 import com.anychat.app.nativeui.network.encodeReplay
@@ -339,7 +340,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun inspectMcpServer(server: McpServer) { viewModelScope.launch { agent.inspectServer(server) } }
     fun signInMcp(server: McpServer) {
         viewModelScope.launch {
-            runCatching { agent.beginMcpSignIn(server) }.onSuccess { url ->
+            val metadata = agent.statuses.value[server.id]?.resourceMetadataUrl
+            runCatching { agent.beginMcpSignIn(server, metadata) }.onSuccess { url ->
                 runCatching {
                     getApplication<Application>().startActivity(
                         Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -1632,8 +1634,14 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                                 aspect = toolAspect.ifBlank { imageAspect.value },
                                 resolution = toolResolution.ifBlank { imageResolution.value },
                             ))
-                            val generated = if (references.isEmpty()) api.generateImage(destination, secret, description, photoSize)
+                            val generated = try {
+                                if (references.isEmpty()) api.generateImage(destination, secret, description, photoSize)
                                 else api.editImage(destination, secret, description, photoSize, references)
+                            } catch (failure: ProviderFailure) {
+                                if (references.isNotEmpty() && isGrokImageModel(destination.imageModel)) {
+                                    api.generateImage(destination, secret, description, photoSize)
+                                } else throw failure
+                            }
                             withContext(NonCancellable) {
                                 result = result.copy(imagePath = withContext(Dispatchers.IO) { persistImage(generated.bytes) })
                                 imageDelivered = true
@@ -1649,18 +1657,34 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                         available.firstOrNull { it.id == config.id } ?: available.singleOrNull()
                 } else null
                 val videoTool = videoProvider?.let { destination ->
+                    val user = dao.lastUserBefore(pending.conversationId, pending.id)
+                    val suppliedVideoImage = dao.chatAttachments(pending.conversationId)
+                        .filter { it.turnId == user?.id && it.kind == "image" }.lastOrNull()
+                    val previousVideoImage = dao.lastGeneratedImageBefore(pending.conversationId, pending.id)
                     val videoLock = Mutex()
                     AgentVideoTool("${destination.name} · ${destination.videoModel}") { description, duration, aspect, resolution ->
                         videoLock.withLock {
                             check(!videoDelivered) { "A video was already created for this reply" }
+                            val reference = withContext(Dispatchers.IO) {
+                                val supplied = suppliedVideoImage?.let { file ->
+                                    val image = File(file.path)
+                                    image.takeIf { it.isFile && it.length() in 1..(20L * 1024 * 1024) }?.let { it to file.mime }
+                                }
+                                supplied ?: previousVideoImage?.let { path ->
+                                    val image = File(path)
+                                    image.takeIf { it.isFile && it.length() in 1..(20L * 1024 * 1024) }
+                                        ?.let { it to generatedImageMime(it.extension) }
+                                }
+                            }
                             val secret = if (destination.id == config.id) key else withContext(Dispatchers.IO) { vault.decrypt(destination.encryptedKey) }
                             val generated = api.generateVideo(destination, secret, description,
-                                duration ?: videoSeconds.value, aspect ?: videoAspect.value, resolution ?: videoResolution.value)
+                                duration ?: videoSeconds.value, aspect ?: videoAspect.value, resolution ?: videoResolution.value, reference)
                             withContext(NonCancellable) {
                                 result = result.copy(videoPath = withContext(Dispatchers.IO) { persistVideo(generated.bytes, generated.mime) })
                                 videoDelivered = true
                             }
-                            "Video created and displayed in this chat."
+                            if (reference != null) "Video created from the attached/generated image and displayed in this chat."
+                            else "Video created and displayed in this chat."
                         }
                     }
                 }
@@ -1877,6 +1901,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 db.withTransaction {
                     dao.updateTurn(result)
                     if (result.variantCount > 1) dao.saveVariant(AnswerVariant.from(result))
+                    if (result.status == "complete") {
+                        val chat = dao.conversation(pending.conversationId)
+                        if (chat != null && chat.badge == null) {
+                            dao.updateConversationBadge(chat.id, ChatBadge.defaultForTitle(chat.id, chat.title).encode())
+                        }
+                    }
                     UsageRecord.from(config, when { pending.videoRequest -> result.model ?: config.videoModel; pending.imageRequest -> result.model ?: config.imageModel; else -> config.model }, snapshot.usage)?.let { dao.insertUsage(it) }
                 }
                 if (!foreground && mutableResponseNotifications.value && status != "stopped") {

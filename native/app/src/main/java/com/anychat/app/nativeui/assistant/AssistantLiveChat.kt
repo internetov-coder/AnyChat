@@ -108,6 +108,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -119,6 +120,8 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.util.lerp as lerpFloat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anychat.app.nativeui.AnyChatMark
 import com.anychat.app.nativeui.AutoSpeech
@@ -310,14 +313,31 @@ private fun AssistantOverlayContent(
         scope.launch { sheet.hide() }
     }
     val currentDismiss by rememberUpdatedState(dismiss)
+    val fastSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val rootView = LocalView.current
+    val imeVisible = {
+        ViewCompat.getRootWindowInsets(rootView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+    }
+    val hideKeyboard = {
+        keyboard?.hide()
+        focusManager.clearFocus()
+    }
     DisposableEffect(attachMenu, appFilesOpen, invocation) {
         onBackHandler {
-            val handled = when {
+            when {
+                imeVisible() -> { hideKeyboard(); true }
                 appFilesOpen -> { appFilesOpen = false; true }
                 attachMenu -> { attachMenu = false; true }
+                sheet.target == AssistantSheetValue.Full -> {
+                    scope.launch { runCatching { sheet.settleAt(AssistantSheetValue.Half, fastSpec) } }
+                    true
+                }
+                compact && sheet.target == AssistantSheetValue.Half -> {
+                    scope.launch { runCatching { sheet.settleAt(AssistantSheetValue.Compact, fastSpec) } }
+                    true
+                }
                 else -> { currentDismiss(); true }
             }
-            handled
         }
         onDispose { onBackHandler(null) }
     }
@@ -348,7 +368,6 @@ private fun AssistantOverlayContent(
             glowProgress = 0f
         }
     }
-    val fastSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     LaunchedEffect(selected) {
         if (messages.isNotEmpty() && sheet.target == AssistantSheetValue.Compact) {
             runCatching { sheet.settleAt(AssistantSheetValue.Half, fastSpec) }
@@ -359,9 +378,35 @@ private fun AssistantOverlayContent(
     }
     LaunchedEffect(busy, latestAssistant?.id, autoSpeech) {
         val answer = latestAssistant
-        if (!busy && pendingAutoSpeech && answer != null && autoSpeech == AutoSpeech.ALWAYS) {
+        if (!busy && pendingAutoSpeech && answer != null && autoSpeech != AutoSpeech.ALWAYS) {
             pendingAutoSpeech = false
             speech.speak(answer.id, answer.content, voice = profile?.speechVoice)
+        }
+    }
+    LaunchedEffect(busy, autoSpeech, selected, activation) {
+        if (!busy || autoSpeech != AutoSpeech.ALWAYS) return@LaunchedEffect
+        var live = model.live.value
+        while (live == null && model.busy.value) { delay(40); live = model.live.value }
+        val target = live ?: return@LaunchedEffect
+        pendingAutoSpeech = false
+        val stream = speech.startStream(target.id, profile?.speechVoice) ?: return@LaunchedEffect
+        try {
+            var last = ""
+            while (model.busy.value) {
+                val currentLive = model.live.value
+                if (currentLive != null && currentLive.id == target.id && currentLive.text != last) {
+                    stream.push(currentLive.text)
+                    last = currentLive.text
+                }
+                delay(70)
+            }
+            val finalText = model.turns.value.firstOrNull { it.id == target.id }?.content?.takeIf { it.isNotBlank() } ?: last
+            stream.finish(finalText)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            stream.cancel()
+            throw cancelled
+        } catch (_: Exception) {
+            stream.cancel()
         }
     }
 
@@ -375,7 +420,7 @@ private fun AssistantOverlayContent(
             compactContentHeight = compactHeight,
             onDismissRequest = dismiss,
             onDismissed = onDismiss,
-        ) { chrome ->
+        ) { chrome, drag ->
             AssistantHeader(
                 agentName = agentName,
                 onOpenInApp = {
@@ -383,7 +428,7 @@ private fun AssistantOverlayContent(
                     focusManager.clearFocus()
                     onOpenApp()
                 },
-                modifier = Modifier.collapsing(chrome),
+                modifier = drag.collapsing(chrome),
             )
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (messages.isEmpty() && !busy) {

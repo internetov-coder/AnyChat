@@ -36,6 +36,9 @@ internal data class VoiceEndpoint(
     val voice: String,
     val hasKey: Boolean,
     val format: VoiceApiFormat = VoiceApiFormat.OPENAI,
+    val language: String = "",
+    val speed: Float? = null,
+    val responseFormat: String = "mp3",
 ) {
     companion object {
         fun valid(url: String, model: String): Boolean {
@@ -81,6 +84,10 @@ internal class VoiceProviders(context: Context) {
             voice = values["${p}_voice"] as? String ?: "alloy",
             hasKey = "${p}_key" in values,
             format = VoiceApiFormat.entries.firstOrNull { it.name == values["${p}_format"] } ?: VoiceApiFormat.OPENAI,
+            language = values["${p}_language"] as? String ?: "",
+            speed = (values["${p}_speed"] as? Float)?.takeIf { it in 0.25f..4f }
+                ?: (values["${p}_speed"] as? String)?.toFloatOrNull()?.takeIf { it in 0.25f..4f },
+            responseFormat = values["${p}_format_audio"] as? String ?: "mp3",
         )
     }
     private val mutableInput = MutableStateFlow(read(VoiceDirection.INPUT))
@@ -96,13 +103,18 @@ internal class VoiceProviders(context: Context) {
     }
 
     suspend fun save(direction: VoiceDirection, url: String, model: String, voice: String, key: String,
-                     format: VoiceApiFormat = VoiceApiFormat.OPENAI) {
+                     format: VoiceApiFormat = VoiceApiFormat.OPENAI, language: String = "", speed: Float? = null,
+                     responseFormat: String = "mp3") {
         require(VoiceEndpoint.valid(url, model) && key.length <= 2048 && voice.length <= 100)
+        require(language.length <= 20 && (speed == null || speed in 0.25f..4f))
         withContext(Dispatchers.IO) {
             val p = prefix(direction)
             val edit = prefs.edit().putString("${p}_url", url.trim()).putString("${p}_model", model.trim())
                 .putString("${p}_voice", voice.trim().ifEmpty { VoiceEndpoint.defaultVoice(format) })
                 .putString("${p}_format", format.name)
+                .putString("${p}_language", language.trim())
+                .putString("${p}_format_audio", responseFormat.trim().ifEmpty { "mp3" })
+            if (speed == null) edit.remove("${p}_speed") else edit.putFloat("${p}_speed", speed)
             if (key.isNotBlank()) edit.putString("${p}_key", vault.encrypt(key.trim()))
             else if (read(direction)?.url != url.trim()) edit.remove("${p}_key")
             check(edit.commit())
@@ -112,8 +124,56 @@ internal class VoiceProviders(context: Context) {
 
     fun clear(direction: VoiceDirection) {
         val p = prefix(direction)
-        prefs.edit().remove("${p}_url").remove("${p}_model").remove("${p}_voice").remove("${p}_key").remove("${p}_format").apply()
+        prefs.edit().remove("${p}_url").remove("${p}_model").remove("${p}_voice").remove("${p}_key").remove("${p}_format")
+            .remove("${p}_language").remove("${p}_speed").remove("${p}_format_audio").apply()
         (if (direction == VoiceDirection.INPUT) mutableInput else mutableOutput).value = null
+    }
+
+    suspend fun listVoices(url: String, model: String, format: VoiceApiFormat, key: String = ""): List<Pair<String, String>> {
+        val builtIn = when (format) {
+            VoiceApiFormat.OPENAI -> listOf("alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse", "marin", "cedar").map { it to it.replaceFirstChar(Char::uppercase) }
+            VoiceApiFormat.DEEPSEEK -> listOf("stella" to "Stella", "tide" to "Tide")
+            VoiceApiFormat.GEMINI -> listOf("Kore", "Puck", "Charon", "Aoede", "Fenrir", "Leda", "Orus", "Zephyr", "Autonoe", "Callirrhoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Laomedeia", "Achernar", "Gacrux", "Sulafat").map { it to it }
+            VoiceApiFormat.ELEVENLABS -> emptyList()
+        }
+        if (format == VoiceApiFormat.OPENAI || format == VoiceApiFormat.DEEPSEEK) return builtIn
+        val effectiveKey = key.ifBlank {
+            val snapshot = prefs.all
+            if ((snapshot["OUTPUT_url"] as? String) == url.trim()) runCatching { vault.decrypt(snapshot["OUTPUT_key"] as? String) }.getOrDefault("") else ""
+        }
+        return try {
+            val base = url.trim().trimEnd('/')
+            val request = when (format) {
+                VoiceApiFormat.ELEVENLABS -> Request.Builder().url("$base/voices")
+                    .header("xi-api-key", effectiveKey).header("Accept", "application/json").get().build()
+                VoiceApiFormat.GEMINI -> Request.Builder().url("$base/voices?type=prebuilt&page_size=1000")
+                    .header("x-goog-api-key", effectiveKey).header("Accept", "application/json").get().build()
+                else -> return builtIn
+            }
+            val raw = withContext(Dispatchers.IO) { HttpTransport.newCall(request, HttpProfile.AGENT).execute().use { response ->
+                if (!response.isSuccessful) error("Voice list HTTP ${response.code}")
+                response.body?.string().orEmpty()
+            } }
+            val root = JsonParser.parseString(raw).asJsonObject
+            val fetched = when (format) {
+                VoiceApiFormat.ELEVENLABS -> root.getAsJsonArray("voices")?.mapNotNull { item ->
+                    val row = item.asJsonObject
+                    val id = row.get("voice_id")?.takeIf { it.isJsonPrimitive }?.asString ?: return@mapNotNull null
+                    val name = row.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: id
+                    id to name
+                }.orEmpty()
+                VoiceApiFormat.GEMINI -> root.getAsJsonArray("voices")?.mapNotNull { item ->
+                    val row = item.asJsonObject
+                    val id = row.get("id")?.takeIf { it.isJsonPrimitive }?.asString ?: return@mapNotNull null
+                    val name = row.get("displayName")?.takeIf { it.isJsonPrimitive }?.asString ?: id
+                    id to name
+                }.orEmpty()
+                else -> emptyList()
+            }
+            fetched.ifEmpty { builtIn }
+        } catch (_: Exception) {
+            builtIn.ifEmpty { listOf("21m00Tcm4TlvDq8ikWAM" to "Default voice") }
+        }
     }
 
     suspend fun transcribe(file: File, language: String): String {
@@ -161,14 +221,19 @@ internal class VoiceProviders(context: Context) {
     }
 
     private suspend fun openAiSpeech(endpoint: VoiceEndpoint, key: String, input: String, voice: String): ByteArray {
+        val format = endpoint.responseFormat.ifBlank { "mp3" }
         val body = JsonObject().apply {
             addProperty("model", endpoint.model)
             addProperty("input", input)
+            addProperty("text", input)
             addProperty("voice", voice)
-            addProperty("response_format", "mp3")
+            addProperty("response_format", format)
+            if (endpoint.language.isNotBlank()) addProperty("language", endpoint.language)
+            endpoint.speed?.let { addProperty("speed", it) }
         }.toString().toRequestBody(jsonType)
+        val accept = when (format.lowercase()) { "wav" -> "audio/wav"; "opus", "ogg" -> "audio/ogg"; "aac" -> "audio/aac"; "flac" -> "audio/flac"; else -> "audio/mpeg" }
         val request = Request.Builder().url("${base(endpoint)}/audio/speech")
-            .header("Authorization", "Bearer $key").header("Accept", "audio/mpeg").post(body).build()
+            .header("Authorization", "Bearer $key").header("Accept", accept).post(body).build()
         return execute(request, accept = "audio/mpeg")
     }
 

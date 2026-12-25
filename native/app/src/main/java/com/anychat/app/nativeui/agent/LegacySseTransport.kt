@@ -20,7 +20,10 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 /** Legacy MCP SSE session; POST targets must remain on the configured origin. */
-internal class LegacySseTransport(private val endpoint: HttpUrl, private val key: String, private val http: AgentHttp) {
+internal class LegacySseTransport(
+    private val endpoint: HttpUrl, private val key: String, private val http: AgentHttp,
+    private val onServerRequest: (suspend (String, JsonObject?) -> JsonObject?)? = null,
+) {
     private val target = CompletableDeferred<HttpUrl>()
     private val pending = ConcurrentHashMap<String, CompletableDeferred<JsonObject>>()
     private var stream: Call? = null
@@ -43,7 +46,31 @@ internal class LegacySseTransport(private val endpoint: HttpUrl, private val key
                                 require(data.length <= 256 * 1024)
                                 val json = runCatching { JsonParser.parseString(data).obj() }.getOrNull()
                                 if (json != null) {
-                                    json.str("id")?.let { id -> pending.remove(id)?.complete(json) }
+                                    val method = json.str("method")
+                                    val incomingId = json.get("id")
+                                    if (method != null && incomingId != null) {
+                                        val params = json.get("params")?.takeIf { it.isJsonObject }?.asJsonObject
+                                        val result = kotlinx.coroutines.runBlocking {
+                                            kotlinx.coroutines.withTimeoutOrNull(120_000) { onServerRequest?.invoke(method, params) }
+                                        }
+                                        val reply = JsonObject().apply {
+                                            addProperty("jsonrpc", "2.0")
+                                            add("id", incomingId)
+                                            if (result != null) add("result", result)
+                                            else add("error", JsonObject().apply {
+                                                addProperty("code", -32601); addProperty("message", "Unsupported server request")
+                                            })
+                                        }
+                                        if (target.isCompleted) {
+                                            val url = target.getCompleted()
+                                            val post = Request.Builder().url(url)
+                                                .header("Accept", "application/json, text/event-stream")
+                                                .apply { if (key.isNotBlank()) header("Authorization", "Bearer $key") }
+                                                .post(reply.toString().toRequestBody("application/json".toMediaType()))
+                                                .build()
+                                            runCatching { HttpTransport.newCall(post, HttpProfile.AGENT).execute().use { } }
+                                        }
+                                    } else json.str("id")?.let { id -> pending.remove(id)?.complete(json) }
                                 } else if (!target.isCompleted) {
                                     val candidate = endpoint.resolve(data.trim()) ?: error("Invalid endpoint")
                                     require(candidate.scheme == endpoint.scheme && candidate.host == endpoint.host &&

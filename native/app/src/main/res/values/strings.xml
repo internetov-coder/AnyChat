@@ -410,6 +410,7 @@
     <string name="voice_listening">Listening…</string>
     <string name="voice_transcribing">Transcribing…</string>
     <string name="voice_speaking">Speaking…</string>
+    <string name="voice_continuous">Continuous conversation</string>
     <string name="voice_ready">Ready to talk</string>
     <string name="voice_transcript">Transcript</string>
     <string name="voice_send">Send spoken message</string>
@@ -514,6 +515,8 @@
     <string name="voice_voice_id">Voice ID</string>
     <string name="voice_api_key">API key (optional)</string>
     <string name="voice_preview">Preview voice</string>
+    <string name="voice_pick_voice">Choose voice</string>
+    <string name="voice_load_voices">Load voices</string>
     <string name="voice_preview_text">Hi, this is how AnyChat sounds.</string>
     <string name="memory_pinned">Always in context</string>
     <string name="memory_pin_detail">Include this note in every request for this profile when memory is enabled.</string>

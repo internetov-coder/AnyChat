@@ -27,7 +27,7 @@ internal class McpClient(
         it.username.isEmpty() && it.password.isEmpty() && it.fragment == null &&
             (it.isHttps || it.host in setOf("127.0.0.1", "localhost", "::1"))
     } ?: error("Invalid MCP endpoint")
-    private val legacy = if (server.transport == "sse") LegacySseTransport(endpoint, key, http) else null
+    private val legacy = if (server.transport == "sse") LegacySseTransport(endpoint, key, http, onServerRequest) else null
     private var session: String? = null
     private var protocol: String? = null
     override var serverInstructions: String? = null

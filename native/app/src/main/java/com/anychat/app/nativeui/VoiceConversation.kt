@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -50,8 +51,24 @@ internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutpu
     val question by model.agentQuestion.collectAsStateWithLifecycle()
     val draftFiles = attachments.filter { it.draftKey == (selected ?: "new") }
     val recordingScope = rememberCoroutineScope()
+    var continuous by rememberSaveable { mutableStateOf(true) }
+    val latestAnswer = rememberUpdatedState(turns.firstOrNull { it.role == "assistant" && !it.imageRequest })
+    val busyState = rememberUpdatedState(busy)
+    val continuousState = rememberUpdatedState(continuous)
+    val handleSpoken = rememberUpdatedState<(String) -> Unit> { spoken ->
+        val combined = listOf(model.draft.value, spoken).filter(String::isNotBlank).joinToString(" ")
+        model.updateDraft(combined)
+        if (continuousState.value && !busyState.value && combined.isNotBlank()) {
+            speech.stop()
+            previousAnswer = latestAnswer.value?.id
+            if (model.send(combined, false, "")) {
+                pendingSpeech = true
+                model.updateDraft("")
+            }
+        }
+    }
     val input = remember(context, model, recordingScope) { NativeSpeechInput(context, recordingScope, model.voiceProviders) { spoken ->
-        model.updateDraft(listOf(model.draft.value, spoken).filter(String::isNotBlank).joinToString(" "))
+        handleSpoken.value(spoken)
     } }
     var permissionDenied by remember { mutableStateOf(false) }
     var pendingSpeech by remember { mutableStateOf(false) }
@@ -88,6 +105,16 @@ internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutpu
         speech.playing != null -> R.string.voice_speaking
         else -> R.string.voice_ready
     }
+    val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    LaunchedEffect(busy, input.status, speech.playing, continuous, pendingSpeech, provider?.id, micGranted) {
+        if (!continuous || busy || pendingSpeech || provider == null || !micGranted) return@LaunchedEffect
+        if (input.status != VoiceInputStatus.IDLE || speech.playing != null) return@LaunchedEffect
+        kotlinx.coroutines.delay(550)
+        if (!busy && input.status == VoiceInputStatus.IDLE && speech.playing == null && pendingSpeech.not()) {
+            speech.stop()
+            input.start(locale.toLanguageTag())
+        }
+    }
     val listening = input.status == VoiceInputStatus.LISTENING
     val processing = input.status == VoiceInputStatus.PROCESSING
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -102,6 +129,8 @@ internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutpu
                     Text(provider?.model.orEmpty(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(stringResource(status), style = MaterialTheme.typography.titleLarge,
                         color = if (permissionDenied || input.status == VoiceInputStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    FilterChip(selected = continuous, onClick = { continuous = !continuous },
+                        label = { Text(stringResource(R.string.voice_continuous)) })
                     Box(Modifier.size(114.dp), contentAlignment = Alignment.Center) {
                         if (listening) CircularProgressIndicator(progress = { input.volume }, modifier = Modifier.fillMaxSize(),
                             strokeWidth = 5.dp, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)

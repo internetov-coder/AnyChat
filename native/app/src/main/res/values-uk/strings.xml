@@ -409,6 +409,7 @@
     <string name="voice_listening">Слухаю…</string>
     <string name="voice_transcribing">Розпізнаю мовлення…</string>
     <string name="voice_speaking">Озвучую…</string>
+    <string name="voice_continuous">Безперервний діалог</string>
     <string name="voice_ready">Можна говорити</string>
     <string name="voice_transcript">Розпізнаний текст</string>
     <string name="voice_send">Надіслати повідомлення</string>
@@ -514,6 +515,8 @@
     <string name="voice_voice_id">Ідентифікатор голосу</string>
     <string name="voice_api_key">Ключ API (необов’язково)</string>
     <string name="voice_preview">Послухати голос</string>
+    <string name="voice_pick_voice">Вибір голосу</string>
+    <string name="voice_load_voices">Завантажити голоси</string>
     <string name="voice_preview_text">Привіт! Ось як звучить AnyChat.</string>
     <string name="memory_pinned">Завжди в контексті</string>
     <string name="memory_pin_detail">Додавати цю нотатку до кожного запиту профілю, коли ввімкнено пам’ять.</string>

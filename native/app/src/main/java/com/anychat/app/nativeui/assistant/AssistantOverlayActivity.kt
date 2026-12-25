@@ -7,6 +7,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.anychat.app.nativeui.ConversationSession
 import com.anychat.app.nativeui.MainActivity
 
@@ -19,7 +24,16 @@ class AssistantOverlayActivity : ComponentActivity() {
         window.navigationBarColor = Color.TRANSPARENT
         enableEdgeToEdge()
         setContent {
-            BackHandler { finish() }
+            val view = LocalView.current
+            val keyboard = LocalSoftwareKeyboardController.current
+            val focus = LocalFocusManager.current
+            BackHandler {
+                val ime = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                if (ime) {
+                    keyboard?.hide()
+                    focus.clearFocus()
+                } else finish()
+            }
             LiveAssistantChat(
                 model = model,
                 activation = 1,
