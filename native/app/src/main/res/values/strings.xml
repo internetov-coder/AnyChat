@@ -796,4 +796,10 @@
     <string name="assistant_retry">Retry</string>
     <string name="chat_compacted_title">Conversation compacted</string>
     <string name="chat_compacting">Compacting conversation…</string>
+    <string name="lock_auth_title">Confirm it\'s you</string>
+    <string name="lock_auth_subtitle">Unlock to let the assistant use tools</string>
+    <string name="mcp_sign_in">Sign in</string>
+    <string name="mcp_sign_in_required">Sign in required</string>
+    <string name="mcp_form_continue">Continue</string>
+    <string name="mcp_form_decline">Decline</string>
 </resources>

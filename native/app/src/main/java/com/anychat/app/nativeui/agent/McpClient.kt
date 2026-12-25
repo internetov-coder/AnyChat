@@ -17,7 +17,12 @@ internal interface McpConnection {
     fun close()
 }
 
-internal class McpClient(private val server: McpServer, private val key: String, private val http: AgentHttp) : McpConnection {
+internal class McpClient(
+    private val server: McpServer,
+    private val key: String,
+    private val http: AgentHttp,
+    private val onServerRequest: (suspend (String, JsonObject?) -> JsonObject?)? = null,
+) : McpConnection {
     private val endpoint = server.url.toHttpUrlOrNull()?.takeIf {
         it.username.isEmpty() && it.password.isEmpty() && it.fragment == null &&
             (it.isHttps || it.host in setOf("127.0.0.1", "localhost", "::1"))
@@ -73,7 +78,13 @@ internal class McpClient(private val server: McpServer, private val key: String,
             addProperty("jsonrpc", "2.0"); addProperty("id", id); addProperty("method", method); add("params", parameters)
         }
         val payload = if (legacy != null) legacy.send(body, id) else {
-            val result = http.execute(request(body), id)
+            val result = http.execute(request(body), id) { event ->
+                val method = event.get("method")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+                val params = event.get("params")?.takeIf { it.isJsonObject }?.asJsonObject
+                if (method == null) null else kotlinx.coroutines.runBlocking {
+                    kotlinx.coroutines.withTimeoutOrNull(120_000) { onServerRequest?.invoke(method, params) }
+                }
+            }
             result.sessionId?.let { session = it.take(512) }
             result.json
         } ?: error("Missing MCP response")

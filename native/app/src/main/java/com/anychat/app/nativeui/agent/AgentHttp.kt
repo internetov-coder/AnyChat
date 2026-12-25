@@ -9,7 +9,9 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import kotlin.coroutines.resume
@@ -18,7 +20,8 @@ import kotlin.coroutines.resumeWithException
 internal data class AgentHttpResult(val json: JsonObject?, val sessionId: String?)
 
 internal class AgentHttp {
-    suspend fun execute(request: Request, rpcId: String? = null): AgentHttpResult =
+    suspend fun execute(request: Request, rpcId: String? = null,
+                        onServerRequest: ((JsonObject) -> JsonObject?)? = null): AgentHttpResult =
         suspendCancellableCoroutine { continuation ->
             val call = HttpTransport.newCall(request, HttpProfile.AGENT)
             continuation.invokeOnCancellation { call.cancel() }
@@ -40,7 +43,12 @@ internal class AgentHttp {
                                         SseDecoder.read(body.charStream()) { data ->
                                             require(data.length <= MAX_BODY)
                                             val event = runCatching { JsonParser.parseString(data).obj() }.getOrNull()
-                                            if (event?.get("id")?.let { it.isJsonPrimitive && it.asString == rpcId } == true) {
+                                            val method = event?.get("method")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+                                            val eventId = event?.get("id")?.takeIf { it.isJsonPrimitive }?.asString
+                                            if (event != null && method != null && event.get("id") != null) {
+                                                sendServerResponse(request, event, session, onServerRequest)
+                                                true
+                                            } else if (event != null && rpcId != null && eventId == rpcId) {
                                                 payload = event
                                                 false
                                             } else true
@@ -61,6 +69,29 @@ internal class AgentHttp {
                 }
             })
         }
+
+    private fun sendServerResponse(original: Request, event: JsonObject, session: String?,
+                                   onServerRequest: ((JsonObject) -> JsonObject?)?) {
+        val result = runCatching { onServerRequest?.invoke(event) }.getOrNull()
+        val reply = JsonObject().apply {
+            addProperty("jsonrpc", "2.0")
+            add("id", event.get("id"))
+            if (result != null) add("result", result)
+            else add("error", JsonObject().apply {
+                addProperty("code", -32601)
+                addProperty("message", "Unsupported server request")
+            })
+        }
+        val builder = Request.Builder().url(original.url)
+            .header("Accept", "application/json, text/event-stream")
+            .post(reply.toString().toRequestBody("application/json".toMediaType()))
+        original.header("Authorization")?.let { builder.header("Authorization", it) }
+        original.header("MCP-Protocol-Version")?.let { builder.header("MCP-Protocol-Version", it) }
+        (session ?: original.header("Mcp-Session-Id"))?.let { builder.header("Mcp-Session-Id", it) }
+        runCatching {
+            HttpTransport.newCall(builder.build(), HttpProfile.AGENT).execute().use { }
+        }
+    }
 
     companion object { private const val MAX_BODY = 256 * 1024 }
 }

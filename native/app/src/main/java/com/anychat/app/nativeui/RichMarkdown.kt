@@ -2,14 +2,20 @@ package com.anychat.app.nativeui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.net.Uri
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,7 +25,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -32,6 +40,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -207,8 +216,13 @@ private fun MarkdownBlock(node: Node, math: Map<String, MathExpression>, depth: 
     when (node) {
         is Paragraph -> {
             val image = node.firstChild as? org.commonmark.node.Image
-            if (image != null && image.next == null) MarkdownImageBlock(image)
-            else SelectionContainer { MathText(node, math, style = MaterialTheme.typography.bodyLarge) }
+            if (image != null && image.next == null) {
+                when (markdownMediaKind(image.destination.orEmpty())) {
+                    MarkdownMediaKind.AUDIO -> MarkdownAudioBlock(image)
+                    MarkdownMediaKind.VIDEO -> MarkdownVideoBlock(image)
+                    else -> MarkdownImageBlock(image)
+                }
+            } else SelectionContainer { MathText(node, math, style = MaterialTheme.typography.bodyLarge) }
         }
         is Heading -> SelectionContainer {
             MathText(node, math, style = when (node.level) {
@@ -259,6 +273,144 @@ private fun MarkdownBlock(node: Node, math: Map<String, MathExpression>, depth: 
         is FootnoteDefinition -> Unit
         is HtmlBlock -> SelectionContainer { Text(node.literal, style = MaterialTheme.typography.bodyMedium) }
         else -> node.children().forEach { MarkdownBlock(it, math, depth + 1) }
+    }
+}
+
+private enum class MarkdownMediaKind { IMAGE, AUDIO, VIDEO }
+
+private fun markdownMediaKind(url: String): MarkdownMediaKind {
+    val path = url.trim().substringBefore('?').substringBefore('#').lowercase()
+    val extension = path.substringAfterLast('.', "")
+    return when (extension) {
+        "mp3", "m4a", "aac", "ogg", "opus", "wav", "flac" -> MarkdownMediaKind.AUDIO
+        "mp4", "m4v", "webm", "mkv", "3gp" -> MarkdownMediaKind.VIDEO
+        else -> MarkdownMediaKind.IMAGE
+    }
+}
+
+private fun markdownAlt(node: org.commonmark.node.Image): String = buildString {
+    fun collect(item: Node?) {
+        var current = item
+        while (current != null) {
+            if (current is org.commonmark.node.Text) append(current.literal)
+            else collect(current.firstChild)
+            current = current.next
+        }
+    }
+    collect(node.firstChild)
+}.trim()
+
+private fun markdownMediaTitle(node: org.commonmark.node.Image, url: String): Pair<String, String?> {
+    val alt = markdownAlt(node)
+    val raw = node.title.orEmpty().trim()
+    val bar = raw.indexOf('|')
+    val head = if (bar >= 0) raw.substring(0, bar) else raw
+    val tail = if (bar >= 0) raw.substring(bar + 1).trim().takeIf { it.isNotEmpty() } else null
+    val clean = head.split(Regex("\\s+")).filterNot {
+        it.equals("compact", true) || it.startsWith("cover=", true) || it.startsWith("poster=", true)
+    }.joinToString(" ").trim()
+    val fallback = url.trim().substringBefore('?').substringAfterLast('/').ifBlank { "Media" }
+    return when {
+        bar >= 0 -> alt.ifBlank { clean.ifBlank { fallback } } to tail
+        alt.isNotBlank() -> alt to clean.takeIf { it.isNotBlank() && it != alt }
+        clean.isNotBlank() -> clean to null
+        else -> fallback to null
+    }
+}
+
+@Composable
+private fun MarkdownAudioBlock(node: org.commonmark.node.Image) {
+    val url = node.destination.orEmpty().trim()
+    if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) {
+        SelectionContainer { Text(listOf(markdownAlt(node), url).filter { it.isNotBlank() }.joinToString("\n"), style = MaterialTheme.typography.bodyMedium) }
+        return
+    }
+    val context = LocalContext.current
+    val (title, subtitle) = remember(node, url) { markdownMediaTitle(node, url) }
+    var player by remember(url) { mutableStateOf<MediaPlayer?>(null) }
+    var prepared by remember(url) { mutableStateOf(false) }
+    var playing by remember(url) { mutableStateOf(false) }
+    var failed by remember(url) { mutableStateOf(false) }
+    DisposableEffect(url) {
+        val media = MediaPlayer()
+        runCatching {
+            media.setAudioAttributes(AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            media.setDataSource(context, Uri.parse(url))
+            media.setOnPreparedListener { prepared = true }
+            media.setOnCompletionListener { playing = false; runCatching { media.seekTo(0) } }
+            media.setOnErrorListener { _, _, _ -> failed = true; playing = false; true }
+            media.prepareAsync()
+        }.onFailure { failed = true }
+        player = media
+        onDispose { runCatching { media.release() }; player = null }
+    }
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FilledIconButton(onClick = {
+                val media = player ?: return@FilledIconButton
+                if (media.isPlaying) { media.pause(); playing = false }
+                else if (prepared) { media.start(); playing = true }
+            }, enabled = prepared && !failed) {
+                if (playing) Icon(painterResource(R.drawable.ic_pause), stringResource(R.string.pause_video))
+                else Icon(Icons.Default.PlayArrow, stringResource(R.string.play_video))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
+                if (failed) Text(stringResource(R.string.open_file_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownVideoBlock(node: org.commonmark.node.Image) {
+    val url = node.destination.orEmpty().trim()
+    if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) {
+        SelectionContainer { Text(listOf(markdownAlt(node), url).filter { it.isNotBlank() }.joinToString("\n"), style = MaterialTheme.typography.bodyMedium) }
+        return
+    }
+    val (title, subtitle) = remember(node, url) { markdownMediaTitle(node, url) }
+    var player by remember(url) { mutableStateOf<VideoView?>(null) }
+    var playing by remember(url) { mutableStateOf(false) }
+    var failed by remember(url) { mutableStateOf(false) }
+    var controls by remember(url) { mutableStateOf(true) }
+    DisposableEffect(url) { onDispose { player?.stopPlayback() } }
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black), contentAlignment = Alignment.Center) {
+                AndroidView(factory = { ctx ->
+                    VideoView(ctx).apply {
+                        setVideoURI(Uri.parse(url))
+                        setOnPreparedListener { media ->
+                            media.isLooping = true
+                            runCatching { seekTo(1) }
+                            player = this
+                        }
+                        setOnErrorListener { _, _, _ -> failed = true; playing = false; true }
+                        setOnCompletionListener { playing = false }
+                    }
+                }, modifier = Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().clickable { controls = !controls })
+                if (controls || !playing) {
+                    FilledIconButton(onClick = {
+                        val view = player ?: return@FilledIconButton
+                        if (view.isPlaying) { view.pause(); playing = false } else { view.start(); playing = true }
+                        controls = true
+                    }, enabled = !failed, modifier = Modifier.size(54.dp)) {
+                        if (playing) Icon(painterResource(R.drawable.ic_pause), stringResource(R.string.pause_video), Modifier.size(26.dp))
+                        else Icon(Icons.Default.PlayArrow, stringResource(R.string.play_video), Modifier.size(28.dp))
+                    }
+                }
+                if (failed) Text(stringResource(R.string.open_file_failed), color = Color.White,
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp))
+            }
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
+            }
+        }
     }
 }
 

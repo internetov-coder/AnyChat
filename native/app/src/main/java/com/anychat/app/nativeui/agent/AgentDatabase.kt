@@ -83,6 +83,7 @@ interface AgentDao {
     @Query("DELETE FROM skills WHERE id = :id") suspend fun deleteSkill(id: String)
     @Query("SELECT * FROM mcp_servers ORDER BY name COLLATE NOCASE") fun observeServers(): Flow<List<McpServer>>
     @Query("SELECT * FROM mcp_servers WHERE enabled = 1 ORDER BY name COLLATE NOCASE") suspend fun activeServers(): List<McpServer>
+    @Query("SELECT * FROM mcp_servers WHERE id = :id") suspend fun server(id: String): McpServer?
     @Upsert suspend fun saveServer(value: McpServer)
     @Query("DELETE FROM mcp_servers WHERE id = :id") suspend fun deleteServer(id: String)
     @Query("SELECT * FROM agent_steps WHERE resultsJson = '[]'") suspend fun interruptedSteps(): List<AgentStep>

@@ -335,7 +335,8 @@ private fun McpSettings(model: ConversationViewModel) {
                             Text(
                                 when {
                                     status?.loading == true -> stringResource(R.string.mcp_connecting)
-                                    status?.failed == true -> stringResource(R.string.mcp_connection_failed)
+                                    status?.needsSignIn == true -> stringResource(R.string.mcp_sign_in_required)
+                                    status?.failed == true -> status?.signInError ?: stringResource(R.string.mcp_connection_failed)
                                     status != null -> stringResource(R.string.mcp_connected, status.tools.size)
                                     else -> stringResource(R.string.mcp_disconnected)
                                 },
@@ -348,6 +349,13 @@ private fun McpSettings(model: ConversationViewModel) {
                             Icon(Icons.Default.Refresh, stringResource(R.string.mcp_test_connection))
                         }
                         IconButton(onClick = { editing = server }) { Icon(Icons.Default.Edit, stringResource(R.string.edit_profile)) }
+                    }
+                    if (server.transport != "stdio" && server.url.isNotBlank()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = { model.signInMcp(server) }, enabled = status?.loading != true) {
+                                Text(stringResource(R.string.mcp_sign_in))
+                            }
+                        }
                     }
                     status?.tools?.take(12)?.forEach { tool ->
                         Text(tool.name, style = MaterialTheme.typography.labelMedium)

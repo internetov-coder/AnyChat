@@ -29,6 +29,9 @@
         android:localeConfig="@xml/locales_config"
         android:theme="@style/Theme.AnyChat"
         android:supportsRtl="true">
+        <activity android:name=".assistant.DeviceAuthActivity" android:excludeFromRecents="true" android:exported="false"
+            android:showWhenLocked="true" android:taskAffinity="" android:turnScreenOn="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <receiver android:name=".tasks.StopScheduledTaskReceiver" android:exported="false" />
         <receiver android:name=".StopResponseReceiver" android:exported="false" />
         <service android:name=".ActiveResponseService" android:foregroundServiceType="dataSync" android:exported="false" />
@@ -91,6 +94,12 @@
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="anychat" android:host="oauth" />
             </intent-filter>
         </activity>
     </application>

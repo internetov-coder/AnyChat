@@ -79,6 +79,7 @@ import com.anychat.app.nativeui.data.Appearance
 import com.anychat.app.nativeui.agent.AgentSettingsScreen
 import com.anychat.app.nativeui.agent.AgentStep
 import com.anychat.app.nativeui.agent.AgentTimeline
+import com.anychat.app.nativeui.agent.AgentMcpFormCard
 import com.anychat.app.nativeui.agent.AgentQuestionCard
 import com.anychat.app.nativeui.assistant.AssistantSettingsScreen
 import com.anychat.app.nativeui.agent.Skill
@@ -176,6 +177,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val skills by model.skills.collectAsStateWithLifecycle()
     val approval by model.toolApproval.collectAsStateWithLifecycle()
     val agentQuestion by model.agentQuestion.collectAsStateWithLifecycle()
+    val agentMcpForm by model.agentMcpForm.collectAsStateWithLifecycle()
     val queuedMessages by model.queuedMessages.collectAsStateWithLifecycle()
     var editingQueuedId by rememberSaveable { mutableStateOf<String?>(null) }
     val agentSteps by model.agentSteps.collectAsStateWithLifecycle()
@@ -558,6 +560,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          onEdit = { editingQueuedId = it.id }, onRemove = model::removeQueuedMessage, onResume = if (busy) null else model::resumeQueuedMessages)
                      agentQuestion?.let { question -> key(question.id) {
                          AgentQuestionCard(question) { model.answerAgentQuestion(question.id, it) }
+                     } }
+                     agentMcpForm?.let { form -> key(form.id) {
+                         AgentMcpFormCard(form) { model.answerAgentMcpForm(form.id, it) }
                      } }
                      Composer(
                          draft, model::updateDraft, busy, imageInput, { imageMode = it; textAfterImage = !it; freshImage = false }, imageSize, model::setImageSize,

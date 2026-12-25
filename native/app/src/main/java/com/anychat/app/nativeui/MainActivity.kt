@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra(AnyChatTileService.ENTRY_EXTRA)?.takeIf { it in setOf("new_chat", "private_chat", "voice_chat") }
             ?.let(model::navigateToQuickEntry)
         intent.getStringExtra("open_chat")?.takeIf { it.length in 1..100 }?.let(model::navigateToChat)
+        conversationModel.handleMcpCallback(intent.data)
     }
 
     override fun onNewIntent(intent: Intent) {

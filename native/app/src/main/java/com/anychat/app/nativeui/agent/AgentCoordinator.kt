@@ -29,7 +29,8 @@ import java.util.UUID
 data class ToolOutcome(val id: String, val name: String, val output: String, val search: SearchResult? = null,
                        val failed: Boolean = false, @Transient val extraAttachments: List<StoredAttachment>? = null)
 data class ToolApproval(val id: String, val title: String, val arguments: String, val preview: String? = null, val tool: String? = null)
-data class McpStatus(val loading: Boolean = false, val tools: List<McpTool> = emptyList(), val failed: Boolean = false)
+data class McpStatus(val loading: Boolean = false, val tools: List<McpTool> = emptyList(), val failed: Boolean = false,
+                      val needsSignIn: Boolean = false, val signInError: String? = null)
 
 internal class PreparedAgent(
     val definitions: List<ToolDefinition>,
@@ -60,8 +61,16 @@ internal class AgentCoordinator(private val context: Context) {
     private val mutableApproval = MutableStateFlow<ToolApproval?>(null)
     val approval = mutableApproval.asStateFlow()
     val questions = AgentQuestions()
+    val mcpForms = McpElicitations()
     private val mutableStatuses = MutableStateFlow<Map<String, McpStatus>>(emptyMap())
     val statuses = mutableStatuses.asStateFlow()
+    private val mcpOAuth = McpOAuth()
+    private val mcpOAuthStore = McpOAuthStore(context)
+    private var pendingMcpSignIn: PendingMcpSignIn? = null
+    private data class PendingMcpSignIn(
+        val serverId: String, val server: McpAuthServer, val client: McpOAuthClientInfo,
+        val pkce: McpPkce, val state: String,
+    )
 
     suspend fun savePreferences(provider: String, enabled: Boolean, brave: String, exa: String) {
         val stored = dao.preferences() ?: AgentPreferences()
@@ -108,16 +117,79 @@ internal class AgentCoordinator(private val context: Context) {
     suspend fun inspectServer(server: McpServer) {
         mutableStatuses.value = mutableStatuses.value + (server.id to McpStatus(loading = true))
         try {
-            val key = withContext(Dispatchers.IO) { vault.decrypt(server.encryptedKey) }
+            val key = mcpServerKey(server)
             val client = connection(server, key, dao.preferences()?.linuxDistro ?: "alpine")
             val tools = try { client.connect() } finally { client.close() }
             mutableStatuses.value = mutableStatuses.value + (server.id to McpStatus(tools = tools))
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            mutableStatuses.value = mutableStatuses.value + (server.id to McpStatus(failed = true))
+        } catch (failure: Exception) {
+            val message = failure.message.orEmpty()
+            val needsSignIn = server.transport != "stdio" && message.contains("401")
+            mutableStatuses.value = mutableStatuses.value + (server.id to McpStatus(failed = !needsSignIn, needsSignIn = needsSignIn))
         }
     }
+
+    private suspend fun mcpServerKey(server: McpServer): String {
+        if (server.transport != "stdio") {
+            val session = mcpOAuthStore.load(server.id)
+            if (session != null) {
+                val current = if (session.expiresAt != null && System.currentTimeMillis() >= session.expiresAt - 60_000L) {
+                    if (session.refreshToken != null) runCatching {
+                        val renewed = mcpOAuth.refresh(session)
+                        mcpOAuthStore.save(server.id, renewed)
+                        renewed
+                    }.getOrNull() else null
+                } else session
+                if (current != null) return current.accessToken
+            }
+        }
+        return withContext(Dispatchers.IO) { runCatching { vault.decrypt(server.encryptedKey) }.getOrDefault("") }
+    }
+
+    suspend fun beginMcpSignIn(server: McpServer): String {
+        mutableStatuses.value = mutableStatuses.value + (server.id to McpStatus(loading = true))
+        try {
+            val authServer = mcpOAuth.discover(server.url, null)
+            val callbackUri = "anychat://oauth/callback"
+            val client = mcpOAuth.register(authServer, callbackUri, "AnyChat")
+            val pkce = McpPkce.create()
+            val state = UUID.randomUUID().toString()
+            pendingMcpSignIn = PendingMcpSignIn(server.id, authServer, client, pkce, state)
+            return mcpOAuth.authorizationUrl(authServer, client, callbackUri, pkce, state)
+        } catch (failure: Exception) {
+            mutableStatuses.value = mutableStatuses.value + (server.id to McpStatus(failed = true, signInError = failure.message))
+            throw failure
+        }
+    }
+
+    fun isMcpCallback(uri: android.net.Uri?): Boolean = uri?.scheme == "anychat" && uri.host == "oauth"
+
+    suspend fun completeMcpSignIn(uri: android.net.Uri) {
+        val pending = pendingMcpSignIn ?: return
+        pendingMcpSignIn = null
+        val failure = when {
+            uri.getQueryParameter("state") != pending.state -> "The sign-in reply does not match the request, try again"
+            uri.getQueryParameter("error") != null -> uri.getQueryParameter("error_description") ?: uri.getQueryParameter("error")
+            uri.getQueryParameter("code") == null -> "The sign-in reply has no code"
+            else -> null
+        }
+        if (failure != null) {
+            mutableStatuses.value = mutableStatuses.value + (pending.serverId to McpStatus(failed = true, signInError = failure))
+            return
+        }
+        try {
+            val session = mcpOAuth.exchange(pending.server, pending.client, uri.getQueryParameter("code").orEmpty(),
+                "anychat://oauth/callback", pending.pkce)
+            mcpOAuthStore.save(pending.serverId, session)
+            mutableStatuses.value = mutableStatuses.value + (pending.serverId to McpStatus(loading = true))
+            dao.server(pending.serverId)?.let { inspectServer(it) }
+        } catch (failure: Exception) {
+            mutableStatuses.value = mutableStatuses.value + (pending.serverId to McpStatus(failed = true, signInError = failure.message))
+        }
+    }
+
+    fun clearMcpOAuth(serverId: String) = mcpOAuthStore.clear(serverId)
 
     fun respondToApproval(id: String, approved: Boolean) {
         if (mutableApproval.value?.id == id) confirmation?.complete(approved)
@@ -148,7 +220,8 @@ internal class AgentCoordinator(private val context: Context) {
                         memory: ProfileMemoryRepository? = null, imageTool: AgentImageTool? = null,
                         videoTool: AgentVideoTool? = null, mediaToolsAllowed: Boolean = toolsAllowed,
                         revisionContext: AgentRevisionContext? = null,
-                        extraTools: List<AgentExtraTool> = emptyList()): PreparedAgent {
+                        extraTools: List<AgentExtraTool> = emptyList(),
+                        gate: suspend (String) -> Boolean = { true }): PreparedAgent {
         fun allows(tool: ProfileTool) = profile?.allows(tool) != false
         val skills = if (allows(ProfileTool.SKILLS)) dao.activeSkills().take(24) else emptyList()
         val settings = dao.preferences() ?: AgentPreferences()
@@ -458,7 +531,7 @@ internal class AgentCoordinator(private val context: Context) {
             val connected = dao.activeServers().take(4).map { server ->
                 async {
                     try {
-                        val key = withContext(Dispatchers.IO) { vault.decrypt(server.encryptedKey) }
+                        val key = mcpServerKey(server)
                         val client = connection(server, key, settings.linuxDistro)
                         clients.add(client)
                         val tools = try { client.connect() } catch (failure: Exception) { client.close(); throw failure }
@@ -485,14 +558,17 @@ internal class AgentCoordinator(private val context: Context) {
         }
         } catch (failure: Exception) {
             clients.toList().forEach { it.close() }
-            throw failure
         }
         for (tool in extraTools) register(tool.definition, tool.run)
         return PreparedAgent(definitions, instructions, execute = { call ->
             try {
                 val handler = handlers[call.name] ?: error("Unknown tool")
-                val arguments = JsonParser.parseString(call.arguments).obj() ?: error("Invalid arguments")
-                handler(call, arguments)
+                if (!gate(call.name)) {
+                    ToolOutcome(call.id, call.name, "Device confirmation required while the phone is locked", failed = true)
+                } else {
+                    val arguments = JsonParser.parseString(call.arguments).obj() ?: error("Invalid arguments")
+                    handler(call, arguments)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -520,7 +596,10 @@ internal class AgentCoordinator(private val context: Context) {
     }
 
     private fun connection(server: McpServer, key: String, distro: String): McpConnection =
-        if (server.transport == "stdio") StdioMcpClient(server, distro, linux) else McpClient(server, key, http)
+        if (server.transport == "stdio") StdioMcpClient(server, distro, linux)
+        else McpClient(server, key, http) { method, params ->
+            if (method == "elicitation/create") mcpForms.ask(server.name, params) else null
+        }
 
     private fun stringSchema(field: String): JsonObject = jsonObject {
         addProperty("type", "object")

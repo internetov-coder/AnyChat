@@ -798,4 +798,10 @@
     <string name="assistant_retry">Повторить</string>
     <string name="chat_compacted_title">Диалог сжат</string>
     <string name="chat_compacting">Сжимаем диалог…</string>
+    <string name="lock_auth_title">Подтвердите, что это вы</string>
+    <string name="lock_auth_subtitle">Разблокируйте телефон, чтобы ассистент мог использовать инструменты</string>
+    <string name="mcp_sign_in">Войти</string>
+    <string name="mcp_sign_in_required">Требуется вход</string>
+    <string name="mcp_form_continue">Продолжить</string>
+    <string name="mcp_form_decline">Отклонить</string>
 </resources>

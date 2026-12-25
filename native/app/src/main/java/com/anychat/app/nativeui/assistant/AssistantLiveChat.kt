@@ -132,6 +132,7 @@ import com.anychat.app.nativeui.RichMarkdown
 import com.anychat.app.nativeui.SpeechOutput
 import com.anychat.app.nativeui.VideoResult
 import com.anychat.app.nativeui.VoiceInputStatus
+import com.anychat.app.nativeui.agent.AgentMcpFormCard
 import com.anychat.app.nativeui.agent.AgentQuestionCard
 import com.anychat.app.nativeui.agent.AgentStep
 import com.anychat.app.nativeui.agent.AgentTimeline
@@ -201,6 +202,7 @@ private fun AssistantOverlayContent(
     val provider by model.provider.collectAsStateWithLifecycle()
     val approvals by model.toolApproval.collectAsStateWithLifecycle()
     val question by model.agentQuestion.collectAsStateWithLifecycle()
+    val mcpForm by model.agentMcpForm.collectAsStateWithLifecycle()
     val queued by model.queuedMessages.collectAsStateWithLifecycle()
     val staged by model.stagedAttachments.collectAsStateWithLifecycle()
     val attached by model.conversationAttachments.collectAsStateWithLifecycle()
@@ -417,6 +419,11 @@ private fun AssistantOverlayContent(
             }
             question?.let { asked ->
                 AssistantQuestionPanel(asked) { model.answerAgentQuestion(asked.id, it) }
+            }
+            mcpForm?.let { form ->
+                androidx.compose.runtime.key(form.id) {
+                    AgentMcpFormCard(form) { model.answerAgentMcpForm(form.id, it) }
+                }
             }
             approvals?.let { request ->
                 androidx.compose.runtime.key(request.id) {

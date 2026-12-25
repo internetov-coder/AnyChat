@@ -324,6 +324,66 @@ private fun parseSavedAnswer(output: String) = runCatching {
 }.getOrNull()
 
 @Composable
+internal fun AgentMcpFormCard(form: McpForm, onAnswer: (Map<String, String>?) -> Unit) {
+    var values by remember(form.id) {
+        mutableStateOf(form.fields.associate { field ->
+            field.key to (field.defaultValue ?: when (field.kind) {
+                McpFieldKind.BOOLEAN -> "false"
+                McpFieldKind.CHOICE -> field.options.firstOrNull()?.first.orEmpty()
+                else -> ""
+            })
+        })
+    }
+    val valid = form.fields.filter { it.required }.all { field ->
+        field.kind == McpFieldKind.BOOLEAN || !values[field.key].isNullOrBlank()
+    }
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.secondaryContainer) {
+        Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(form.serverName, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(form.message, style = MaterialTheme.typography.titleMedium)
+            form.fields.forEach { field ->
+                key(field.key) {
+                    val current = values[field.key].orEmpty()
+                    when (field.kind) {
+                        McpFieldKind.BOOLEAN -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(field.title, style = MaterialTheme.typography.bodyMedium)
+                                field.description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            }
+                            Switch(checked = current.toBoolean(), onCheckedChange = { values = values + (field.key to it.toString()) })
+                        }
+                        McpFieldKind.CHOICE -> {
+                            Text(field.title, style = MaterialTheme.typography.labelLarge)
+                            field.description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                field.options.forEach { (value, label) ->
+                                    FilterChip(selected = current == value, onClick = { values = values + (field.key to value) },
+                                        label = { Text(label, maxLines = 1) })
+                                }
+                            }
+                        }
+                        else -> OutlinedTextField(
+                            value = current,
+                            onValueChange = { values = values + (field.key to it.take(4000)) },
+                            label = { Text(field.title) },
+                            supportingText = field.description?.let { { Text(it) } },
+                            singleLine = field.kind == McpFieldKind.NUMBER,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { onAnswer(null) }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.mcp_form_decline)) }
+                Button(onClick = { onAnswer(values) }, enabled = valid, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.mcp_form_continue)) }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun AgentQuestionCard(question: AgentQuestion, onAnswer: (Int?) -> Unit) {
     Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.secondaryContainer) {

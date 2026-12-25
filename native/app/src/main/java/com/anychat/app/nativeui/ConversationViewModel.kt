@@ -184,6 +184,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     val toolApproval = agent.approval
     internal val agentQuestion = agent.questions.question
     internal fun answerAgentQuestion(id: String, choice: Int?) = agent.questions.answer(id, choice)
+    internal val agentMcpForm = agent.mcpForms.form
+    internal fun answerAgentMcpForm(id: String, values: Map<String, String>?) = agent.mcpForms.answer(id, values)
     val linuxProgress = agent.linux.progress
     private val mutableLinux = MutableStateFlow(LinuxUiState())
     val linuxState = mutableLinux.asStateFlow()
@@ -327,8 +329,26 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             runCatching { agent.saveServer(server, key) }.onFailure { mutableNotice.value = WorkspaceNotice.SAVE_FAILED }
         }
     }
-    fun deleteMcpServer(id: String) { viewModelScope.launch { agent.dao.deleteServer(id) } }
+    fun deleteMcpServer(id: String) {
+        viewModelScope.launch {
+            agent.dao.deleteServer(id)
+            agent.clearMcpOAuth(id)
+        }
+    }
     fun inspectMcpServer(server: McpServer) { viewModelScope.launch { agent.inspectServer(server) } }
+    fun signInMcp(server: McpServer) {
+        viewModelScope.launch {
+            runCatching { agent.beginMcpSignIn(server) }.onSuccess { url ->
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }.onFailure { mutableNotice.value = WorkspaceNotice.SAVE_FAILED }
+        }
+    }
+    fun handleMcpCallback(uri: Uri?) {
+        if (uri == null || !agent.isMcpCallback(uri)) return
+        viewModelScope.launch { agent.completeMcpSignIn(uri) }
+    }
     val projects = dao.observeProjects().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val folders = dao.observeFolders().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val mutableFolderFilter = MutableStateFlow<String?>(null)
@@ -1642,9 +1662,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     }
                 }
                 val searchAvailable = mediaToolsAvailable && agentPreferences.value.searchEnabled
+                val appContext = getApplication<Application>()
                 val prepared = if (enabled || imageTool != null || videoTool != null || searchAvailable) agent.prepare(prompt, enabled && mediaToolsAvailable, profile, memoryRepository, imageTool, videoTool,
                     mediaToolsAllowed = mediaToolsAvailable, revisionContext = AgentRevisionContext(pending.conversationId, pending.id),
-                    extraTools = buildChatTools(enabled && mediaToolsAvailable)) else null
+                    extraTools = buildChatTools(enabled && mediaToolsAvailable),
+                    gate = { tool -> com.anychat.app.nativeui.assistant.AssistantLockGate.admit(appContext,
+                        com.anychat.app.nativeui.assistant.AssistantInvocationStore.load(appContext).lockGuard, tool) }) else null
                 activeAgent = prepared
                 val agentInstructions = listOfNotNull(
                     project?.instructions?.takeIf { it.isNotBlank() },
