@@ -1537,7 +1537,9 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
                 Spacer(Modifier.height(8.dp))
             }
             AttachmentStrip(attachments)
-            if (text.isNotBlank()) RichMarkdown(text, isStreaming, Modifier.padding(horizontal = 2.dp))
+            if (text.isNotBlank()) FoldableContent(streaming = isStreaming) {
+                RichMarkdown(text, isStreaming, Modifier.padding(horizontal = 2.dp))
+            }
             if (!isStreaming && steps.isNotEmpty()) AnswerSources(steps)
             if (latest && !busy && turn.status == "complete") {
                 val suggestions = remember(steps) { suggestedReplies(steps) }
