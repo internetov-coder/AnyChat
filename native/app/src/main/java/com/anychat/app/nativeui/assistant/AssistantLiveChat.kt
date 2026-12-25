@@ -271,11 +271,17 @@ private fun AssistantOverlayContent(
                 try {
                     val service = PhoneAccessibilityService.currentService()
                     if (service == null || !PhoneAccessibilityService.isEnabled(context)) {
+                        val fallback = AssistantScreenContext.screenshotJpeg()
+                        if (fallback != null) {
+                            val file = saveCaptureBytes(context, fallback, "screenshot")
+                            if (file != null) model.addAttachments(listOf(Uri.fromFile(file)))
+                            return@launch
+                        }
                         Toast.makeText(context, R.string.overlay_screenshot_no_phone_control, Toast.LENGTH_SHORT).show()
                         return@launch
                     }
                     delay(200)
-                    val bytes = service.captureJpeg()
+                    val bytes = service.captureJpeg() ?: AssistantScreenContext.screenshotJpeg()
                     if (bytes == null || bytes.isEmpty()) {
                         Toast.makeText(context, context.getString(R.string.overlay_screenshot_failed, "unsupported"), Toast.LENGTH_SHORT).show()
                         return@launch

@@ -36,6 +36,15 @@ internal object AssistantScreenContext {
         if (bitmap != null) screenshot = bitmap
     }
 
+    fun screenshotJpeg(): ByteArray? {
+        val bitmap = screenshot ?: return null
+        return runCatching {
+            val out = java.io.ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+            out.toByteArray().takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
     fun openedOverNote(context: Context): String? {
         val pkg = packageName ?: return null
         val label = runCatching {

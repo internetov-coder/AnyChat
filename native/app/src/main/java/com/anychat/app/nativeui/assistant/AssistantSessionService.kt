@@ -77,6 +77,8 @@ private class LiveAssistantSession(private val appContext: Context) : VoiceInter
 
     override fun onHandleAssist(state: AssistState) {
         AssistantScreenContext.recordStructure(state.assistStructure)
+        val application = appContext.applicationContext as android.app.Application
+        ConversationSession.model(application).setAssistantScreenNote(AssistantScreenContext.openedOverNote(appContext))
     }
 
     override fun onHandleScreenshot(screenshot: Bitmap?) {
