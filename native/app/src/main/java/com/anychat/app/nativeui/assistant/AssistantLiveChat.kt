@@ -73,8 +73,8 @@ internal fun LiveAssistantChat(
                     }
                     HorizontalDivider()
                     if (messages.isEmpty() && !busy) {
-                        Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center) {
+                        Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally) {
                             AnyChatMark(56.dp)
                             Spacer(Modifier.height(10.dp))
                             Text(stringResource(R.string.chat_input_hint), style = MaterialTheme.typography.bodyMedium,
@@ -116,6 +116,7 @@ internal fun LiveAssistantChat(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun LiveMessage(turn: Turn, model: ConversationViewModel, busy: Boolean) {
     if (turn.role != "user" && turn.role != "assistant") return
