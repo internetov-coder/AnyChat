@@ -2,8 +2,6 @@ package com.anychat.app.nativeui
 
 import android.content.Context
 import android.util.Base64
-import com.anychat.app.nativeui.data.ProviderConfig
-import com.anychat.app.nativeui.data.ProviderFormat
 import com.anychat.app.nativeui.data.ProviderKeyVault
 import com.anychat.app.nativeui.network.HttpProfile
 import com.anychat.app.nativeui.network.HttpTransport
@@ -27,6 +25,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 internal enum class VoiceDirection { INPUT, OUTPUT }
+internal enum class VoiceApiFormat { OPENAI, GEMINI, ELEVENLABS, DEEPSEEK }
 internal enum class AutoSpeech(val label: Int) {
     NEVER(R.string.voice_auto_never), AFTER_DICTATION(R.string.voice_auto_dictation), ALWAYS(R.string.voice_auto_always),
 }
@@ -36,7 +35,7 @@ internal data class VoiceEndpoint(
     val model: String,
     val voice: String,
     val hasKey: Boolean,
-    val format: ProviderFormat = ProviderFormat.OPENAI,
+    val format: VoiceApiFormat = VoiceApiFormat.OPENAI,
 ) {
     companion object {
         fun valid(url: String, model: String): Boolean {
@@ -45,24 +44,25 @@ internal data class VoiceEndpoint(
                 target.username.isEmpty() && target.password.isEmpty() && target.fragment == null && model.trim().length in 1..200
         }
 
-        fun defaultUrl(format: ProviderFormat): String = when (format) {
-            ProviderFormat.GEMINI -> "https://generativelanguage.googleapis.com/v1beta"
-            ProviderFormat.ANTHROPIC -> "https://api.anthropic.com/v1"
+        fun defaultUrl(format: VoiceApiFormat): String = when (format) {
+            VoiceApiFormat.GEMINI -> "https://generativelanguage.googleapis.com/v1beta"
+            VoiceApiFormat.ELEVENLABS -> "https://api.elevenlabs.io/v1"
+            VoiceApiFormat.DEEPSEEK -> "https://api.deepseek.com"
             else -> "https://api.openai.com/v1"
         }
 
-        fun defaultSpeechModel(format: ProviderFormat): String = when (format) {
-            ProviderFormat.GEMINI -> "gemini-2.5-flash-preview-tts"
+        fun defaultSpeechModel(format: VoiceApiFormat): String = when (format) {
+            VoiceApiFormat.GEMINI -> "gemini-2.5-flash-preview-tts"
             else -> "gpt-4o-mini-tts"
         }
 
-        fun defaultVoice(format: ProviderFormat): String = when (format) {
-            ProviderFormat.GEMINI -> "Kore"
+        fun defaultVoice(format: VoiceApiFormat): String = when (format) {
+            VoiceApiFormat.GEMINI -> "Kore"
             else -> "alloy"
         }
 
-        fun defaultTranscriptionModel(format: ProviderFormat): String = when (format) {
-            ProviderFormat.GEMINI -> "gemini-2.5-flash"
+        fun defaultTranscriptionModel(format: VoiceApiFormat): String = when (format) {
+            VoiceApiFormat.GEMINI -> "gemini-2.5-flash"
             else -> "whisper-1"
         }
     }
@@ -80,7 +80,7 @@ internal class VoiceProviders(context: Context) {
             url = url, model = model,
             voice = values["${p}_voice"] as? String ?: "alloy",
             hasKey = "${p}_key" in values,
-            format = ProviderFormat.entries.firstOrNull { it.name == values["${p}_format"] } ?: ProviderFormat.OPENAI,
+            format = VoiceApiFormat.entries.firstOrNull { it.name == values["${p}_format"] } ?: VoiceApiFormat.OPENAI,
         )
     }
     private val mutableInput = MutableStateFlow(read(VoiceDirection.INPUT))
@@ -96,7 +96,7 @@ internal class VoiceProviders(context: Context) {
     }
 
     suspend fun save(direction: VoiceDirection, url: String, model: String, voice: String, key: String,
-                     format: ProviderFormat = ProviderFormat.OPENAI) {
+                     format: VoiceApiFormat = VoiceApiFormat.OPENAI) {
         require(VoiceEndpoint.valid(url, model) && key.length <= 2048 && voice.length <= 100)
         withContext(Dispatchers.IO) {
             val p = prefix(direction)
@@ -120,12 +120,10 @@ internal class VoiceProviders(context: Context) {
         val (endpoint, key) = credentials(VoiceDirection.INPUT)
         val lang = language.trim().takeIf { it.isNotEmpty() }
         return when (endpoint.format) {
-            ProviderFormat.OPENAI, ProviderFormat.RESPONSES ->
-                openAiTranscribe(endpoint, key, file, lang)
-            ProviderFormat.ELEVENLABS -> elevenLabsTranscribe(endpoint, key, file, lang)
-            ProviderFormat.DEEPSEEK -> deepSeekTranscribe(endpoint, key, file)
-            ProviderFormat.GEMINI -> geminiTranscribe(endpoint, key, file, lang)
-            ProviderFormat.ANTHROPIC -> error("Anthropic has no speech recognition API")
+            VoiceApiFormat.OPENAI -> openAiTranscribe(endpoint, key, file, lang)
+            VoiceApiFormat.ELEVENLABS -> elevenLabsTranscribe(endpoint, key, file, lang)
+            VoiceApiFormat.DEEPSEEK -> deepSeekTranscribe(endpoint, key, file)
+            VoiceApiFormat.GEMINI -> geminiTranscribe(endpoint, key, file, lang)
         }
     }
 
@@ -133,11 +131,10 @@ internal class VoiceProviders(context: Context) {
         val (endpoint, key) = credentials(VoiceDirection.OUTPUT)
         val voice = preferredVoice?.trim()?.takeIf { it.length in 1..100 } ?: endpoint.voice
         return when (endpoint.format) {
-            ProviderFormat.OPENAI, ProviderFormat.RESPONSES, ProviderFormat.ANTHROPIC ->
-                openAiSpeech(endpoint, key, input, voice)
-            ProviderFormat.GEMINI -> geminiSpeech(endpoint, key, input, voice)
-            ProviderFormat.ELEVENLABS -> elevenLabsSpeech(endpoint, key, input, voice)
-            ProviderFormat.DEEPSEEK -> deepSeekSpeech(endpoint, key, input, voice)
+            VoiceApiFormat.OPENAI -> openAiSpeech(endpoint, key, input, voice)
+            VoiceApiFormat.GEMINI -> geminiSpeech(endpoint, key, input, voice)
+            VoiceApiFormat.ELEVENLABS -> elevenLabsSpeech(endpoint, key, input, voice)
+            VoiceApiFormat.DEEPSEEK -> deepSeekSpeech(endpoint, key, input, voice)
         }
     }
 

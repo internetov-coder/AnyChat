@@ -12,7 +12,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.anychat.app.nativeui.data.ProviderFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -54,7 +53,7 @@ internal fun VoiceSettingsScreen(providers: VoiceProviders, speech: SpeechOutput
     }
     editing?.let { direction ->
         val endpoint = if (direction == VoiceDirection.INPUT) input else output
-        var format by rememberSaveable(direction) { mutableStateOf(endpoint?.format ?: ProviderFormat.OPENAI) }
+        var format by rememberSaveable(direction) { mutableStateOf(endpoint?.format ?: VoiceApiFormat.OPENAI) }
         var url by rememberSaveable(direction) { mutableStateOf(endpoint?.url.orEmpty()) }
         var model by rememberSaveable(direction) { mutableStateOf(endpoint?.model.orEmpty()) }
         var voice by rememberSaveable(direction) { mutableStateOf(endpoint?.voice ?: "alloy") }
@@ -65,7 +64,7 @@ internal fun VoiceSettingsScreen(providers: VoiceProviders, speech: SpeechOutput
             text = { Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Format", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                    listOf(ProviderFormat.OPENAI, ProviderFormat.GEMINI, ProviderFormat.ELEVENLABS, ProviderFormat.DEEPSEEK).forEach { option ->
+                    VoiceApiFormat.entries.forEach { option ->
                         FilterChip(selected = format == option, onClick = {
                             val previous = format
                             format = option
@@ -74,11 +73,10 @@ internal fun VoiceSettingsScreen(providers: VoiceProviders, speech: SpeechOutput
                             if (model.isBlank() || model == oldModel) model = if (direction == VoiceDirection.INPUT) VoiceEndpoint.defaultTranscriptionModel(option) else VoiceEndpoint.defaultSpeechModel(option)
                             if (voice.isBlank() || voice == VoiceEndpoint.defaultVoice(previous)) voice = VoiceEndpoint.defaultVoice(option)
                         }, label = { Text(when (option) {
-                            ProviderFormat.OPENAI, ProviderFormat.RESPONSES -> "OpenAI"
-                            ProviderFormat.GEMINI -> "Gemini"
-                            ProviderFormat.ELEVENLABS -> "ElevenLabs"
-                            ProviderFormat.DEEPSEEK -> "DeepSeek"
-                            ProviderFormat.ANTHROPIC -> "Anthropic"
+                            VoiceApiFormat.OPENAI -> "OpenAI"
+                            VoiceApiFormat.GEMINI -> "Gemini"
+                            VoiceApiFormat.ELEVENLABS -> "ElevenLabs"
+                            VoiceApiFormat.DEEPSEEK -> "DeepSeek"
                         }) })
                     }
                 }
