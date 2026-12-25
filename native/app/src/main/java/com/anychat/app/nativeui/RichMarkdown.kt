@@ -309,7 +309,7 @@ private fun MarkdownImageBlock(node: org.commonmark.node.Image) {
     if (image == null) {
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                LoadingIndicator(Modifier.size(22.dp))
+                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                 Text(alt.ifBlank { url }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2)
             }

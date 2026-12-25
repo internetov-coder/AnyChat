@@ -1946,7 +1946,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             ),
             AgentExtraTool(
                 ToolDefinition("send_files", "Show files from the phone to the user right in the chat as attachment cards. Use it whenever the user wants to see or get a file instead of just naming the path. Give absolute paths, up to 10 files.",
-                    JsonParser.parseString("""{"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":10},"captions":{"type":"array","items":{"type":"string"},"maxItems":10}},"required":["paths"]}""").asJsonObject)),
+                    JsonParser.parseString("""{"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":10},"captions":{"type":"array","items":{"type":"string"},"maxItems":10}},"required":["paths"]}""").asJsonObject),
                 { call, args ->
                     val array = args.getAsJsonArray("paths") ?: error("Give at least one path in paths")
                     val paths = array.mapNotNull { it.takeIf { item -> item.isJsonPrimitive && item.asJsonPrimitive.isString }?.asString?.trim()?.takeIf(String::isNotEmpty) }
