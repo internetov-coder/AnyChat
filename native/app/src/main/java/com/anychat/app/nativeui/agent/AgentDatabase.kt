@@ -19,6 +19,8 @@ data class AgentPreferences(
     @ColumnInfo(defaultValue = "'proot'") val linuxBackend: String = "proot",
     @ColumnInfo(defaultValue = "0") val shellEnabled: Boolean = false,
     @ColumnInfo(defaultValue = "0") val rootShellEnabled: Boolean = false,
+    @ColumnInfo(defaultValue = "1") val confirmShell: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val confirmRoot: Boolean = true,
 )
 
 @Entity(tableName = "skills")
@@ -101,7 +103,7 @@ interface AgentDao {
     @Upsert suspend fun saveRevision(value: FileRevision)
 }
 
-@Database(entities = [AgentPreferences::class, Skill::class, McpServer::class, AgentStep::class, FileRevision::class], version = 4, exportSchema = true)
+@Database(entities = [AgentPreferences::class, Skill::class, McpServer::class, AgentStep::class, FileRevision::class], version = 5, exportSchema = true)
 abstract class AgentDatabase : RoomDatabase() {
     abstract fun dao(): AgentDao
     companion object {
@@ -128,7 +130,13 @@ abstract class AgentDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_file_revisions_createdAt ON file_revisions(createdAt)")
             }
         }
+        private val migration4To5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agent_preferences ADD COLUMN confirmShell INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE agent_preferences ADD COLUMN confirmRoot INTEGER NOT NULL DEFAULT 1")
+            }
+        }
         fun open(context: Context): AgentDatabase = Room.databaseBuilder(context, AgentDatabase::class.java, "anychat-agents.db")
-            .addMigrations(migration1To2, migration2To3, migration3To4).build()
+            .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5).build()
     }
 }

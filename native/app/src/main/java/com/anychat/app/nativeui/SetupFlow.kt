@@ -74,7 +74,8 @@ internal data class SetupDraft(
         if (hasExperience(value)) 0 else value.bit
     } else (experience xor value.bit) and SetupExperience.NONE.bit.inv())
 
-    fun profile(id: String) = AssistantProfile(id = id, name = profileName.trim().ifBlank { "Pebble" }, badgeShape = shape.name, badgeTone = tone.name)
+    fun profile(id: String) = AssistantProfile(id = id, name = profileName.trim().ifBlank { "Pebble" }, memoryEnabled = true,
+        badgeShape = shape.name, badgeTone = tone.name)
 
     companion object {
         val Saver = listSaver<SetupDraft, Any>(

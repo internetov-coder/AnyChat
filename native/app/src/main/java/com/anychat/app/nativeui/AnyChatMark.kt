@@ -26,18 +26,14 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.asAndroidPath
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.Dp
 import com.anychat.app.nativeui.data.AssistantProfile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 internal enum class ProfileBadgeShape(val label: Int) {
     DEFAULT(R.string.profile_shape_soft), ROUND(R.string.profile_shape_round), TILE(R.string.profile_shape_tile),
@@ -72,16 +68,6 @@ internal fun AnyChatMark(size: Dp, modifier: Modifier = Modifier, profile: Assis
         ProfileBadgeTone.SECONDARY -> colors.secondaryContainer to colors.onSecondaryContainer
         ProfileBadgeTone.TERTIARY -> colors.tertiaryContainer to colors.onTertiaryContainer
     }
-    val silhouette = remember { PathParser().parsePathString(PebbleOutline).toPath() }
-    val contour = remember(silhouette) {
-        val measure = android.graphics.PathMeasure(silhouette.asAndroidPath(), true)
-        val point = FloatArray(2)
-        List(64) { index ->
-            measure.getPosTan(measure.length * index / 64f, point, null)
-            Offset(point[0], point[1])
-        }
-    }
-    val workingOutline = remember { Path() }
     val pulse = if (working) rememberInfiniteTransition(label = "Pebble")
         .animateFloat(-1f, 1f, infiniteRepeatable(tween(560), RepeatMode.Reverse), label = "Pebble working") else null
     val wake by animateFloatAsState(if (working) 1f else 0f, spring(dampingRatio = .72f, stiffness = 240f), label = "Pebble settle")
@@ -113,25 +99,7 @@ internal fun AnyChatMark(size: Dp, modifier: Modifier = Modifier, profile: Assis
             rotate(swing * 13f * wake, center) {
             scale(bounce.value * (1f + swing * .075f * wake), bounce.value * (1f - swing * .065f * wake), center) {
                 when (shape) {
-                    ProfileBadgeShape.DEFAULT -> {
-                        if (wake < .01f) drawPath(silhouette, fill) else {
-                            workingOutline.rewind()
-                            val amount = wake.coerceIn(0f, 1f) * (.65f + swing * .31f)
-                            contour.forEachIndexed { index, point ->
-                                val dx = point.x - center.x
-                                val dy = point.y - center.y
-                                val angle = atan2(dy, dx)
-                                val restingRadius = sqrt(dx * dx + dy * dy)
-                                val workingRadius = 13.1f + 1.8f * cos(5 * angle + swing) + .5f * sin(3 * angle)
-                                val radius = restingRadius + (workingRadius - restingRadius) * amount
-                                val x = center.x + radius * cos(angle)
-                                val y = center.y + radius * sin(angle)
-                                if (index == 0) workingOutline.moveTo(x, y) else workingOutline.lineTo(x, y)
-                            }
-                            workingOutline.close()
-                            drawPath(workingOutline, fill)
-                        }
-                    }
+                    ProfileBadgeShape.DEFAULT -> drawRoundRect(fill, Offset(2f, 2f), Size(30f, 30f), CornerRadius(10f))
                     ProfileBadgeShape.ROUND -> drawCircle(fill, radius = 15f, center = Offset(17f, 17f))
                     ProfileBadgeShape.TILE -> drawRoundRect(fill, Offset(2f, 2f), Size(30f, 30f), CornerRadius(7f))
                     ProfileBadgeShape.OVAL -> drawOval(fill, Offset(1f, 5f), Size(32f, 24f))
@@ -216,8 +184,8 @@ internal fun AnyChatMark(size: Dp, modifier: Modifier = Modifier, profile: Assis
                 }
                 val eyes = blink.value
                 val looking = gaze + swing * .9f * wake
-                drawRoundRect(ink, Offset(13.1f + looking, 14.5f + 1.8f * (1f - eyes)), Size(1.9f, 3.6f * eyes), CornerRadius(.95f))
-                drawRoundRect(ink, Offset(20.3f + looking, 15.8f + 1.75f * (1f - eyes)), Size(1.9f, 3.5f * eyes), CornerRadius(.95f))
+                drawRoundRect(ink, Offset(12.2f + looking, 15.1f + 1.9f * (1f - eyes)), Size(2.0f, 3.8f * eyes), CornerRadius(1f))
+                drawRoundRect(ink, Offset(19.8f + looking, 15.1f + 1.9f * (1f - eyes)), Size(2.0f, 3.8f * eyes), CornerRadius(1f))
             }
             }
         }

@@ -40,6 +40,9 @@ internal fun ProfileMemoryScreen(profile: AssistantProfile, model: ConversationV
         }
         Text(stringResource(if (profile.memoryEnabled) R.string.memory_active_hint else R.string.memory_disabled_hint),
              style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!profile.memoryEnabled) FilledTonalButton(onClick = { model.saveProfile(profile.copy(memoryEnabled = true)) }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.profile_memory_enabled))
+        }
         TextButton(onClick = { configuringEmbeddings = true }) { Text(embedding ?: stringResource(R.string.memory_semantic)) }
         OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.memory_search)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

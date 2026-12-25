@@ -190,7 +190,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun configureLinux(distro: String = agentPreferences.value.linuxDistro, backend: String = agentPreferences.value.linuxBackend,
-        shell: Boolean = agentPreferences.value.shellEnabled, rootShell: Boolean = agentPreferences.value.rootShellEnabled) {
+        shell: Boolean = agentPreferences.value.shellEnabled, rootShell: Boolean = agentPreferences.value.rootShellEnabled,
+        confirmShell: Boolean = agentPreferences.value.confirmShell, confirmRoot: Boolean = agentPreferences.value.confirmRoot) {
         if (mutableLinux.value.working || mutableBusy.value) return
         viewModelScope.launch {
             val current = agentPreferences.value
@@ -201,7 +202,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     return@launch
                 }
             }
-            agent.configureLinux(distro, backend, shell, rootShell)
+            agent.configureLinux(distro, backend, shell, rootShell, confirmShell, confirmRoot)
             val result = runCatching { agent.linux.execute("info", distro, backend) }.getOrNull()
             mutableLinux.value = LinuxUiState(result?.exitCode == 0, result?.sizeBytes)
         }

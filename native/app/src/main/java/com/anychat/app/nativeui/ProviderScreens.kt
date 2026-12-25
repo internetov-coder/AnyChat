@@ -177,6 +177,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
     var pickerTab by rememberSaveable { mutableStateOf(0) }
     var search by rememberSaveable { mutableStateOf("") }
     var mediaSelection by rememberSaveable { mutableStateOf(if (initialVideoSelection) 2 else if (initialImageSelection) 1 else 0) }
+    var optionsOpen by rememberSaveable { mutableStateOf(false) }
     val imageSelection = mediaSelection == 1
     val videoSelection = mediaSelection == 2
     var showAll by rememberSaveable(current?.id, mediaSelection) { mutableStateOf(false) }
@@ -211,6 +212,24 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 (!imageOutputOnly || entry.imageGeneration == true) &&
                 words.all { entry.id.contains(it, true) || entry.label.contains(it, true) }
         }
+    }
+    val levels = remember(current) { current?.let { com.anychat.app.nativeui.network.reasoningLevels(it) }.orEmpty() }
+    val grokImage = current?.imageModel?.let(::isGrokImageModel) == true
+    val optionsSummary = when (mediaSelection) {
+        1 -> listOfNotNull(
+            stringResource(R.string.image_quality, imageQualityLabel(imageQuality)),
+            if (grokImage) stringResource(R.string.image_aspect, imageAspect) else stringResource(R.string.image_size) + ": " + stringResource(sizeLabel(imageSize)),
+            if (grokImage) stringResource(R.string.image_resolution, imageResolution) else null,
+        ).joinToString(" · ")
+        2 -> listOf(
+            stringResource(R.string.video_duration, videoSeconds),
+            stringResource(R.string.video_aspect, videoAspect),
+            stringResource(R.string.video_resolution, videoResolution),
+        ).joinToString(" · ")
+        else -> stringResource(R.string.reasoning_effort) + ": " + effortLabel(current?.reasoningEffort.orEmpty())
+    }
+    val orderedMatches = remember(matches, chosen) {
+        if (chosen == null) matches else matches.sortedBy { if (it.id == chosen) 0 else 1 }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).padding(horizontal = 16.dp).navigationBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -254,9 +273,11 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 return@ModalBottomSheet
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.models_count, catalog.models.size), style = MaterialTheme.typography.bodyMedium,
+                Text(stringResource(R.string.models_count, catalog.models.size), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                IconButton(onClick = { model.loadModels(force = true) }, enabled = !catalog.loading) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh_models)) }
+                IconButton(onClick = { model.loadModels(force = true) }, enabled = !catalog.loading, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Refresh, stringResource(R.string.refresh_models), Modifier.size(19.dp))
+                }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 providers.forEach { provider ->
@@ -279,85 +300,28 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                         label = { Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis) })
                 }
             }
-            OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.search_models)) },
-                leadingIcon = { Icon(Icons.Default.Search, null) },
-                singleLine = true, modifier = Modifier.fillMaxWidth(), shape = CircleShape,
-                colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent))
+            TextField(search, { search = it }, placeholder = { Text(stringResource(R.string.search_models)) },
+                leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(20.dp)) },
+                singleLine = true, textStyle = MaterialTheme.typography.bodyMedium, shape = CircleShape,
+                colors = TextFieldDefaults.colors(focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                    unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent),
+                modifier = Modifier.fillMaxWidth().height(48.dp))
             if (mediaSelection == 0) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = showAll, onClick = { showAll = !showAll }, label = { Text(stringResource(R.string.all_models)) })
                 FilterChip(selected = visionOnly, onClick = { visionOnly = !visionOnly }, label = { Text(stringResource(R.string.model_vision_supported)) })
                 FilterChip(selected = reasoningOnly, onClick = { reasoningOnly = !reasoningOnly }, label = { Text(stringResource(R.string.model_reasoning_filter)) })
                 FilterChip(selected = toolsOnly, onClick = { toolsOnly = !toolsOnly }, label = { Text(stringResource(R.string.model_tools_filter)) })
             }
-            if (imageSelection) {
-                val grokImage = current?.imageModel?.let(::isGrokImageModel) == true
-                Text(stringResource(R.string.image_quality_label), style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("auto", "low", "medium", "high").forEach { value ->
-                        FilterChip(selected = imageQuality == value, onClick = { model.setImageQuality(value) },
-                            label = { Text(imageQualityLabel(value)) })
-                    }
-                }
-                if (grokImage) {
-                    Text(stringResource(R.string.image_aspect_label), style = MaterialTheme.typography.labelLarge)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("auto", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2").forEach { value ->
-                            FilterChip(selected = imageAspect == value, onClick = { model.setImageAspect(value) }, label = { Text(value) })
-                        }
-                    }
-                    Text(stringResource(R.string.image_resolution_label), style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("1k", "2k").forEach { value ->
-                            FilterChip(selected = imageResolution == value, onClick = { model.setImageResolution(value) }, label = { Text(value) })
-                        }
-                    }
-                } else {
-                    Text(stringResource(R.string.image_size), style = MaterialTheme.typography.labelLarge)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("", "1024x1024", "1024x1536", "1536x1024").forEach { value ->
-                            FilterChip(selected = imageSize == value, onClick = { model.setImageSize(value) }, label = { Text(stringResource(sizeLabel(value))) })
-                        }
-                    }
-                }
-            }
-            if (videoSelection) {
-                Text(stringResource(R.string.video_duration_label), style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(2, 4, 6, 8, 10, 12, 15).forEach { value ->
-                        FilterChip(selected = videoSeconds == value, onClick = { model.setVideoSeconds(value) },
-                            label = { Text(stringResource(R.string.video_duration, value)) })
-                    }
-                }
-                Text(stringResource(R.string.video_aspect_label), style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2").forEach { value ->
-                        FilterChip(selected = videoAspect == value, onClick = { model.setVideoAspect(value) }, label = { Text(value) })
-                    }
-                }
-                Text(stringResource(R.string.video_resolution_label), style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("480p", "720p", "1080p").forEach { value ->
-                        FilterChip(selected = videoResolution == value, onClick = { model.setVideoResolution(value) }, label = { Text(value) })
-                    }
-                }
-            }
-            val levels = remember(current) { current?.let { com.anychat.app.nativeui.network.reasoningLevels(it) }.orEmpty() }
-            if (mediaSelection == 0 && (levels.isNotEmpty() || current?.reasoningEffort?.isNotBlank() == true)) {
-                Text(stringResource(R.string.reasoning_effort), style = MaterialTheme.typography.labelLarge)
-                val options = listOf("").plus(levels).distinct()
-                if (options.size in 2..5) {
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        options.forEachIndexed { index, level ->
-                            SegmentedButton(selected = current?.reasoningEffort.orEmpty() == level, onClick = { model.setEffort(level) },
-                                shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                                label = { Text(effortLabel(level), maxLines = 1, overflow = TextOverflow.Ellipsis) })
-                        }
-                    }
-                } else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    options.forEach { level ->
-                        FilterChip(selected = current?.reasoningEffort.orEmpty() == level, onClick = { model.setEffort(level) },
-                            label = { Text(effortLabel(level), maxLines = 1) })
-                    }
+            Surface(onClick = { optionsOpen = true }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Default.Settings, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("${stringResource(R.string.model_options)} · $optionsSummary", Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Default.ArrowDropDown, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -372,7 +336,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 } else if (matches.isEmpty()) item {
                     Text(stringResource(R.string.no_models_found), Modifier.padding(10.dp))
                 }
-                items(matches, key = { it.id }) { entry ->
+                items(orderedMatches, key = { it.id }) { entry ->
                     val selected = entry.id == chosen
                     Surface(
                         onClick = {
@@ -384,21 +348,21 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                             onDismiss()
                         },
                         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = if (selected) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.large,
+                        shape = MaterialTheme.shapes.large,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Row(Modifier.heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Surface(shape = androidx.compose.foundation.shape.CircleShape, color = if (selected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                contentColor = if (selected) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(44.dp)) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    AnyChatMark(34.dp)
-                                }
+                        Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Surface(shape = androidx.compose.foundation.shape.CircleShape,
+                                color = if (selected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = if (selected) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(34.dp)) {
+                                Box(contentAlignment = Alignment.Center) { AnyChatMark(26.dp) }
                             }
                             Column(Modifier.weight(1f)) {
-                                Text(entry.label, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                                if (entry.id != entry.label) Text(entry.id, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(entry.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                                 val metadata = listOfNotNull(
+                                    if (entry.id != entry.label) entry.id else null,
                                     if (entry.reasoning) stringResource(R.string.model_reasoning_filter) else null,
                                     if (entry.acceptsImages()) stringResource(R.string.model_vision_supported) else null,
                                     if (entry.imageGeneration == true) stringResource(R.string.model_image_output_filter) else null,
@@ -406,30 +370,107 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                                     if (entry.toolCalls == true) stringResource(R.string.model_tools_supported) else null,
                                     entry.contextLimit?.let { stringResource(R.string.context_limit_value, it.toString()) },
                                 )
-                                if (metadata.isNotEmpty()) Text(metadata.joinToString(" · "), style = MaterialTheme.typography.labelSmall)
+                                if (metadata.isNotEmpty()) Text(metadata.joinToString(" · "), style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            if (selected) Icon(Icons.Default.Check, stringResource(R.string.model_selected), Modifier.size(20.dp))
+                            if (selected) Icon(Icons.Default.Check, stringResource(R.string.model_selected), Modifier.size(18.dp))
                         }
                     }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(manual, { manual = it }, label = { Text(stringResource(R.string.model_id)) },
-                    modifier = Modifier.weight(1f), singleLine = true)
-                Button(onClick = {
-                    when (mediaSelection) {
-                        1 -> model.setImageModel(manual)
-                        2 -> model.setVideoModel(manual)
-                        else -> model.setModel(manual, applyToConversation)
-                    }
-                    onDismiss()
-                }, enabled = current != null && (mediaSelection != 0 || manual.isNotBlank())) {
-                    Text(stringResource(R.string.save))
-                }
-            }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
         }
     }
+    if (optionsOpen) AlertDialog(
+        onDismissRequest = { optionsOpen = false },
+        title = { Text(stringResource(R.string.model_options)) },
+        text = {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (mediaSelection == 1) {
+                    Text(stringResource(R.string.image_quality_label), style = MaterialTheme.typography.labelLarge)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("auto", "low", "medium", "high").forEach { value ->
+                            FilterChip(selected = imageQuality == value, onClick = { model.setImageQuality(value) }, label = { Text(imageQualityLabel(value)) })
+                        }
+                    }
+                    if (grokImage) {
+                        Text(stringResource(R.string.image_aspect_label), style = MaterialTheme.typography.labelLarge)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("auto", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2").forEach { value ->
+                                FilterChip(selected = imageAspect == value, onClick = { model.setImageAspect(value) }, label = { Text(value) })
+                            }
+                        }
+                        Text(stringResource(R.string.image_resolution_label), style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("1k", "2k").forEach { value ->
+                                FilterChip(selected = imageResolution == value, onClick = { model.setImageResolution(value) }, label = { Text(value) })
+                            }
+                        }
+                    } else {
+                        Text(stringResource(R.string.image_size), style = MaterialTheme.typography.labelLarge)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("", "1024x1024", "1024x1536", "1536x1024").forEach { value ->
+                                FilterChip(selected = imageSize == value, onClick = { model.setImageSize(value) }, label = { Text(stringResource(sizeLabel(value))) })
+                            }
+                        }
+                    }
+                } else if (mediaSelection == 2) {
+                    Text(stringResource(R.string.video_duration_label), style = MaterialTheme.typography.labelLarge)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(2, 4, 6, 8, 10, 12, 15).forEach { value ->
+                            FilterChip(selected = videoSeconds == value, onClick = { model.setVideoSeconds(value) },
+                                label = { Text(stringResource(R.string.video_duration, value)) })
+                        }
+                    }
+                    Text(stringResource(R.string.video_aspect_label), style = MaterialTheme.typography.labelLarge)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2").forEach { value ->
+                            FilterChip(selected = videoAspect == value, onClick = { model.setVideoAspect(value) }, label = { Text(value) })
+                        }
+                    }
+                    Text(stringResource(R.string.video_resolution_label), style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("480p", "720p", "1080p").forEach { value ->
+                            FilterChip(selected = videoResolution == value, onClick = { model.setVideoResolution(value) }, label = { Text(value) })
+                        }
+                    }
+                } else if (levels.isNotEmpty() || current?.reasoningEffort?.isNotBlank() == true) {
+                    Text(stringResource(R.string.reasoning_effort), style = MaterialTheme.typography.labelLarge)
+                    val effortOptions = listOf("").plus(levels).distinct()
+                    if (effortOptions.size in 2..5) {
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            effortOptions.forEachIndexed { index, level ->
+                                SegmentedButton(selected = current?.reasoningEffort.orEmpty() == level, onClick = { model.setEffort(level) },
+                                    shape = SegmentedButtonDefaults.itemShape(index, effortOptions.size),
+                                    label = { Text(effortLabel(level), maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                            }
+                        }
+                    } else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        effortOptions.forEach { level ->
+                            FilterChip(selected = current?.reasoningEffort.orEmpty() == level, onClick = { model.setEffort(level) },
+                                label = { Text(effortLabel(level), maxLines = 1) })
+                        }
+                    }
+                }
+                HorizontalDivider()
+                Text(stringResource(R.string.model_id), style = MaterialTheme.typography.labelLarge)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(manual, { manual = it }, modifier = Modifier.weight(1f), singleLine = true,
+                        shape = MaterialTheme.shapes.large)
+                    Button(onClick = {
+                        when (mediaSelection) {
+                            1 -> model.setImageModel(manual)
+                            2 -> model.setVideoModel(manual)
+                            else -> model.setModel(manual, applyToConversation)
+                        }
+                        optionsOpen = false
+                        onDismiss()
+                    }, enabled = current != null && (mediaSelection != 0 || manual.isNotBlank())) { Text(stringResource(R.string.save)) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { optionsOpen = false }) { Text(stringResource(R.string.close)) } },
+    )
 }
 
 private fun CatalogModel.acceptsImages(): Boolean = "image" in (inputModalities.orEmpty() + modalityHints)

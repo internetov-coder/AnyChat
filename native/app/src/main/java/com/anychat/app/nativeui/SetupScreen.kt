@@ -69,11 +69,19 @@ internal fun SetupScreen(
     val provider by model.provider.collectAsStateWithLifecycle()
     val configuredProviders by model.providers.collectAsStateWithLifecycle()
     val notifications by model.responseNotifications.collectAsStateWithLifecycle()
+    val mediaPermissions = remember {
+        if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+    fun mediaGranted() = mediaPermissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
     var hasMicrophone by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
+    var hasMediaAccess by remember { mutableStateOf(mediaGranted()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         hasMicrophone = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        hasMediaAccess = mediaGranted()
     }
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasMicrophone = it }
+    val mediaRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { hasMediaAccess = mediaGranted() }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), model::setResponseNotifications)
     val roleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     val page = steps.indexOf(step).coerceAtLeast(0)
@@ -209,6 +217,9 @@ internal fun SetupScreen(
                                 FilledTonalButton(onClick = { microphone.launch(Manifest.permission.RECORD_AUDIO) }, enabled = !hasMicrophone,
                                     modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.voice_input)) }
                             }
+                            SetupParagraph(R.string.setup_media_detail)
+                            FilledTonalButton(onClick = { mediaRequest.launch(mediaPermissions) }, enabled = !hasMediaAccess,
+                                modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.setup_media_permission)) }
                         }
                         SetupStep.FIRST_PROFILE -> SetupProfile(draft, onDraft)
                         SetupStep.DONE -> {

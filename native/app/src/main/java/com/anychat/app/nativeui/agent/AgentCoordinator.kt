@@ -57,10 +57,13 @@ internal class AgentCoordinator(private val context: Context) {
         }
     }
 
-    suspend fun configureLinux(distro: String, backend: String, shell: Boolean, rootShell: Boolean) {
+    suspend fun configureLinux(distro: String, backend: String, shell: Boolean, rootShell: Boolean,
+                               confirmShell: Boolean = (dao.preferences() ?: AgentPreferences()).confirmShell,
+                               confirmRoot: Boolean = (dao.preferences() ?: AgentPreferences()).confirmRoot) {
         require(distro in setOf("alpine", "debian") && backend in setOf("proot", "chroot"))
         val current = dao.preferences() ?: AgentPreferences()
-        dao.savePreferences(current.copy(linuxDistro = distro, linuxBackend = backend, shellEnabled = shell, rootShellEnabled = rootShell))
+        dao.savePreferences(current.copy(linuxDistro = distro, linuxBackend = backend, shellEnabled = shell, rootShellEnabled = rootShell,
+            confirmShell = confirmShell, confirmRoot = confirmRoot))
     }
 
     suspend fun setWorkspace(uri: String?) {
@@ -259,7 +262,8 @@ internal class AgentCoordinator(private val context: Context) {
         if (toolsAllowed && allows(ProfileTool.SHELL) && settings.shellEnabled) {
             register(ToolDefinition("run_shell", "Propose a shell command inside the selected Linux environment. The user must approve each command.", stringSchema("command"))) { call, args ->
                 val command = args.str("command") ?: error("Missing command")
-                if (confirm("${settings.linuxDistro} · ${settings.linuxBackend}", call, command)) {
+                val approved = !settings.confirmShell || confirm("${settings.linuxDistro} · ${settings.linuxBackend}", call, command)
+                if (approved) {
                     val result = linuxMutex.withLock { linux.execute("runShell", settings.linuxDistro, settings.linuxBackend, command) }
                     ToolOutcome(call.id, call.name, gson.toJson(result.toMap()), failed = result.exitCode != 0)
                 } else ToolOutcome(call.id, call.name, "User declined shell command", failed = true)
@@ -275,7 +279,8 @@ internal class AgentCoordinator(private val context: Context) {
         if (toolsAllowed && allows(ProfileTool.ROOT) && settings.rootShellEnabled) {
             register(ToolDefinition("run_root_shell", "Propose an Android host root shell command. Requires explicit user approval for every invocation.", stringSchema("command"))) { call, args ->
                 val command = args.str("command") ?: error("Missing command")
-                if (confirm("ROOT · Android", call, command)) {
+                val approved = !settings.confirmRoot || confirm("ROOT · Android", call, command)
+                if (approved) {
                     val result = linuxMutex.withLock { linux.execute("runRootShell", settings.linuxDistro, settings.linuxBackend, command) }
                     ToolOutcome(call.id, call.name, gson.toJson(result.toMap()), failed = result.exitCode != 0)
                 } else ToolOutcome(call.id, call.name, "User declined root command", failed = true)

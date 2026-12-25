@@ -142,8 +142,8 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
     val copySuffix = stringResource(R.string.profile_copy_suffix)
     fun closeEditor() { editingId = null; creating = false; copying = false }
     val editing = when {
-        creating -> AssistantProfile(id = newProfileId, name = "")
-        copying -> original?.let { it.copy(id = newProfileId, name = "${it.name} $copySuffix", memory = "", memoryEnabled = false) }
+        creating -> AssistantProfile(id = newProfileId, name = "", memoryEnabled = true)
+        copying -> original?.let { it.copy(id = newProfileId, name = "${it.name} $copySuffix", memory = "", memoryEnabled = true) }
         else -> original
     }
     val memoryTarget = profiles.firstOrNull { it.id == memoryProfile }

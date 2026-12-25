@@ -93,6 +93,7 @@
     <string name="copy_message">Копіювати повідомлення</string>
     <string name="chat_mode">Режим чату</string>
     <string name="search_models">Пошук моделей</string>
+    <string name="model_options">Параметри моделі</string>
     <string name="usage_summary">Вхід %1$d · Вихід %2$d · Міркування %3$d · Кеш %4$d</string>
     <string name="chat_error_detail">%1$s</string>
     <string name="image_result">Створене зображення</string>
@@ -271,6 +272,10 @@
     <string name="linux_shell_access">Доступ до Shell</string>
     <string name="linux_shell_enabled">Пропонувати команди Shell</string>
     <string name="linux_confirm_commands">Кожна команда відображається для підтвердження.</string>
+    <string name="agent_confirm_shell">Підтверджувати команди Shell</string>
+    <string name="agent_confirm_shell_hint">Питати підтвердження перед кожною командою Linux.</string>
+    <string name="agent_always_allow_root">Завжди дозволяти root-команди</string>
+    <string name="agent_always_allow_root_hint">Виконувати root-команди без запиту підтвердження.</string>
     <string name="root_shell_description">Команди Android потребують підтвердження.</string>
     <string name="root_shell_warning">Root-команди можуть змінювати Android та його дані. Перевіряйте кожну запропоновану команду перед запуском.</string>
     <string name="root_unavailable">Root-доступ не надано.</string>
@@ -608,6 +613,8 @@
     <string name="setup_provider_custom">Власний провайдер</string>
     <string name="setup_permissions_title">Відповіді у фоні</string>
     <string name="setup_permissions_detail">Увімкніть сповіщення, щоб дізнатися про готову відповідь або зупинити генерацію зі сповіщення.</string>
+    <string name="setup_media_permission">Доступ до файлів і медіа</string>
+    <string name="setup_media_detail">Дозвольте доступ до фото, відео та файлів, щоб вкладення й вибір медіа працювали скрізь.</string>
     <string name="setup_skip">Пропустити налаштування</string>
     <string name="setup_next">Продовжити</string>
     <string name="setup_start">Почати</string>

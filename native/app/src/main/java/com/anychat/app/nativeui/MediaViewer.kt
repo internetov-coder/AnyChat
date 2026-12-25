@@ -6,6 +6,7 @@ import android.media.MediaMetadataRetriever
 import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -25,11 +26,14 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,7 +60,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+internal fun formatVideoTime(ms: Long): String {
+    val seconds = (ms.coerceAtLeast(0L) / 1000L).coerceAtMost(99L * 3600L + 59L * 60L + 59L)
+    return "%02d:%02d".format(seconds / 60L, seconds % 60L)
+}
 
 internal fun decodeScaledBitmap(path: String, maxDimension: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -168,11 +178,29 @@ internal fun FullscreenImageDialog(path: String, onDismiss: () -> Unit, onShare:
 @Composable
 internal fun FullscreenVideoDialog(path: String, onDismiss: () -> Unit) {
     var playing by remember(path) { mutableStateOf(false) }
+    var controlsVisible by remember(path) { mutableStateOf(true) }
+    var position by remember(path) { mutableStateOf(0L) }
+    var duration by remember(path) { mutableStateOf(0L) }
     var player by remember(path) { mutableStateOf<VideoView?>(null) }
     DisposableEffect(path) {
         onDispose {
             player?.stopPlayback()
             player = null
+        }
+    }
+    LaunchedEffect(path, playing, controlsVisible) {
+        if (playing && controlsVisible) {
+            delay(2000)
+            if (playing) controlsVisible = false
+        }
+    }
+    LaunchedEffect(path) {
+        while (true) {
+            delay(250)
+            player?.let { view ->
+                position = view.currentPosition.toLong()
+                duration = view.duration.toLong().takeIf { it > 0 } ?: duration
+            }
         }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -195,28 +223,53 @@ internal fun FullscreenVideoDialog(path: String, onDismiss: () -> Unit) {
                         player = this
                     }
                 }, modifier = Modifier.fillMaxSize())
-                FilledIconButton(
-                    onClick = {
-                        val view = player ?: return@FilledIconButton
-                        if (view.isPlaying) {
-                            view.pause()
-                            playing = false
-                        } else {
-                            view.start()
-                            playing = true
-                        }
-                    },
-                    modifier = Modifier.size(64.dp),
-                ) {
-                    if (playing) Icon(painterResource(R.drawable.ic_pause), stringResource(R.string.pause_video), Modifier.size(28.dp))
-                    else Icon(Icons.Default.PlayArrow, stringResource(R.string.play_video), Modifier.size(28.dp))
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().navigationBarsPadding().padding(8.dp)
-                        .background(Color.Black.copy(alpha = 0.45f), CircleShape),
-                ) {
-                    Icon(Icons.Default.Close, stringResource(R.string.close), tint = Color.White)
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().clickable { controlsVisible = !controlsVisible })
+                if (controlsVisible || !playing) {
+                    FilledIconButton(
+                        onClick = {
+                            val view = player ?: return@FilledIconButton
+                            if (view.isPlaying) {
+                                view.pause()
+                                playing = false
+                            } else {
+                                view.start()
+                                playing = true
+                            }
+                            controlsVisible = true
+                        },
+                        modifier = Modifier.size(64.dp),
+                    ) {
+                        if (playing) Icon(painterResource(R.drawable.ic_pause), stringResource(R.string.pause_video), Modifier.size(28.dp))
+                        else Icon(Icons.Default.PlayArrow, stringResource(R.string.play_video), Modifier.size(28.dp))
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)
+                            .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+                    ) {
+                        Icon(Icons.Default.Close, stringResource(R.string.close), tint = Color.White)
+                    }
+                    Row(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.45f))
+                            .navigationBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(formatVideoTime(position), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                        val total = duration.coerceAtLeast(1L)
+                        Slider(
+                            value = position.coerceIn(0L, total).toFloat(),
+                            onValueChange = { value ->
+                                position = value.toLong()
+                                player?.seekTo(value.toInt())
+                            },
+                            valueRange = 0f..total.toFloat(),
+                            modifier = Modifier.weight(1f),
+                            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.35f)),
+                        )
+                        Text(formatVideoTime(duration), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
         }

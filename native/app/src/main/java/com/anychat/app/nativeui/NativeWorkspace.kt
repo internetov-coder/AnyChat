@@ -717,7 +717,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                              contextEstimate = contextEstimate.takeIf { !imageInput && !videoInput }, live = model.live.takeIf { busy },
                              draft = draft, privateChat = false, canSwitchModel = !busy && !importing,
                              onBack = ::back, onPickModel = ::pickModel,
-                             onTogglePrivate = if (!importing) ({ openPrivateChat(returnToChat = true) }) else null,
+                             onTogglePrivate = if (selected == null && !importing) ({ openPrivateChat(returnToChat = true) }) else null,
                              privateToggleEnabled = !busy,
                              onRename = current?.takeIf { !busy }?.let { chat -> { renameChat = chat } },
                              onAppearance = current?.takeIf { !busy }?.let { chat -> { badgeChatId = chat.id } },
@@ -748,7 +748,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                   }
                    if (tab != null) AnimatedVisibility(showNavigation, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 10.dp),
                        enter = fadeIn(tween(150)) + scaleIn(initialScale = .9f), exit = fadeOut(tween(110)) + scaleOut(targetScale = .92f)) {
-                       WorkspaceNavigation(selected = tab, expanded = toolbarExpanded, canCreate = !busy && !importing,
+                       WorkspaceNavigation(selected = tab, expanded = toolbarExpanded, canCreate = !importing,
                            onSelect = { target ->
                                if (target != tab) { settingsParent = false; navigate(target.route) }
                                else if (target == WorkspaceTab.CHATS) scope.launch { historyListState.animateScrollToItem(0) }
@@ -931,10 +931,14 @@ internal fun HistoryChatRow(chat: Conversation, enabled: Boolean, actionsEnabled
 @Composable
 internal fun ChatManagementItems(onRename: () -> Unit, onAssign: () -> Unit, onExport: () -> Unit,
     onExportMarkdown: () -> Unit, enabled: Boolean = true) {
-    DropdownMenuItem(text = { Text(stringResource(R.string.rename_chat)) }, enabled = enabled, onClick = onRename)
-    DropdownMenuItem(text = { Text(stringResource(R.string.assign_project)) }, enabled = enabled, onClick = onAssign)
-    DropdownMenuItem(text = { Text(stringResource(R.string.export_chat)) }, enabled = enabled, onClick = onExport)
-    DropdownMenuItem(text = { Text(stringResource(R.string.export_chat_markdown)) }, enabled = enabled, onClick = onExportMarkdown)
+    DropdownMenuItem(text = { Text(stringResource(R.string.rename_chat)) }, leadingIcon = { Icon(Icons.Default.Edit, null) },
+        enabled = enabled, onClick = onRename)
+    DropdownMenuItem(text = { Text(stringResource(R.string.assign_project)) }, leadingIcon = { Icon(Icons.Default.List, null) },
+        enabled = enabled, onClick = onAssign)
+    DropdownMenuItem(text = { Text(stringResource(R.string.export_chat)) }, leadingIcon = { Icon(Icons.Default.Share, null) },
+        enabled = enabled, onClick = onExport)
+    DropdownMenuItem(text = { Text(stringResource(R.string.export_chat_markdown)) }, leadingIcon = { Icon(Icons.Default.Edit, null) },
+        enabled = enabled, onClick = onExportMarkdown)
 }
 
 @Composable
@@ -945,22 +949,30 @@ private fun ChatOptions(
     onExport: (Boolean) -> Unit, onArchive: () -> Unit, onTrash: () -> Unit,
 ) {
     fun invoke(action: () -> Unit) { close(); action() }
-    DropdownMenuItem(text = { HeaderMenuLabel(stringResource(R.string.select_model), modelLabel) }, enabled = !busy && !importing,
+    DropdownMenuItem(text = { HeaderMenuLabel(stringResource(R.string.select_model), modelLabel) },
+        leadingIcon = { Icon(Icons.Default.Settings, null) }, enabled = !busy && !importing,
         onClick = { invoke(onPickModel) })
-    DropdownMenuItem(text = { HeaderMenuLabel(stringResource(R.string.choose_profile), profile?.name ?: stringResource(R.string.default_profile)) }, enabled = !busy,
+    DropdownMenuItem(text = { HeaderMenuLabel(stringResource(R.string.choose_profile), profile?.name ?: stringResource(R.string.default_profile)) },
+        leadingIcon = { Icon(Icons.Default.Person, null) }, enabled = !busy,
         onClick = { invoke(onPickProfile) })
-    DropdownMenuItem(text = { Text(stringResource(R.string.voice_conversation)) }, enabled = voiceAvailable && !busy,
+    DropdownMenuItem(text = { Text(stringResource(R.string.voice_conversation)) },
+        leadingIcon = { Icon(Icons.Default.PlayArrow, null) }, enabled = voiceAvailable && !busy,
         onClick = { invoke(onVoice) })
     HorizontalDivider()
-    DropdownMenuItem(text = { Text(stringResource(R.string.chat_badge_title)) }, enabled = !busy, onClick = { invoke(onAppearance) })
-    DropdownMenuItem(text = { Text(stringResource(R.string.folder_move)) }, enabled = !busy, onClick = { invoke(onMove) })
+    DropdownMenuItem(text = { Text(stringResource(R.string.chat_badge_title)) }, leadingIcon = { Icon(Icons.Default.Star, null) },
+        enabled = !busy, onClick = { invoke(onAppearance) })
+    DropdownMenuItem(text = { Text(stringResource(R.string.folder_move)) }, leadingIcon = { Icon(Icons.Default.List, null) },
+        enabled = !busy, onClick = { invoke(onMove) })
     ChatManagementItems(
         onRename = { invoke(onRename) }, onAssign = { invoke(onAssign) },
         onExport = { invoke { onExport(false) } }, onExportMarkdown = { invoke { onExport(true) } }, enabled = !busy,
     )
+    HorizontalDivider()
     DropdownMenuItem(text = { Text(stringResource(if (chat.archived) R.string.history_unarchive else R.string.history_move_to_archive)) },
+        leadingIcon = { Icon(if (chat.archived) Icons.Default.Refresh else Icons.Default.Check, null) },
         enabled = !busy && !importing, onClick = { invoke(onArchive) })
     DropdownMenuItem(text = { Text(stringResource(R.string.history_move_to_trash), color = if (busy || importing) LocalContentColor.current else MaterialTheme.colorScheme.error) },
+        leadingIcon = { Icon(Icons.Default.Delete, null, tint = if (busy || importing) LocalContentColor.current else MaterialTheme.colorScheme.error) },
         enabled = !busy && !importing, onClick = { invoke(onTrash) })
 }
 
@@ -1362,7 +1374,7 @@ private fun ConversationContent(
         }
     }
     LaunchedEffect(newestId) {
-        if (newestId != null && searchTurn == null && state.firstVisibleItemIndex <= 1) state.scrollToItem(0)
+        if (newestId != null && searchTurn == null) state.scrollToItem(0)
     }
     LaunchedEffect(revealed) { if (revealed != null) { kotlinx.coroutines.delay(2400); revealed = null } }
     val scope = rememberCoroutineScope()
@@ -1662,31 +1674,73 @@ private fun VideoResult(path: String, model: ConversationViewModel) {
     val aspect by produceState(16f / 9f, path) { value = withContext(Dispatchers.IO) { videoAspectRatio(path) } }
     var player by remember(path) { mutableStateOf<VideoView?>(null) }
     var playing by remember(path) { mutableStateOf(false) }
+    var controlsVisible by remember(path) { mutableStateOf(true) }
+    var position by remember(path) { mutableStateOf(0L) }
+    var duration by remember(path) { mutableStateOf(0L) }
     var fullscreen by rememberSaveable(path) { mutableStateOf(false) }
     DisposableEffect(path) { onDispose { player?.stopPlayback() } }
+    LaunchedEffect(playing, controlsVisible, fullscreen) {
+        if (playing && controlsVisible && !fullscreen) {
+            kotlinx.coroutines.delay(2000)
+            if (playing) controlsVisible = false
+        }
+    }
+    LaunchedEffect(path, fullscreen) {
+        while (!fullscreen) {
+            kotlinx.coroutines.delay(250)
+            player?.let { view ->
+                position = view.currentPosition.toLong()
+                duration = view.duration.toLong().takeIf { it > 0 } ?: duration
+            }
+        }
+    }
     Card(Modifier.fillMaxWidth().padding(top = 8.dp), shape = MaterialTheme.shapes.large) {
         Box(Modifier.fillMaxWidth().aspectRatio(aspect).background(Color.Black), contentAlignment = Alignment.Center) {
             AndroidView(factory = { ctx ->
                 VideoView(ctx).apply {
                     setVideoPath(path)
-                    setOnPreparedListener { media -> media.isLooping = true; media.setVolume(1f, 1f) }
+                    setOnPreparedListener { media -> media.isLooping = true; media.setVolume(1f, 1f); duration = media.duration.toLong() }
                     setOnErrorListener { _, _, _ -> playing = false; true }
+                    setOnCompletionListener { playing = false }
                     player = this
                 }
             }, modifier = Modifier.fillMaxSize())
-            FilledIconButton(onClick = {
-                val view = player ?: return@FilledIconButton
-                if (view.isPlaying) { view.pause(); playing = false } else { view.start(); playing = true }
-            }, modifier = Modifier.size(56.dp)) {
-                if (playing) Icon(painterResource(R.drawable.ic_pause), stringResource(R.string.pause_video), Modifier.size(26.dp))
-                else Icon(Icons.Default.PlayArrow, stringResource(R.string.play_video), Modifier.size(26.dp))
-            }
-            IconButton(onClick = {
-                player?.let { if (it.isPlaying) it.pause() }
-                playing = false
-                fullscreen = true
-            }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)) {
-                Icon(painterResource(R.drawable.ic_fullscreen), stringResource(R.string.open_fullscreen), tint = Color.White, modifier = Modifier.size(22.dp))
+            Box(Modifier.matchParentSize().clickable { controlsVisible = !controlsVisible })
+            if (controlsVisible || !playing) {
+                FilledIconButton(onClick = {
+                    val view = player ?: return@FilledIconButton
+                    if (view.isPlaying) { view.pause(); playing = false } else { view.start(); playing = true }
+                    controlsVisible = true
+                }, modifier = Modifier.size(56.dp)) {
+                    if (playing) Icon(painterResource(R.drawable.ic_pause), stringResource(R.string.pause_video), Modifier.size(26.dp))
+                    else Icon(Icons.Default.PlayArrow, stringResource(R.string.play_video), Modifier.size(26.dp))
+                }
+                IconButton(onClick = {
+                    player?.let { if (it.isPlaying) it.pause() }
+                    playing = false
+                    controlsVisible = false
+                    fullscreen = true
+                }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)) {
+                    Icon(painterResource(R.drawable.ic_fullscreen), stringResource(R.string.open_fullscreen), tint = Color.White, modifier = Modifier.size(22.dp))
+                }
+                Row(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.5f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(formatVideoTime(position), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    val total = duration.coerceAtLeast(1L)
+                    Slider(
+                        value = position.coerceIn(0L, total).toFloat(),
+                        onValueChange = { value -> position = value.toLong(); player?.seekTo(value.toInt()); controlsVisible = true },
+                        valueRange = 0f..total.toFloat(),
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.35f)),
+                    )
+                    Text(formatVideoTime(duration), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

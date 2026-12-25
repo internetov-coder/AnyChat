@@ -93,6 +93,7 @@
     <string name="copy_message">Копировать сообщение</string>
     <string name="chat_mode">Режим чата</string>
     <string name="search_models">Поиск моделей</string>
+    <string name="model_options">Параметры модели</string>
     <string name="usage_summary">Вход %1$d · Выход %2$d · Рассуждения %3$d · Кэш %4$d</string>
     <string name="chat_error_detail">%1$s</string>
     <string name="image_result">Созданное изображение</string>
@@ -271,6 +272,10 @@
     <string name="linux_shell_access">Доступ к Shell</string>
     <string name="linux_shell_enabled">Предлагать команды Shell</string>
     <string name="linux_confirm_commands">Каждая команда показывается для подтверждения.</string>
+    <string name="agent_confirm_shell">Подтверждать команды Shell</string>
+    <string name="agent_confirm_shell_hint">Спрашивать подтверждение перед каждой командой Linux.</string>
+    <string name="agent_always_allow_root">Всегда разрешать root-команды</string>
+    <string name="agent_always_allow_root_hint">Выполнять root-команды без запроса подтверждения.</string>
     <string name="root_shell_description">Команды Android требуют подтверждения.</string>
     <string name="root_shell_warning">Root-команды могут изменять Android и его данные. Проверяйте каждую предложенную команду перед запуском.</string>
     <string name="root_unavailable">Root-доступ не предоставлен.</string>
@@ -608,6 +613,8 @@
     <string name="setup_provider_custom">Свой провайдер</string>
     <string name="setup_permissions_title">Ответы в фоне</string>
     <string name="setup_permissions_detail">Включите уведомления, чтобы узнать о готовом ответе или остановить генерацию из уведомления.</string>
+    <string name="setup_media_permission">Доступ к файлам и медиа</string>
+    <string name="setup_media_detail">Разрешите доступ к фото, видео и файлам, чтобы вложения и выбор медиа работали везде.</string>
     <string name="setup_skip">Пропустить настройку</string>
     <string name="setup_next">Продолжить</string>
     <string name="setup_start">Начать</string>

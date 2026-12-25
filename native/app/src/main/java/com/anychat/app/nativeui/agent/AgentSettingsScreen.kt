@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
@@ -110,10 +111,18 @@ private fun AgentSettingsOverview(model: ConversationViewModel, onOpen: (String)
             AgentSwitchRow(Icons.Default.PlayArrow, stringResource(R.string.linux_shell_enabled),
                 stringResource(R.string.linux_confirm_commands), preferences.shellEnabled) { model.configureLinux(shell = it) }
             HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+            AgentSwitchRow(Icons.Default.Check, stringResource(R.string.agent_confirm_shell),
+                stringResource(R.string.agent_confirm_shell_hint), preferences.confirmShell,
+                enabled = preferences.shellEnabled) { model.configureLinux(confirmShell = it) }
+            HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
             AgentSwitchRow(Icons.Default.Lock, "ROOT · Android", stringResource(R.string.root_shell_description),
                 preferences.rootShellEnabled, danger = true) {
                 if (it) rootWarning = true else model.configureLinux(rootShell = false)
             }
+            HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+            AgentSwitchRow(Icons.Default.Lock, stringResource(R.string.agent_always_allow_root),
+                stringResource(R.string.agent_always_allow_root_hint), !preferences.confirmRoot, danger = true,
+                enabled = preferences.rootShellEnabled) { model.configureLinux(confirmRoot = !it) }
         }
         Text(stringResource(R.string.agent_extensions), Modifier.padding(start = 12.dp, top = 14.dp, bottom = 6.dp),
             style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
@@ -143,7 +152,8 @@ private fun AgentSettingsGroup(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun AgentSwitchRow(icon: ImageVector, title: String, subtitle: String, checked: Boolean, danger: Boolean = false, onChange: (Boolean) -> Unit) {
+private fun AgentSwitchRow(icon: ImageVector, title: String, subtitle: String, checked: Boolean, danger: Boolean = false,
+                           enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
@@ -159,7 +169,7 @@ private fun AgentSwitchRow(icon: ImageVector, title: String, subtitle: String, c
             Text(title, style = MaterialTheme.typography.titleMedium, color = if (danger) colors.error else colors.onSurface)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
 
