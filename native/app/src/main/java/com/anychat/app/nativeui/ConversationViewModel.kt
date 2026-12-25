@@ -1,6 +1,7 @@
 package com.anychat.app.nativeui
 
 import android.app.Application
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.SystemClock
@@ -340,7 +341,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch {
             runCatching { agent.beginMcpSignIn(server) }.onSuccess { url ->
                 runCatching {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    getApplication<Application>().startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
                 }
             }.onFailure { mutableNotice.value = WorkspaceNotice.SAVE_FAILED }
         }
