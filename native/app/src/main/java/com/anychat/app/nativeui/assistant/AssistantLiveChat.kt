@@ -313,8 +313,6 @@ private fun AssistantOverlayContent(
     LaunchedEffect(activation) {
         model.openChat(null)
         model.toggleAgent(true)
-        AssistantScreenContext.clear()
-        AssistantScreenContext.captureAccessibility()
         model.setAssistantScreenNote(AssistantScreenContext.openedOverNote(context))
         snapshotFlow { windowInfo.isWindowFocused && sheet.isPlaced }.first { it }
         runCatching { focusRequester.requestFocus() }

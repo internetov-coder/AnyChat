@@ -1,6 +1,8 @@
 package com.anychat.app.nativeui.agent
 
 import android.content.Context
+import android.content.Intent
+import android.provider.AlarmClock
 import com.anychat.app.nativeui.assistant.PhoneAccessibilityService
 import com.anychat.app.nativeui.data.ProviderKeyVault
 import com.anychat.app.nativeui.data.AssistantProfile
@@ -8,12 +10,15 @@ import com.anychat.app.nativeui.data.ProfileTool
 import com.anychat.app.nativeui.data.ProfileMemoryRepository
 import com.anychat.app.nativeui.linux.NativeLinuxEnvironment
 import com.anychat.app.nativeui.network.*
+import com.anychat.app.nativeui.tasks.ScheduledTask
+import com.anychat.app.nativeui.tasks.TaskScheduler
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
@@ -32,12 +37,17 @@ internal class PreparedAgent(
 internal data class AgentImageTool(val destination: String, val availableReference: Boolean, val run: suspend (String, String, String, String, String, Boolean) -> String)
 internal data class AgentVideoTool(val destination: String, val run: suspend (String, Int?, String?, String?) -> String)
 internal data class AgentRevisionContext(val conversationId: String, val turnId: Long)
+internal data class AgentExtraTool(
+    val definition: ToolDefinition,
+    val run: suspend (ModelToolCall, JsonObject) -> ToolOutcome,
+)
 
 internal class AgentCoordinator(private val context: Context) {
     private val database = AgentDatabase.open(context)
     val dao = database.dao()
     private val vault = ProviderKeyVault()
     private val http = AgentHttp()
+    private val scheduledTasks by lazy { TaskScheduler(context) }
     val linux = NativeLinuxEnvironment(context)
     private val gson = Gson()
     private val approvalMutex = Mutex()
@@ -133,7 +143,8 @@ internal class AgentCoordinator(private val context: Context) {
     suspend fun prepare(prompt: String, toolsAllowed: Boolean, profile: AssistantProfile? = null,
                         memory: ProfileMemoryRepository? = null, imageTool: AgentImageTool? = null,
                         videoTool: AgentVideoTool? = null, mediaToolsAllowed: Boolean = toolsAllowed,
-                        revisionContext: AgentRevisionContext? = null): PreparedAgent {
+                        revisionContext: AgentRevisionContext? = null,
+                        extraTools: List<AgentExtraTool> = emptyList()): PreparedAgent {
         fun allows(tool: ProfileTool) = profile?.allows(tool) != false
         val skills = if (allows(ProfileTool.SKILLS)) dao.activeSkills().take(24) else emptyList()
         val settings = dao.preferences() ?: AgentPreferences()
@@ -159,7 +170,7 @@ internal class AgentCoordinator(private val context: Context) {
         val handlers = linkedMapOf<String, suspend (ModelToolCall, JsonObject) -> ToolOutcome>()
         val clients = java.util.Collections.synchronizedList(mutableListOf<McpConnection>())
         fun register(definition: ToolDefinition, handler: suspend (ModelToolCall, JsonObject) -> ToolOutcome) {
-            if (definitions.size < 20 && !handlers.containsKey(definition.name)) {
+            if (definitions.size < 48 && !handlers.containsKey(definition.name)) {
                 definitions.add(definition)
                 handlers[definition.name] = handler
             }
@@ -262,6 +273,68 @@ internal class AgentCoordinator(private val context: Context) {
             if (key.isNotBlank()) register(ToolDefinition("web_search", "Find relevant web sources and return actual query, titles, URLs and excerpts.", stringSchema("query"))) { call, arguments ->
                 val result = WebSearch(http).search(settings.searchProvider, key, arguments.str("query").orEmpty())
                 ToolOutcome(call.id, call.name, gson.toJson(result).take(32_000), search = result)
+            }
+        }
+        if (toolsAllowed && allows(ProfileTool.WEB)) {
+            register(ToolDefinition("read_webpage", "Fetch a web page at an http or https URL and return its readable text. Use it after web_search when the snippets are not enough.",
+                stringSchema("url"))) { call, arguments ->
+                val url = arguments.str("url").orEmpty()
+                ToolOutcome(call.id, call.name, PageFetcher().fetch(url))
+            }
+        }
+        if (toolsAllowed) {
+            register(ToolDefinition("set_reminder", "Schedule a local reminder notification. Use minutes for a relative delay or at as epoch milliseconds for an exact time.",
+                JsonParser.parseString("""{"type":"object","properties":{"title":{"type":"string","maxLength":100},"note":{"type":"string","maxLength":800},"minutes":{"type":"integer","minimum":1,"maximum":525600},"at":{"type":"integer"}},"required":["title"]}""").asJsonObject)) { call, args ->
+                val title = args.str("title").orEmpty().trim().take(100)
+                require(title.isNotBlank())
+                val now = System.currentTimeMillis()
+                val at = args.get("at")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asLong
+                val minutes = args.get("minutes")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asLong
+                val whenAt = at ?: minutes?.let { (now + it.coerceIn(1, 525600) * 60_000) } ?: error("Missing minutes or at")
+                require(whenAt > now) { "Reminder time must be in the future" }
+                val task = ScheduledTask(title = title, prompt = args.str("note").orEmpty().trim().take(800), providerId = "", model = "",
+                    scheduledAt = whenAt)
+                scheduledTasks.schedule(task)
+                ToolOutcome(call.id, call.name, "Reminder \"$title\" scheduled for ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(whenAt))} (id ${task.id}).")
+            }
+            register(ToolDefinition("list_reminders", "List active local reminders with their ids, titles, notes and scheduled times.",
+                JsonParser.parseString("""{"type":"object","properties":{}}""").asJsonObject)) { call, _ ->
+                val list = scheduledTasks.dao.observe().first().filter { it.isReminder && it.status != "cancelled" }.map {
+                    mapOf("id" to it.id, "title" to it.title, "note" to it.prompt,
+                        "at" to it.scheduledAt, "time" to java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.scheduledAt)))
+                }
+                ToolOutcome(call.id, call.name, gson.toJson(list))
+            }
+            register(ToolDefinition("cancel_reminder", "Cancel a reminder by its id.",
+                stringSchema("id"))) { call, args ->
+                val id = args.str("id").orEmpty()
+                val task = scheduledTasks.dao.task(id) ?: error("Reminder not found")
+                require(task.isReminder) { "Not a reminder" }
+                scheduledTasks.cancel(id)
+                ToolOutcome(call.id, call.name, "Reminder cancelled")
+            }
+            register(ToolDefinition("set_alarm", "Open the phone clock app with a new alarm for the given hour and minute (24-hour clock).",
+                JsonParser.parseString("""{"type":"object","properties":{"hour":{"type":"integer","minimum":0,"maximum":23},"minute":{"type":"integer","minimum":0,"maximum":59},"label":{"type":"string","maxLength":100}},"required":["hour","minute"]}""").asJsonObject)) { call, args ->
+                val hour = args.get("hour")?.asInt ?: error("Missing hour")
+                val minute = args.get("minute")?.asInt ?: error("Missing minute")
+                require(hour in 0..23 && minute in 0..59)
+                val intent = Intent(AlarmClock.ACTION_SET_ALARM)
+                    .putExtra(AlarmClock.EXTRA_HOUR, hour).putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                args.str("label")?.takeIf { it.isNotBlank() }?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it.take(100)) }
+                context.startActivity(intent)
+                ToolOutcome(call.id, call.name, "Opened the clock with an alarm at %02d:%02d".format(hour, minute))
+            }
+            register(ToolDefinition("set_timer", "Open the phone clock app with a countdown timer for the given number of seconds.",
+                JsonParser.parseString("""{"type":"object","properties":{"seconds":{"type":"integer","minimum":1,"maximum":86400},"label":{"type":"string","maxLength":100}},"required":["seconds"]}""").asJsonObject)) { call, args ->
+                val seconds = args.get("seconds")?.asInt ?: error("Missing seconds")
+                require(seconds in 1..86400)
+                val intent = Intent(AlarmClock.ACTION_SET_TIMER)
+                    .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                args.str("label")?.takeIf { it.isNotBlank() }?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it.take(100)) }
+                context.startActivity(intent)
+                ToolOutcome(call.id, call.name, "Opened the clock with a $seconds second timer")
             }
         }
         if (toolsAllowed && allows(ProfileTool.SHELL) && settings.shellEnabled) {
@@ -390,6 +463,7 @@ internal class AgentCoordinator(private val context: Context) {
             clients.toList().forEach { it.close() }
             throw failure
         }
+        for (tool in extraTools) register(tool.definition, tool.run)
         return PreparedAgent(definitions, instructions, execute = { call ->
             try {
                 val handler = handlers[call.name] ?: error("Unknown tool")

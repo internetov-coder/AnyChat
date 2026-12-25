@@ -17,6 +17,9 @@ import com.anychat.app.nativeui.agent.ToolOutcome
 import com.anychat.app.nativeui.agent.AgentImageTool
 import com.anychat.app.nativeui.agent.AgentVideoTool
 import com.anychat.app.nativeui.agent.AgentRevisionContext
+import com.anychat.app.nativeui.agent.AgentExtraTool
+import com.anychat.app.nativeui.network.ToolDefinition
+import com.google.gson.JsonParser
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.anychat.app.nativeui.data.ProfileTool
@@ -1584,7 +1587,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                 }
                 val searchAvailable = mediaToolsAvailable && agentPreferences.value.searchEnabled
                 val prepared = if (enabled || imageTool != null || videoTool != null || searchAvailable) agent.prepare(prompt, enabled && mediaToolsAvailable, profile, memoryRepository, imageTool, videoTool,
-                    mediaToolsAllowed = mediaToolsAvailable, revisionContext = AgentRevisionContext(pending.conversationId, pending.id)) else null
+                    mediaToolsAllowed = mediaToolsAvailable, revisionContext = AgentRevisionContext(pending.conversationId, pending.id),
+                    extraTools = buildChatTools(enabled && mediaToolsAvailable)) else null
                 activeAgent = prepared
                 val agentInstructions = listOfNotNull(
                     project?.instructions?.takeIf { it.isNotBlank() },
@@ -1788,6 +1792,110 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun stop() { session().queuePaused = true; session().generation?.cancel() }
+
+    private fun buildChatTools(enabled: Boolean): List<AgentExtraTool> {
+        if (!enabled) return emptyList()
+        val gson = com.google.gson.Gson()
+        fun stringArg(args: com.google.gson.JsonObject, key: String): String? =
+            args.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+        fun intArg(args: com.google.gson.JsonObject, key: String): Int? =
+            args.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt
+        fun schema(vararg fields: String): com.google.gson.JsonObject {
+            val root = com.google.gson.JsonObject()
+            root.addProperty("type", "object")
+            val props = com.google.gson.JsonObject()
+            val required = com.google.gson.JsonArray()
+            fields.forEach { field ->
+                val spec = com.google.gson.JsonObject()
+                spec.addProperty("type", "string")
+                props.add(field, spec)
+                required.add(field)
+            }
+            root.add("properties", props)
+            root.add("required", required)
+            root.addProperty("additionalProperties", false)
+            return root
+        }
+        fun emptySchema(): com.google.gson.JsonObject =
+            JsonParser.parseString("""{"type":"object","properties":{}}""").asJsonObject
+        return listOf(
+            AgentExtraTool(
+                ToolDefinition("list_chats", "List recent chats on the device with their ids and titles. Use the ids with read_chat, search_messages or export_chat.", schema()),
+                { call, args ->
+                    val limit = (intArg(args, "limit") ?: 20).coerceIn(1, 50)
+                    val query = stringArg(args, "query")?.trim()?.takeIf { it.isNotEmpty() }
+                    val chats = conversations.value.asSequence()
+                        .filter { it.trashedAt == null }
+                        .filter { query == null || it.title.contains(query, ignoreCase = true) }
+                        .sortedByDescending { it.updatedAt }
+                        .take(limit)
+                        .map { mapOf("id" to it.id, "title" to it.title, "updatedAt" to it.updatedAt,
+                            "archived" to it.archived, "model" to it.model) }
+                        .toList()
+                    ToolOutcome(call.id, call.name, gson.toJson(chats))
+                },
+            ),
+            AgentExtraTool(
+                ToolDefinition("read_chat", "Read recent messages from a chat by its id.", schema("chatId")),
+                { call, args ->
+                    val chatId = stringArg(args, "chatId").orEmpty()
+                    val chat = dao.conversation(chatId) ?: error("Chat not found")
+                    val limit = (intArg(args, "limit") ?: 40).coerceIn(1, 100)
+                    val turns = dao.turns(chatId).filter { it.role == "user" || it.role == "assistant" || it.role == "tool" }.takeLast(limit)
+                    val text = buildString {
+                        append("Chat: ").append(chat.title).append(" (").append(chat.id).append(")\n")
+                        turns.forEach { turn ->
+                            append("\n[").append(turn.id).append("] ").append(turn.role).append(":\n")
+                            append(turn.content.take(6000)).append('\n')
+                        }
+                    }
+                    ToolOutcome(call.id, call.name, text.take(32_000))
+                },
+            ),
+            AgentExtraTool(
+                ToolDefinition("search_messages", "Search message text across recent chats and return matching excerpts with chat and message ids.", schema("query")),
+                { call, args ->
+                    val query = stringArg(args, "query").orEmpty().trim()
+                    require(query.length in 1..200) { "Query is empty or too long" }
+                    val limit = (intArg(args, "limit") ?: 20).coerceIn(1, 50)
+                    val matches = mutableListOf<Map<String, Any?>>()
+                    for (chat in conversations.value.filter { it.trashedAt == null }.sortedByDescending { it.updatedAt }.take(80)) {
+                        if (matches.size >= limit) break
+                        for (turn in dao.turns(chat.id).asReversed()) {
+                            if (matches.size >= limit) break
+                            if (turn.role !in setOf("user", "assistant") || turn.content.isBlank()) continue
+                            val index = turn.content.indexOf(query, ignoreCase = true)
+                            if (index < 0) continue
+                            val from = (index - 80).coerceAtLeast(0)
+                            val to = (index + query.length + 160).coerceAtMost(turn.content.length)
+                            matches.add(mapOf("chatId" to chat.id, "title" to chat.title, "turnId" to turn.id,
+                                "role" to turn.role, "excerpt" to turn.content.substring(from, to)))
+                        }
+                    }
+                    ToolOutcome(call.id, call.name, gson.toJson(matches))
+                },
+            ),
+            AgentExtraTool(
+                ToolDefinition("export_chat", "Export a chat as a Markdown file into the app storage and return its path.", schema("chatId")),
+                { call, args ->
+                    val chatId = stringArg(args, "chatId").orEmpty()
+                    val chat = dao.conversation(chatId) ?: error("Chat not found")
+                    val turns = dao.turns(chatId).filter { it.role == "user" || it.role == "assistant" }
+                    val directory = File(getApplication<Application>().filesDir, "exports").apply { mkdirs() }
+                    val file = File(directory, "chat-${chat.id.take(8)}-${System.currentTimeMillis()}.md")
+                    val markdown = buildString {
+                        append("# ").append(chat.title).append("\n\n")
+                        turns.forEach { turn ->
+                            append("## ").append(if (turn.role == "user") "User" else "Assistant").append("\n\n")
+                            append(turn.content).append("\n\n")
+                        }
+                    }
+                    withContext(Dispatchers.IO) { file.writeText(markdown) }
+                    ToolOutcome(call.id, call.name, "Exported ${turns.size} messages to ${file.absolutePath}")
+                },
+            ),
+        )
+    }
 
     private fun expandProfilePrompt(profile: AssistantProfile?): String {
         val context = com.anychat.app.nativeui.data.AppLanguages.wrap(getApplication<Application>())

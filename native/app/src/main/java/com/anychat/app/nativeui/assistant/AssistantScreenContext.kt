@@ -37,7 +37,6 @@ internal object AssistantScreenContext {
     }
 
     fun openedOverNote(context: Context): String? {
-        captureAccessibility()
         val pkg = packageName ?: return null
         val label = runCatching {
             val info = context.packageManager.getApplicationInfo(pkg, 0)
