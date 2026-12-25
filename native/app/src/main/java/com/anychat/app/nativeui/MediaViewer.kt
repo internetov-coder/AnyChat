@@ -7,7 +7,10 @@ import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
@@ -16,11 +19,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +48,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -89,7 +97,7 @@ internal fun videoAspectRatio(path: String): Float {
 }
 
 @Composable
-internal fun FullscreenImageDialog(path: String, onDismiss: () -> Unit) {
+internal fun FullscreenImageDialog(path: String, onDismiss: () -> Unit, onShare: (() -> Unit)? = null, onSave: (() -> Unit)? = null) {
     val bitmap by produceState<Bitmap?>(null, path) {
         value = withContext(Dispatchers.IO) { decodeScaledBitmap(path, 2560) }
     }
@@ -133,12 +141,24 @@ internal fun FullscreenImageDialog(path: String, onDismiss: () -> Unit) {
                         )
                     }
                 }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().navigationBarsPadding().padding(8.dp)
-                        .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+                Row(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(Icons.Default.Close, stringResource(R.string.close), tint = Color.White)
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), CircleShape),
+                    ) {
+                        Icon(Icons.Default.Close, stringResource(R.string.close), tint = Color.White)
+                    }
+                    Text(File(path).name, Modifier.weight(1f), color = Color.White,
+                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (onShare != null) IconButton(
+                        onClick = onShare,
+                        modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), CircleShape),
+                    ) { Icon(Icons.Default.Share, stringResource(R.string.share_message), tint = Color.White) }
+                    if (onSave != null) TextButton(onClick = onSave) { Text(stringResource(R.string.save_image), color = Color.White) }
                 }
             }
         }

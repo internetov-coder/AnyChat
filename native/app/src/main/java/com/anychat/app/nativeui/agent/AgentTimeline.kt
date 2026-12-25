@@ -12,25 +12,36 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.anychat.app.nativeui.R
 import com.anychat.app.nativeui.RichMarkdown
 import com.anychat.app.nativeui.network.ModelToolCall
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -155,35 +166,104 @@ private fun ToolActionGroup(calls: List<ModelToolCall>, results: Map<String, Too
     }
 }
 
+private fun toolLabel(name: String): String {
+    val words = name.replace('_', ' ').trim().ifEmpty { name }
+    return words.replaceFirstChar { it.uppercaseChar() }
+}
+
+private fun toolIcon(name: String): ImageVector = when (name) {
+    "web_search", "read_file", "list_files" -> Icons.Default.Search
+    "write_file", "delete_file", "make_directory", "install_package" -> Icons.Default.Edit
+    "run_shell", "run_root_shell", "generate_video" -> Icons.Default.PlayArrow
+    "generate_image" -> Icons.Default.Face
+    "update_todo", "show_ui" -> Icons.Default.Check
+    else -> Icons.Default.Info
+}
+
+private fun commandFromArguments(arguments: String): String? = runCatching {
+    val root = JsonParser.parseString(arguments).asJsonObject
+    root.get("command")?.takeIf { it.isJsonPrimitive }?.asString
+}.getOrNull()
+
+private val ansiDecoration = Regex("\\u001B(?:\\[[0-?]*[ -/]*[@-~]|\\][^\\u0007\\u001B]*(?:\\u0007|\\u001B\\\\))|\\r(?!\\n)")
+
+private fun formatCommandOutput(output: String): String? {
+    val root = runCatching { JsonParser.parseString(output).asJsonObject }.getOrNull() ?: return null
+    val exit = root.get("exitCode")?.takeIf { it.isJsonPrimitive }?.asInt ?: return null
+    fun text(key: String): String {
+        val value = root.get(key) ?: return ""
+        return if (value.isJsonPrimitive && value.asJsonPrimitive.isString) value.asString else ""
+    }
+    val stdout = text("stdout").trimEnd().replace(ansiDecoration, "")
+    val stderr = text("stderr").trimEnd().replace(ansiDecoration, "")
+    val timedOut = root.get("timedOut")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == true
+    val truncated = root.get("truncated")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == true
+    return buildList {
+        if (timedOut) add("Command timed out")
+        add("Exit code: $exit")
+        if (stdout.isNotEmpty()) add(stdout)
+        if (stderr.isNotEmpty()) add(stderr)
+        if (truncated) add("Output truncated")
+    }.joinToString("\n")
+}
+
 @Composable
 private fun ToolActionDetails(call: ModelToolCall, outcome: ToolOutcome?, pending: Boolean) {
-    var details by rememberSaveable { mutableStateOf(false) }
+    var details by rememberSaveable(call.id) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val failed = outcome?.failed == true || (outcome == null && !pending)
-    Surface(onClick = { details = !details }, color = if (failed || call.name == "run_root_shell") colors.errorContainer else colors.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            val title = if (call.name == "web_search") stringResource(R.string.tool_web_search) else call.name
-            Text(when {
-                pending -> stringResource(R.string.tool_running) + " · " + title
-                failed -> stringResource(R.string.tool_failed) + " · " + title
-                else -> stringResource(R.string.tool_used, title)
-            }, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    val root = call.name == "run_root_shell"
+    val shell = call.name == "run_shell" || root
+    val command = remember(call.arguments) { commandFromArguments(call.arguments) }
+    val formattedOutput = remember(call.name, outcome?.output) { outcome?.output?.let(::formatCommandOutput) }
+    val angle by animateFloatAsState(if (details) 180f else 0f, tween(180), label = "Tool details chevron")
+    Surface(onClick = { details = !details }, color = if (failed || root) colors.errorContainer else colors.surfaceContainerLow,
+        shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                if (pending) LoadingIndicator(Modifier.size(19.dp))
+                else Icon(toolIcon(call.name), null, Modifier.size(19.dp),
+                    tint = if (failed || root) colors.onErrorContainer else colors.primary)
+                Text(when {
+                    pending -> stringResource(R.string.tool_running) + " · " + toolLabel(call.name)
+                    failed -> stringResource(R.string.tool_failed) + " · " + toolLabel(call.name)
+                    else -> stringResource(R.string.tool_used, toolLabel(call.name))
+                }, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Default.ArrowDropDown, null, Modifier.size(20.dp).rotate(angle))
+            }
+            if (shell && command != null) {
+                Surface(shape = MaterialTheme.shapes.small, color = if (root) colors.errorContainer else colors.surfaceContainerHighest) {
+                    SelectionContainer {
+                        Text(command, Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            maxLines = if (details) 12 else 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
             outcome?.search?.let { result ->
-                Text(result.query, style = MaterialTheme.typography.bodyMedium)
+                Text(result.query, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 val uriHandler = LocalUriHandler.current
-                result.hits.filter { it.url.startsWith("https://", true) || it.url.startsWith("http://", true) }.forEach { hit ->
-                    TextButton(onClick = { runCatching { uriHandler.openUri(hit.url) } }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                        Text(hit.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                result.hits.filter { it.url.startsWith("https://", true) || it.url.startsWith("http://", true) }.take(if (details) 5 else 3).forEach { hit ->
+                    val host = runCatching { java.net.URI(hit.url).host }.getOrNull()?.removePrefix("www.").orEmpty()
+                    TextButton(onClick = { runCatching { uriHandler.openUri(hit.url) } }, contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(hit.title, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
+                            if (host.isNotBlank()) Text(host, style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
             if (details) {
-                Text(stringResource(R.string.tool_arguments), style = MaterialTheme.typography.labelSmall)
-                SelectionContainer { Text(call.arguments.take(32_000), style = MaterialTheme.typography.bodySmall) }
+                Text(stringResource(R.string.tool_arguments), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                SelectionContainer { Text(call.arguments.take(32_000), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)) }
                 if (outcome != null && outcome.search == null) {
-                    Text(stringResource(R.string.tool_output), style = MaterialTheme.typography.labelSmall)
-                    SelectionContainer { Text(outcome.output.take(12_000), style = MaterialTheme.typography.bodySmall) }
+                    Text(stringResource(R.string.tool_output), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    SelectionContainer {
+                        Text((formattedOutput ?: outcome.output).take(12_000), Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                    }
                 }
             }
         }
@@ -258,15 +338,128 @@ internal fun AgentQuestionCard(question: AgentQuestion, onAnswer: (Int?) -> Unit
 
 @Composable
 internal fun ToolApprovalDialog(approval: ToolApproval, onDecision: (Boolean) -> Unit) {
-    AlertDialog(onDismissRequest = { onDecision(false) }, title = { Text(stringResource(R.string.tool_approval)) },
+    val colors = MaterialTheme.colorScheme
+    val root = approval.tool == "run_root_shell" || approval.title.startsWith("ROOT")
+    val shell = approval.tool == "run_shell" || root
+    val command = remember(approval.arguments, approval.preview) {
+        if (shell) commandFromArguments(approval.arguments) ?: approval.preview else null
+    }
+    val fileChange = remember(approval.tool, approval.preview) {
+        when (approval.tool) {
+            "delete_file" -> approval.preview?.let { "" to it }
+            "write_file" -> splitFilePreview(approval.preview)
+            else -> null
+        }
+    }
+    AlertDialog(
+        onDismissRequest = { onDecision(false) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(toolIcon(approval.tool.orEmpty()), null, Modifier.size(22.dp),
+                    tint = if (root) colors.error else colors.primary)
+                Text(stringResource(R.string.tool_approval))
+            }
+        },
         text = {
-            Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(approval.title, style = MaterialTheme.typography.titleMedium,
-                    color = if (approval.title.startsWith("ROOT")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                approval.preview?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall) } }
-                SelectionContainer { Text(approval.arguments, style = MaterialTheme.typography.bodyMedium) }
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(shape = MaterialTheme.shapes.small,
+                    color = if (root) colors.errorContainer else colors.secondaryContainer) {
+                    Text(approval.title, Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (root) colors.onErrorContainer else colors.onSecondaryContainer)
+                }
+                when {
+                    shell && command != null -> {
+                        Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+                            SelectionContainer {
+                                Text(command, Modifier.fillMaxWidth().padding(12.dp),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
+                            }
+                        }
+                        Text(stringResource(if (root) R.string.root_shell_description else R.string.linux_confirm_commands),
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                    fileChange != null -> DiffPreview(fileChange.first, fileChange.second)
+                    else -> {
+                        approval.preview?.takeIf { it.isNotBlank() }?.let { preview ->
+                            Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+                                SelectionContainer {
+                                    Text(preview.take(12_000), Modifier.fillMaxWidth().padding(12.dp),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                                }
+                            }
+                        }
+                        if (approval.arguments.isNotBlank()) {
+                            Text(stringResource(R.string.tool_arguments), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                                SelectionContainer {
+                                    Text(approval.arguments.take(12_000), Modifier.fillMaxWidth().padding(10.dp),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                                }
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = { Button(onClick = { onDecision(true) }) { Text(stringResource(R.string.approve_tool)) } },
-        dismissButton = { TextButton(onClick = { onDecision(false) }) { Text(stringResource(R.string.cancel)) } })
+        dismissButton = { TextButton(onClick = { onDecision(false) }) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+private fun splitFilePreview(preview: String?): Pair<String, String>? {
+    if (preview == null) return null
+    val marker = "+++ Proposed: "
+    val index = preview.indexOf(marker)
+    if (index < 0) return null
+    val prefix = preview.substring(0, index)
+    val next = preview.substring(index + marker.length).substringAfter('\n', "")
+    val previous = if (prefix.startsWith("--- Previous: ")) {
+        val newline = prefix.indexOf('\n')
+        if (newline >= 0) prefix.substring(newline + 1).removeSuffix("\n") else ""
+    } else ""
+    return previous to next
+}
+
+@Composable
+private fun DiffPreview(previous: String, next: String) {
+    val colors = MaterialTheme.colorScheme
+    val noChanges = stringResource(R.string.tool_no_changes)
+    val old = remember(previous) { if (previous.isEmpty()) emptyList() else previous.split('\n') }
+    val updated = remember(next) { if (next.isEmpty()) emptyList() else next.split('\n') }
+    var start = 0
+    while (start < old.size && start < updated.size && old[start] == updated[start]) start++
+    var oldEnd = old.size
+    var newEnd = updated.size
+    while (oldEnd > start && newEnd > start && old[oldEnd - 1] == updated[newEnd - 1]) {
+        oldEnd--
+        newEnd--
+    }
+    val content = remember(previous, next, noChanges, colors.error, colors.primary, colors.onSurfaceVariant) {
+        buildAnnotatedString {
+            if (start == oldEnd && start == newEnd) {
+                withStyle(SpanStyle(color = colors.onSurfaceVariant)) { append(noChanges) }
+            } else {
+                if (start > 0) {
+                    withStyle(SpanStyle(color = colors.onSurfaceVariant)) { append("  ${old[start - 1]}\n") }
+                }
+                for (line in start until oldEnd) {
+                    withStyle(SpanStyle(color = colors.error)) { append("- ${old[line]}\n") }
+                }
+                for (line in start until newEnd) {
+                    withStyle(SpanStyle(color = colors.primary)) { append("+ ${updated[line]}\n") }
+                }
+                if (oldEnd < old.size) {
+                    withStyle(SpanStyle(color = colors.onSurfaceVariant)) { append("  ${old[oldEnd]}") }
+                }
+            }
+        }
+    }
+    Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Box(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(10.dp)) {
+            SelectionContainer {
+                Text(content, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+            }
+        }
+    }
 }

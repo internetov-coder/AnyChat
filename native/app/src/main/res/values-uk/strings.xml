@@ -243,6 +243,7 @@
     <string name="tool_approval">Підтвердження інструмента</string>
     <string name="tool_running">Інструмент виконується…</string>
     <string name="tool_used">Використано: %1$s</string>
+    <string name="tool_no_changes">Без змін</string>
     <string name="tool_arguments">Аргументи</string>
     <string name="tool_output">Результат</string>
     <string name="agent_tool_unsupported">Вибрана модель не підтримує цей інструмент</string>

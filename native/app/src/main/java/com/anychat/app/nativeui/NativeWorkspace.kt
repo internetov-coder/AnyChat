@@ -1719,6 +1719,16 @@ private fun ImageResult(path: String, model: ConversationViewModel, onEdit: () -
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mime)) { uri ->
         if (uri != null) model.saveImage(path, uri)
     }
+    val shareImage: () -> Unit = {
+        runCatching {
+            val file = File(path)
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
+            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = mime; putExtra(Intent.EXTRA_STREAM, uri); clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, null))
+        }.onFailure { Toast.makeText(context, shareFailed, Toast.LENGTH_SHORT).show() }
+    }
     Card(Modifier.fillMaxWidth().padding(top = 8.dp), shape = MaterialTheme.shapes.large) {
         bitmap?.let { image ->
             Image(image.asImageBitmap(), stringResource(R.string.image_result),
@@ -1731,19 +1741,11 @@ private fun ImageResult(path: String, model: ConversationViewModel, onEdit: () -
             }
             TextButton(onClick = onEdit, enabled = enabled) { Text(stringResource(R.string.image_edit)) }
             TextButton(onClick = onUse, enabled = enabled) { Text(stringResource(R.string.image_use_in_chat)) }
-            IconButton(onClick = {
-                runCatching {
-                    val file = File(path)
-                    val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
-                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                        type = mime; putExtra(Intent.EXTRA_STREAM, uri); clipData = ClipData.newUri(context.contentResolver, file.name, uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }, null))
-                }.onFailure { Toast.makeText(context, shareFailed, Toast.LENGTH_SHORT).show() }
-            }) { Icon(Icons.Default.Share, stringResource(R.string.share_message), Modifier.size(20.dp)) }
+            IconButton(onClick = shareImage) { Icon(Icons.Default.Share, stringResource(R.string.share_message), Modifier.size(20.dp)) }
         }
     }
-    if (fullscreen) FullscreenImageDialog(path) { fullscreen = false }
+    if (fullscreen) FullscreenImageDialog(path, { fullscreen = false }, onShare = shareImage,
+        onSave = { saver.launch("AnyChat-${File(path).name}") })
 }
 
 

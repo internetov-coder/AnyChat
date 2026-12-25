@@ -248,5 +248,6 @@ private fun PrivateImageCard(path: String, model: PrivateChatViewModel, enabled:
             TextButton(onClick = { onImage(false) }, enabled = enabled) { Text(stringResource(R.string.image_use_in_chat)) }
         }
     }
-    if (fullscreen) FullscreenImageDialog(path) { fullscreen = false }
+    if (fullscreen) FullscreenImageDialog(path, { fullscreen = false },
+        onSave = { saver.launch("AnyChat-${File(path).name}") })
 }

@@ -244,6 +244,7 @@
     <string name="tool_approval">Tool approval</string>
     <string name="tool_running">Running tool…</string>
     <string name="tool_used">Used: %1$s</string>
+    <string name="tool_no_changes">No changes</string>
     <string name="tool_arguments">Arguments</string>
     <string name="tool_output">Output</string>
     <string name="agent_tool_unsupported">This tool is not supported by the selected model</string>

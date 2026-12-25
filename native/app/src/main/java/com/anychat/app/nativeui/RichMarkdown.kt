@@ -145,8 +145,29 @@ internal fun RichMarkdown(text: String, streaming: Boolean, modifier: Modifier =
             CompositionLocalProvider(LocalMarkdownNotes provides current.notes) { MarkdownDocument(current.tree, current.math) }
         }
         val tail = text.substring(document?.source?.length ?: 0)
-        if (tail.isNotEmpty()) SelectionContainer { Text(tail, style = MaterialTheme.typography.bodyLarge) }
+        if (tail.isNotEmpty()) {
+            if (streaming && pendingVisualTail(tail)) {
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LoadingIndicator(Modifier.size(22.dp))
+                        Text(stringResource(R.string.generating), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else SelectionContainer { Text(tail, style = MaterialTheme.typography.bodyLarge) }
+        }
     }
+}
+
+private fun pendingVisualTail(tail: String): Boolean {
+    val fences = Regex("```").findAll(tail).toList()
+    if (fences.size % 2 == 1) {
+        val info = tail.substring(fences.last().range.last + 1).takeWhile { !it.isWhitespace() }.lowercase()
+        if (info in setOf("anychat-chart", "anychat-math", "anychat-plot", "anychat-ui", "mermaid", "svg")) return true
+    }
+    val trimmed = tail.trimStart()
+    if (trimmed.startsWith("$$")) return tail.count("$$") % 2 == 1
+    if (trimmed.startsWith("\\[")) return tail.contains("\\[") && !tail.contains("\\]")
+    return false
 }
 
 @Composable

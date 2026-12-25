@@ -18,7 +18,7 @@ import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 data class ToolOutcome(val id: String, val name: String, val output: String, val search: SearchResult? = null, val failed: Boolean = false)
-data class ToolApproval(val id: String, val title: String, val arguments: String, val preview: String? = null)
+data class ToolApproval(val id: String, val title: String, val arguments: String, val preview: String? = null, val tool: String? = null)
 data class McpStatus(val loading: Boolean = false, val tools: List<McpTool> = emptyList(), val failed: Boolean = false)
 
 internal class PreparedAgent(
@@ -113,7 +113,7 @@ internal class AgentCoordinator(private val context: Context) {
     private suspend fun confirm(title: String, call: ModelToolCall, preview: String? = null): Boolean = approvalMutex.withLock {
         val deferred = CompletableDeferred<Boolean>()
         confirmation = deferred
-        mutableApproval.value = ToolApproval(UUID.randomUUID().toString(), title, call.arguments, preview)
+        mutableApproval.value = ToolApproval(UUID.randomUUID().toString(), title, call.arguments, preview, call.name)
         try {
             deferred.await()
         } finally {
@@ -302,7 +302,8 @@ internal class AgentCoordinator(private val context: Context) {
                     val path = args.str("path") ?: error("Missing path")
                     val content = args.str("content") ?: error("Missing content")
                     val before = files.beforeWrite(path, content)
-                    val preview = if (before != null) "--- Previous: $path\n" + before.take(12_000) + "\n+++ Proposed: $path\n" + content.take(12_000) else null
+                    val preview = (if (before != null) "--- Previous: $path\n" + before.take(12_000) + "\n" else "") +
+                        "+++ Proposed: $path\n" + content.take(12_000)
                     if (confirm("Workspace · $path", call, preview)) {
                         val outcome = files.write(path, content, before)
                         recordRevision(path, before, content, revisionContext)
