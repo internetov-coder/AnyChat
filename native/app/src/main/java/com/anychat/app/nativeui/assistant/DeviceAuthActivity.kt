@@ -30,7 +30,7 @@ class DeviceAuthActivity : Activity() {
     }
 
     private fun confirm() {
-        if (Build.VERSION.SDK_INT < 28) {
+        if (Build.VERSION.SDK_INT < 29) {
             @Suppress("DEPRECATION")
             val unlock = getSystemService(KeyguardManager::class.java)?.createConfirmDeviceCredentialIntent(
                 getString(R.string.lock_auth_title), getString(R.string.lock_auth_subtitle),
@@ -41,7 +41,7 @@ class DeviceAuthActivity : Activity() {
         val builder = BiometricPrompt.Builder(this)
             .setTitle(getString(R.string.lock_auth_title))
             .setSubtitle(getString(R.string.lock_auth_subtitle))
-        if (Build.VERSION.SDK_INT >= 29) {
+        if (Build.VERSION.SDK_INT >= 30) {
             builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
         } else {
             @Suppress("DEPRECATION")

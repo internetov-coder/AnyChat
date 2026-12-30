@@ -1434,15 +1434,18 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun editMessage(turnId: Long, edited: String) {
         val config = provider.value ?: return
         val prompt = edited.trim()
-        val originId = selected.value ?: return
-        val owner = session(originId)
-        if (owner.busy.value || prompt.isBlank()) return
-        owner.queuePaused = false
-        owner.busy.value = true
-        markActive(owner)
-        val job = viewModelScope.launch {
+        if (prompt.isBlank()) return
+        viewModelScope.launch {
+            val source = dao.turn(turnId)?.takeIf { it.role == "user" } ?: return@launch
+            val originId = source.conversationId
+            if (dao.conversation(originId)?.trashedAt != null) return@launch
+            val owner = session(originId)
+            if (owner.busy.value) return@launch
+            owner.queuePaused = false
+            owner.busy.value = true
+            markActive(owner)
+            val job = viewModelScope.launch {
             try {
-                val source = dao.turn(turnId)?.takeIf { it.role == "user" && it.conversationId == originId } ?: return@launch
                 if (source.videoRequest && (!config.wireFormat.supportsVideoGeneration || config.videoModel.isBlank())) return@launch
                 if (source.imageRequest && !config.wireFormat.supportsImageGeneration) return@launch
                 if (!source.imageRequest && !source.videoRequest && config.model.isBlank()) return@launch
@@ -1455,6 +1458,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     dao.unlinkForkAnchorsAfter(originId, turnId)
                     dao.deleteTurnsAfter(originId, turnId)
                     dao.updateTurn(current.copy(content = prompt))
+                    dao.conversation(originId)?.let { chat ->
+                        dao.saveConversation(chat.copy(updatedAt = System.currentTimeMillis(), draft = chat.draft))
+                    }
                     val pending = Turn(conversationId = originId, role = "assistant", status = "streaming",
                         model = when { current.videoRequest -> config.videoModel.ifBlank { null }; current.imageRequest -> config.imageModel.ifBlank { null }; else -> config.model },
                         imageRequest = current.imageRequest, imageSize = current.imageSize,
@@ -1481,9 +1487,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             } catch (_: Exception) {
                 mutableNotice.value = WorkspaceNotice.SAVE_FAILED
             }
+            }
+            owner.generation = job
+            onGenerationComplete(owner, job)
         }
-        owner.generation = job
-        onGenerationComplete(owner, job)
     }
 
     fun forkMessage(turnId: Long, edited: String) {
@@ -1573,6 +1580,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         }
         owner.notificationRun = run
         refreshActiveResponseNotification()
+        owner.live.value = LiveTurn(pending.id)
         var collector = ResponseCollector(pending.id, owner.live, config.wireFormat)
         var activeAgent: PreparedAgent? = null
         var result = pending
@@ -1689,9 +1697,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     }
                 }
                 val searchAvailable = mediaToolsAvailable && agentPreferences.value.searchEnabled
+                val phoneAvailable = mediaToolsAvailable && agentPreferences.value.phoneControlEnabled
                 val appContext = getApplication<Application>()
-                val prepared = if (enabled || imageTool != null || videoTool != null || searchAvailable) agent.prepare(prompt, enabled && mediaToolsAvailable, profile, memoryRepository, imageTool, videoTool,
-                    mediaToolsAllowed = mediaToolsAvailable, revisionContext = AgentRevisionContext(pending.conversationId, pending.id),
+                val prepared = if (enabled || imageTool != null || videoTool != null || searchAvailable || phoneAvailable) agent.prepare(prompt, enabled && mediaToolsAvailable, profile, memoryRepository, imageTool, videoTool,
+                    mediaToolsAllowed = mediaToolsAvailable, phoneToolsAllowed = phoneAvailable, revisionContext = AgentRevisionContext(pending.conversationId, pending.id),
                     extraTools = buildChatTools(enabled && mediaToolsAvailable),
                     gate = { tool -> com.anychat.app.nativeui.assistant.AssistantLockGate.admit(appContext,
                         com.anychat.app.nativeui.assistant.AssistantInvocationStore.load(appContext).lockGuard, tool) }) else null
@@ -2413,7 +2422,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             text.append(update.text)
             reasoning.append(update.thinking)
             val now = SystemClock.elapsedRealtime()
-            if (now - lastPublish >= 35) {
+            if (!receivedOutput || lastPublish == 0L || now - lastPublish >= 16) {
                 flow.value = snapshot()
                 lastPublish = now
             }

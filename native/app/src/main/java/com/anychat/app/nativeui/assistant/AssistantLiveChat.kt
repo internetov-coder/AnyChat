@@ -105,6 +105,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -189,6 +190,7 @@ private fun AssistantOverlayContent(
     onBackHandler: ((() -> Boolean)?) -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val locale = LocalConfiguration.current.locales[0]
     val compact = invocation.layout == AssistantLayout.COMPACT
@@ -292,13 +294,13 @@ private fun AssistantOverlayContent(
                     delay(200)
                     val bytes = service.captureJpeg() ?: AssistantScreenContext.screenshotJpeg()
                     if (bytes == null || bytes.isEmpty()) {
-                        Toast.makeText(context, context.getString(R.string.overlay_screenshot_failed, "unsupported"), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, resources.getString(R.string.overlay_screenshot_failed, "unsupported"), Toast.LENGTH_SHORT).show()
                         return@launch
                     }
                     val file = saveCaptureBytes(context, bytes, "screenshot")
                     if (file != null) model.addAttachments(listOf(Uri.fromFile(file)))
                 } catch (failure: Exception) {
-                    Toast.makeText(context, context.getString(R.string.overlay_screenshot_failed, failure.message.orEmpty()), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, resources.getString(R.string.overlay_screenshot_failed, failure.message.orEmpty()), Toast.LENGTH_SHORT).show()
                 } finally {
                     capturing = false
                 }
