@@ -280,6 +280,11 @@
     <string name="phone_control_description">Читает активный экран и выполняет нажатия, свайпы и ввод текста по запросу ассистента. Работает только после явного включения пользователем.</string>
     <string name="phone_control_hint">Разрешить ассистенту читать активный экран и выполнять нажатия, свайпы и ввод текста.</string>
     <string name="phone_control_open_settings">Открыть настройки специальных возможностей</string>
+    <string name="phone_control_reconnect">Специальные возможности AnyChat включены, но служба не подключена. Выключите и снова включите службу.</string>
+    <string name="phone_confirm_actions">Подтверждать действия на телефоне</string>
+    <string name="phone_confirm_actions_hint">Спрашивать перед нажатиями, вводом текста, прокруткой и другими действиями.</string>
+    <string name="phone_auto_approve_apps">Автоматически разрешать запуск приложений</string>
+    <string name="phone_auto_approve_apps_hint">Открывать приложения по запросу ассистента без окна подтверждения.</string>
     <string name="phone_action_tap">Нажимаю</string>
     <string name="phone_action_type">Ввожу текст</string>
     <string name="phone_action_scroll">Прокручиваю экран</string>

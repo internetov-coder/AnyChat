@@ -49,9 +49,10 @@ internal fun AgentTimeline(steps: List<AgentStep>, active: Boolean) {
     if (steps.isEmpty()) return
     val checklist = remember(steps) { AgentChecklist.latest(steps) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        steps.forEach { step -> key(step.step) {
+        steps.forEachIndexed { index, step -> key(step.step) {
             var expanded by rememberSaveable { mutableStateOf(false) }
-            if (step.reasoning.isNotBlank()) Surface(onClick = { expanded = !expanded },
+            val previousReasoning = steps.getOrNull(index - 1)?.reasoning
+            if (step.reasoning.isNotBlank() && step.reasoning != previousReasoning) Surface(onClick = { expanded = !expanded },
                 color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(10.dp)) {
                     Text(stringResource(if (expanded) R.string.hide_reasoning else R.string.show_reasoning), style = MaterialTheme.typography.labelMedium)

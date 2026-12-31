@@ -84,6 +84,20 @@ internal class AgentCoordinator(private val context: Context) {
         dao.savePreferences(current.copy(phoneControlEnabled = enabled))
     }
 
+    suspend fun setPhoneApprovals(confirmPhoneActions: Boolean? = null, autoApproveOpenApp: Boolean? = null) {
+        val current = dao.preferences() ?: AgentPreferences()
+        dao.savePreferences(current.copy(
+            confirmPhoneActions = confirmPhoneActions ?: current.confirmPhoneActions,
+            autoApproveOpenApp = autoApproveOpenApp ?: current.autoApproveOpenApp,
+        ))
+    }
+
+    fun cancelApproval() {
+        confirmation?.complete(false)
+        confirmation = null
+        mutableApproval.value = null
+    }
+
     suspend fun configureLinux(distro: String, backend: String, shell: Boolean, rootShell: Boolean,
                                confirmShell: Boolean? = null, confirmRoot: Boolean? = null) {
         require(distro in setOf("alpine", "debian") && backend in setOf("proot", "chroot"))
@@ -214,6 +228,9 @@ internal class AgentCoordinator(private val context: Context) {
         mutableApproval.value = ToolApproval(UUID.randomUUID().toString(), title, call.arguments, preview, call.name)
         try {
             deferred.await()
+        } catch (cancelled: CancellationException) {
+            deferred.cancel()
+            throw cancelled
         } finally {
             confirmation = null
             mutableApproval.value = null
@@ -450,14 +467,14 @@ internal class AgentCoordinator(private val context: Context) {
         if ((toolsAllowed || phoneToolsAllowed) && settings.phoneControlEnabled) {
             val noArgsSchema = JsonParser.parseString("""{"type":"object","properties":{}}""").asJsonObject
             register(ToolDefinition("read_screen", "Read the text currently visible on the active phone screen. Use it when the user refers to what is on screen.", noArgsSchema)) { call, _ ->
-                ToolOutcome(call.id, call.name, PhoneAccessibilityService.currentScreen() ?: "Phone control is not enabled in Android accessibility settings")
+                ToolOutcome(call.id, call.name, PhoneAccessibilityService.currentScreen() ?: PhoneAccessibilityService.unavailableMessage(context), failed = PhoneAccessibilityService.currentService() == null)
             }
             register(ToolDefinition("phone_screen", "Inspect the active phone screen as a readable list of elements.", noArgsSchema)) { call, _ ->
-                ToolOutcome(call.id, call.name, PhoneAccessibilityService.currentScreen() ?: "Phone control is not enabled in Android accessibility settings")
+                ToolOutcome(call.id, call.name, PhoneAccessibilityService.currentScreen() ?: PhoneAccessibilityService.unavailableMessage(context), failed = PhoneAccessibilityService.currentService() == null)
             }
             register(ToolDefinition("phone_screenshot", "Take a screenshot of the active phone screen and show it to the user in the chat.", noArgsSchema)) { call, _ ->
                 val service = PhoneAccessibilityService.currentService()
-                if (service == null) ToolOutcome(call.id, call.name, "Phone control is not enabled in Android accessibility settings", failed = true)
+                if (service == null) ToolOutcome(call.id, call.name, PhoneAccessibilityService.unavailableMessage(context), failed = true)
                 else if (android.os.Build.VERSION.SDK_INT < 30) ToolOutcome(call.id, call.name, "Screenshots need Android 11 or newer", failed = true)
                 else {
                     val bytes = service.captureJpeg()
@@ -472,24 +489,28 @@ internal class AgentCoordinator(private val context: Context) {
                     }
                 }
             }
-            instructions += "\nPhone control: call phone_screen first to get numbered elements, then phone_action with element={number} or x/y. " +
+            instructions += "\nPhone control: to open an app, call phone_action with action=open_app once, then wait_for condition=app. " +
+                "Do not repeat the same launch. Call phone_screen only when you need numbered elements for a later tap or text entry. " +
                 "Use wait_for after anything that loads (condition: text_visible, text_gone, app, idle, screen_changed with timeout_ms) instead of guessing delays."
-            register(ToolDefinition("phone_action", "Perform a phone UI action on the active screen. Prefer element numbers from phone_screen over raw coordinates. Taps, typing, scrolling, swipes, key presses and opening apps require approval. read_screen, wait and wait_for do not. Actions: tap, long_press, double_tap, tap_at, type, scroll, swipe, press, open_app, wait, wait_for, read_screen. Use wait_for after loading screens.",
+            register(ToolDefinition("phone_action", "Perform a phone UI action on the active screen. Prefer element numbers from phone_screen over raw coordinates. After opening an app, wait for it and stop unless the user asked for more. Approval depends on the user's phone-control settings. read_screen, wait and wait_for do not need approval. Actions: tap, long_press, double_tap, tap_at, type, scroll, swipe, press, open_app, wait, wait_for, read_screen.",
                 JsonParser.parseString("""{"type":"object","properties":{"action":{"type":"string","enum":["tap","long_press","double_tap","tap_at","type","scroll","swipe","press","open_app","wait","wait_for","read_screen"]},"element":{"type":"integer","minimum":1,"maximum":500},"x":{"type":"number"},"y":{"type":"number"},"x1":{"type":"number"},"y1":{"type":"number"},"x2":{"type":"number"},"y2":{"type":"number"},"duration":{"type":"integer","minimum":20,"maximum":3000},"direction":{"type":"string","enum":["up","down","left","right"]},"text":{"type":"string","maxLength":4000},"submit":{"type":"boolean"},"key":{"type":"string","enum":["back","home","recents","notifications"]},"app":{"type":"string","maxLength":120},"ms":{"type":"integer","minimum":100,"maximum":10000},"condition":{"type":"string","enum":["text_visible","text_gone","app","idle","screen_changed"]},"timeout_ms":{"type":"integer","minimum":500,"maximum":120000},"say":{"type":"string","maxLength":160}},"required":["action"]}""").asJsonObject)) { call, args ->
                 val action = args.str("action").orEmpty()
                 val service = PhoneAccessibilityService.currentService()
-                val passive = action in setOf("read_screen", "wait", "wait_for")
-                if (service == null) ToolOutcome(call.id, call.name, "Phone control is not enabled in Android accessibility settings", failed = true)
-                else if (passive || confirm("Phone · $action", call, args.toString())) {
+                val needsApproval = PhoneControlPolicy.needsApproval(action, settings.confirmPhoneActions, settings.autoApproveOpenApp)
+                if (service == null) ToolOutcome(call.id, call.name, PhoneAccessibilityService.unavailableMessage(context), failed = true)
+                else if (!needsApproval || confirm("Phone · $action", call, args.toString())) {
                     val caption = args.str("say")?.takeIf { it.isNotBlank() } ?: phoneActionCaption(action)
                     if (!phoneUseActive) {
                         service.beginPhoneUse(caption)
                         phoneUseActive = true
                     } else service.updateCaption(caption)
-                    runCatching { service.perform(action, args) }.fold(
-                        { ToolOutcome(call.id, call.name, it) },
-                        { ToolOutcome(call.id, call.name, it.message ?: "Phone action failed", failed = true) },
-                    )
+                    try {
+                        ToolOutcome(call.id, call.name, service.perform(action, args))
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        ToolOutcome(call.id, call.name, failure.message ?: "Phone action failed", failed = true)
+                    }
                 } else ToolOutcome(call.id, call.name, "User declined phone action", failed = true)
             }
         }
@@ -615,7 +636,7 @@ internal class AgentCoordinator(private val context: Context) {
             }
         }, close = {
             clients.forEach { it.close() }
-            if (phoneUseActive) PhoneAccessibilityService.currentService()?.endPhoneUse()
+            if (phoneUseActive) runCatching { PhoneAccessibilityService.currentService()?.endPhoneUse() }
         })
     }
 

@@ -281,6 +281,11 @@
     <string name="phone_control_description">Reads the current screen and performs taps, swipes and text input requested by the assistant. Only active when explicitly enabled by the user.</string>
     <string name="phone_control_hint">Allow the assistant to read the active screen and perform taps, swipes and text input.</string>
     <string name="phone_control_open_settings">Open accessibility settings</string>
+    <string name="phone_control_reconnect">AnyChat accessibility is on but not connected. Turn the service off and on again.</string>
+    <string name="phone_confirm_actions">Confirm phone actions</string>
+    <string name="phone_confirm_actions_hint">Ask before taps, typing, scrolling and other phone actions.</string>
+    <string name="phone_auto_approve_apps">Auto-approve app launches</string>
+    <string name="phone_auto_approve_apps_hint">Open apps requested by the assistant without a confirmation dialog.</string>
     <string name="phone_action_tap">Tapping</string>
     <string name="phone_action_type">Typing</string>
     <string name="phone_action_scroll">Scrolling</string>

@@ -207,6 +207,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch { agent.setPhoneControl(enabled) }
     }
 
+    fun setPhoneApprovals(confirmPhoneActions: Boolean? = null, autoApproveOpenApp: Boolean? = null) {
+        viewModelScope.launch { agent.setPhoneApprovals(confirmPhoneActions, autoApproveOpenApp) }
+    }
+
     fun configureLinux(distro: String = agentPreferences.value.linuxDistro, backend: String = agentPreferences.value.linuxBackend,
         shell: Boolean = agentPreferences.value.shellEnabled, rootShell: Boolean = agentPreferences.value.rootShellEnabled,
         confirmShell: Boolean = agentPreferences.value.confirmShell, confirmRoot: Boolean = agentPreferences.value.confirmRoot) {
@@ -1853,7 +1857,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     collector = ResponseCollector(pending.id, owner.live, config.wireFormat, accumulated, lastRequestUsage, contextTrimmed)
                     owner.live.value = collector.snapshot()
                     val results = try {
-                        coroutineScope { calls.map { call -> async { prepared.execute(call) } }.awaitAll() }
+                        val phoneStep = calls.any { it.name == "read_screen" || it.name.startsWith("phone_") }
+                        if (phoneStep) calls.map { prepared.execute(it) }
+                        else coroutineScope { calls.map { call -> async { prepared.execute(call) } }.awaitAll() }
                     } catch (cancelled: CancellationException) {
                         withContext(NonCancellable) {
                             agent.dao.saveStep(record.copy(resultsJson = agent.saveResults(calls.map {
@@ -1894,7 +1900,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         } finally {
             ResponseNotifications.finish(getApplication<Application>(), run)
             if (owner.notificationRun === run) owner.notificationRun = null
-            activeAgent?.close?.invoke()
+            runCatching { activeAgent?.close?.invoke() }
             val snapshot = collector.snapshot()
             result = result.copy(
                 content = snapshot.text, reasoning = snapshot.reasoning, status = status,
@@ -1925,7 +1931,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun stop() { session().queuePaused = true; session().generation?.cancel() }
+    fun stop() {
+        session().queuePaused = true
+        agent.cancelApproval()
+        runCatching { com.anychat.app.nativeui.assistant.PhoneAccessibilityService.currentService()?.endPhoneUse() }
+        session().generation?.cancel()
+    }
 
     private fun buildChatTools(enabled: Boolean): List<AgentExtraTool> {
         if (!enabled) return emptyList()
@@ -2422,7 +2433,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             text.append(update.text)
             reasoning.append(update.thinking)
             val now = SystemClock.elapsedRealtime()
-            if (!receivedOutput || lastPublish == 0L || now - lastPublish >= 16) {
+            if (lastPublish == 0L || now - lastPublish >= 40) {
                 flow.value = snapshot()
                 lastPublish = now
             }
