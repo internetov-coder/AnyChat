@@ -326,6 +326,15 @@ interface ConversationDao {
     """)
     fun observeHistoryPreviews(term: String, pattern: String?): Flow<List<HistoryPreview>>
 
+    @Query("""
+        SELECT c.id AS conversationId,
+         (SELECT substr(t.content, 1, 240) FROM turns t WHERE t.conversationId = c.id
+          AND t.role IN ('user', 'assistant') AND t.content != '' ORDER BY t.id DESC LIMIT 1) AS preview,
+         NULL AS matchId
+         FROM conversations c
+    """)
+    fun observeHistoryPreviewSnippets(): Flow<List<HistoryPreview>>
+
     @Query("SELECT COUNT(*) FROM turns WHERE conversationId = :chatId AND id > :turnId")
     suspend fun turnsAfter(chatId: String, turnId: Long): Int
     @Query("SELECT id FROM turns WHERE conversationId = :chatId AND id > :turnId")

@@ -37,6 +37,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anychat.app.nativeui.data.Conversation
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
@@ -94,6 +95,8 @@ internal fun ConversationHeader(
     contextEstimate: ContextMeterValue?,
     live: StateFlow<LiveTurn?>?,
     draft: String,
+    draftFlow: StateFlow<String>? = null,
+    draftIncludedInEstimate: Boolean = true,
     privateChat: Boolean,
     videoInput: Boolean = false,
     canSwitchModel: Boolean,
@@ -106,7 +109,13 @@ internal fun ConversationHeader(
     privateToggleEnabled: Boolean = true,
 ) {
     val title = chat?.title ?: stringResource(if (privateChat) R.string.private_chat else R.string.new_chat)
-    val meter = contextEstimate?.let { currentContextMeter(it, live, draft) }
+    val collectedDraft = draftFlow?.collectAsStateWithLifecycle()?.value ?: draft
+    val draftTokens = remember(collectedDraft) { estimatedTokens(collectedDraft.toByteArray(Charsets.UTF_8).size.toLong()) }
+    val adjustedEstimate = contextEstimate?.let { estimate ->
+        if (draftIncludedInEstimate || live != null || draftTokens == 0L) estimate
+        else estimate.copy(tokens = safeTokenSum(estimate.tokens, draftTokens), estimated = true)
+    }
+    val meter = adjustedEstimate?.let { currentContextMeter(it, live, collectedDraft) }
     var showContext by rememberSaveable(chat?.id) { mutableStateOf(false) }
     val contextButton: @Composable () -> Unit = {
         if (meter != null && contextDisplay != ChatContextDisplay.MENU) {

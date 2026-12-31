@@ -46,8 +46,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.VideoView
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -137,7 +138,6 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val projectFilter by model.projectFilter.collectAsStateWithLifecycle()
     val profileId by model.activeProfileId.collectAsStateWithLifecycle()
     val historySearch by model.search.collectAsStateWithLifecycle()
-    val draft by model.draft.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val autoSpeech by model.voiceProviders.autoSpeech.collectAsStateWithLifecycle()
     var dictatedDraft by rememberSaveable { mutableStateOf<String?>(null) }
@@ -246,12 +246,26 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             null -> R.string.history_trashed_notice
         })
     }
-    LaunchedEffect(historyUndo, undoMessage) {
+    var screen by rememberSaveable { mutableStateOf("home") }
+    var chromeScreen by rememberSaveable { mutableStateOf(screen) }
+    LaunchedEffect(screen) {
+        if (chromeScreen == screen) return@LaunchedEffect
+        if (WorkspaceUiPolicy.chromeFollowsImmediately(screen)) chromeScreen = screen
+        else {
+            kotlinx.coroutines.delay(320)
+            chromeScreen = screen
+        }
+    }
+    LaunchedEffect(historyUndo, undoMessage, screen) {
         val action = historyUndo ?: return@LaunchedEffect
+        if (!WorkspaceUiPolicy.undoSnackbarVisible(screen)) {
+            snackbar.currentSnackbarData?.dismiss()
+            model.finishHistoryUndo(action, undo = false)
+            return@LaunchedEffect
+        }
         val result = snackbar.showSnackbar(undoMessage.orEmpty(), undoLabel, withDismissAction = true, duration = SnackbarDuration.Short)
         model.finishHistoryUndo(action, result == SnackbarResult.ActionPerformed)
     }
-    var screen by rememberSaveable { mutableStateOf("home") }
     var settingsQuery by rememberSaveable { mutableStateOf("") }
     var setupStep by rememberSaveable { mutableStateOf(SetupStep.WELCOME) }
     var setupDraft by rememberSaveable(stateSaver = SetupDraft.Saver) { mutableStateOf(SetupDraft()) }
@@ -281,10 +295,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val videoInput = videoMode && videoSupported
     val imageInput = provider?.wireFormat?.supportsImageGeneration == true && (imageMode || continuingImage && !textAfterImage) && !videoInput
     val tab = WorkspaceTab.entries.firstOrNull { it.route == screen }
-    val ime = WindowInsets.ime
-    val density = LocalDensity.current
-    val keyboardVisible by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
-    val showNavigation = tab != null && !keyboardVisible && markedChats.isEmpty()
+    val chromeTab = WorkspaceTab.entries.firstOrNull { it.route == chromeScreen }
+    val keyboardVisible = rememberKeyboardVisible()
+    val showNavigation = chromeTab != null && !keyboardVisible && markedChats.isEmpty()
     LaunchedEffect(providerListReady, setupFinished, screen, navigationRequest, incomingShare?.id) {
         if (providerListReady && !setupFinished && screen == "home" && navigationRequest == null && incomingShare == null) {
             if (model.providers.value.isEmpty()) screen = "setup" else appearanceModel.finishSetup()
@@ -392,7 +405,6 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         markdownExportId = null
     }
     val contextEstimate = provider?.let { currentProvider ->
-        val draftTokens = remember(draft) { estimatedTokens(draft.toByteArray(Charsets.UTF_8).size.toLong()) }
         val recent = turns.firstOrNull { !it.imageRequest }?.takeIf { it.role == "assistant" }
         val shouldUsePrevious = !busy && recent?.status == "complete" && recent?.contextSource == contextSource(currentProvider)
         val reported = recent?.contextTokens?.takeIf { shouldUsePrevious }
@@ -400,11 +412,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         val maxOutput = profiles.firstOrNull { it.id == profileId }?.maxOutputTokens
         val estimatedCapacity = estimatedTokens(contextByteBudget(currentProvider.contextLimit, maxOutput))
         val retainedEstimate = minOf(estimated, estimatedCapacity)
-        ContextMeterValue(safeTokenSum(reported ?: retainedEstimate, draftTokens), currentProvider.contextLimit,
-            reported == null || draftTokens > 0,
+        ContextMeterValue(reported ?: retainedEstimate, currentProvider.contextLimit,
+            reported == null,
             if (reported == null) estimated > estimatedCapacity else
                 recent?.contextTrimmed == true && recent.contextSource == contextSource(currentProvider))
     }
+    var composerFocus by remember { mutableIntStateOf(0) }
     LaunchedEffect(provider?.wireFormat, provider?.videoModel) {
         if (provider?.wireFormat?.supportsImageGeneration != true) imageMode = false
         if (provider?.wireFormat?.supportsVideoGeneration != true || provider?.videoModel.isNullOrBlank()) videoMode = false
@@ -524,13 +537,13 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             contentWindowInsets = if (screen == "chat" || screen == "private") {
                 ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
             } else ScaffoldDefaults.contentWindowInsets,
-            snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (showNavigation) WorkspaceNavigationClearance else 0.dp)) },
+            snackbarHost = { SnackbarHost(snackbar, Modifier.navigationBarsPadding().padding(bottom = if (showNavigation) WorkspaceNavigationClearance + 8.dp else 8.dp)) },
              topBar = {
-                  if (screen !in listOf("chat", "private", "profiles", "setup")) TopAppBar(
+                  if (chromeScreen !in listOf("chat", "private", "profiles", "setup")) TopAppBar(
                     title = {
-                          Text(if (screen == "home" && historySection == HistorySection.CHATS && folderFilter != null) {
+                          Text(if (chromeScreen == "home" && historySection == HistorySection.CHATS && folderFilter != null) {
                              folders.firstOrNull { it.id == folderFilter }?.name ?: stringResource(R.string.history_chats)
-                         } else stringResource(when (screen) {
+                         } else stringResource(when (chromeScreen) {
                              "home" -> historySection.label
                             "providers" -> R.string.provider_settings
                             "edit" -> if (editingProvider == null) R.string.add_provider else R.string.edit_provider
@@ -548,28 +561,28 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                              "playground" -> R.string.pebble_playground
                             "backup" -> R.string.backup_migration
                             else -> R.string.appearance
-                         }), fontSize = if (tab != null) MaterialTheme.typography.headlineSmall.fontSize else MaterialTheme.typography.titleLarge.fontSize)
+                         }), fontSize = if (chromeTab != null) MaterialTheme.typography.headlineSmall.fontSize else MaterialTheme.typography.titleLarge.fontSize)
                      },
                      navigationIcon = {
-                          if (screen == "home" && historySection == HistorySection.CHATS && folderFilter == null) {
+                          if (chromeScreen == "home" && historySection == HistorySection.CHATS && folderFilter == null) {
                               IconButton(onClick = { focus.clearFocus(); scope.launch { historyDrawer.open() } }) {
                                   Icon(Icons.Default.Menu, stringResource(R.string.history_menu))
                               }
-                          } else if (tab == null || screen == "home") {
-                              IconButton(onClick = { if (screen == "home") changeHistorySection(HistorySection.CHATS) else back() }) {
+                          } else if (chromeTab == null || chromeScreen == "home") {
+                              IconButton(onClick = { if (chromeScreen == "home") changeHistorySection(HistorySection.CHATS) else back() }) {
                                   Icon(Icons.Default.ArrowBack, stringResource(R.string.back))
                              }
                          }
                      },
                      actions = {
-                         if (screen == "home" && historySection == HistorySection.CHATS) {
+                         if (chromeScreen == "home" && historySection == HistorySection.CHATS) {
                              val defaultLabel = stringResource(R.string.profile_default_new_chat)
                              IconButton(onClick = { pickerForDefaultProfile = true; profilePicker = true }, enabled = !busy,
                                  modifier = Modifier.semantics { contentDescription = defaultLabel }) {
                                  AnyChatMark(40.dp, profile = profiles.firstOrNull { it.id == defaultProfileId })
                              }
                          }
-                         if (screen == "home" && historySection == HistorySection.TRASH && markedChats.isEmpty()) {
+                         if (chromeScreen == "home" && historySection == HistorySection.TRASH && markedChats.isEmpty()) {
                              val trashed = remember(conversations) { conversations.filter { it.trashedAt != null }.mapTo(linkedSetOf()) { it.id } }
                              TextButton(onClick = { deleteChats = trashed }, enabled = !busy && !importing && trashed.isNotEmpty()) {
                                  Text(stringResource(R.string.history_empty_trash))
@@ -580,7 +593,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             },
              bottomBar = {
                  if (screen == "chat") {
-                     Column(Modifier.imePadding().navigationBarsPadding()) {
+                     Column {
                      val pendingMessages = queuedMessages.filter { it.chatId == selected }
                      if (pendingMessages.isNotEmpty()) QueuedMessagesStrip(pendingMessages,
                          onEdit = { editingQueuedId = it.id }, onRemove = model::removeQueuedMessage, onResume = if (busy) null else model::resumeQueuedMessages)
@@ -590,8 +603,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                      agentMcpForm?.let { form -> key(form.id) {
                          AgentMcpFormCard(form) { model.answerAgentMcpForm(form.id, it) }
                      } }
-                     Composer(
-                         draft, model::updateDraft, busy, imageInput, { imageMode = it; textAfterImage = !it; freshImage = false }, imageSize, model::setImageSize,
+                     ChatComposer(
+                         model, busy, imageInput, { imageMode = it; textAfterImage = !it; freshImage = false }, imageSize, model::setImageSize,
                           provider, contextMeter = null, onConfigure = ::configureProvider,
                          liveContext = if (busy) model.live else null,
                         attachments = draftFiles, importingAttachments = importing,
@@ -627,9 +640,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          videoResolution = videoResolution, onVideoResolution = model::setVideoResolution,
                          onSelectVideoModel = { pickerForImages = false; pickerForVideo = true; picker = true },
                          onQueue = if (selected != null && !imageInput && !videoInput && draftFiles.isEmpty() && !importing && queuedMessages.size < 8) ({
-                            model.queueMessage(draft)
+                            model.queueMessage(model.draft.value)
                         }) else null,
+                         focusNonce = composerFocus,
                          onSend = {
+                             val draft = model.draft.value
                              if (busy) { requestedPlayback = false; model.stop() }
                              else if (model.send(draft, imageInput, encodePhotoOptions(PhotoOptions(imageSize, imageQuality, imageAspect, imageResolution)), freshImage,
                                      video = videoInput, videoSeconds = videoSeconds, videoAspect = videoAspect, videoResolution = videoResolution)) {
@@ -749,7 +764,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                              style = headerStyle, contextDisplay = contextDisplay, chat = current, modelLabel = displayedModel,
                              videoInput = videoInput,
                              contextEstimate = contextEstimate.takeIf { !imageInput && !videoInput }, live = model.live.takeIf { busy },
-                             draft = draft, privateChat = false, canSwitchModel = !busy && !importing,
+                             draft = "", draftFlow = model.draft, draftIncludedInEstimate = false, privateChat = false, canSwitchModel = !busy && !importing,
                              onBack = ::back, onPickModel = ::pickModel,
                              onTogglePrivate = if (selected == null && !importing) ({ openPrivateChat(returnToChat = true) }) else null,
                              privateToggleEnabled = !busy,
@@ -770,7 +785,10 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          )
                      }) { headerSpace ->
                          if (turns.isEmpty() && !busy) {
-                             ChatWelcome(providers.isEmpty(), draft.length, headerSpace, onConfigure = ::configureProvider, onPrompt = model::updateDraft)
+                             ChatWelcome(providers.isEmpty(), model, headerSpace, onConfigure = ::configureProvider, onPrompt = { prompt ->
+                                 model.updateDraft(prompt)
+                                 composerFocus += 1
+                             })
                          } else key(selected) {
                              ConversationContent(turns, busy, pageSize, model, filesByTurn, tracesByTurn, speech,
                                  profile = profiles.firstOrNull { it.id == profileId }, headerSpace = headerSpace, showTokenUsage = showTokenUsage,
@@ -780,11 +798,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                      }
                   }
                   }
-                   if (tab != null) AnimatedVisibility(showNavigation, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 10.dp),
+                   if (chromeTab != null) AnimatedVisibility(showNavigation, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 10.dp),
                        enter = fadeIn(tween(150)) + scaleIn(initialScale = .9f), exit = fadeOut(tween(110)) + scaleOut(targetScale = .92f)) {
-                       WorkspaceNavigation(selected = tab, expanded = toolbarExpanded, canCreate = !importing,
+                       WorkspaceNavigation(selected = chromeTab, expanded = toolbarExpanded, canCreate = !importing,
                            onSelect = { target ->
-                               if (target != tab) { settingsParent = false; navigate(target.route) }
+                               if (target != chromeTab) { settingsParent = false; navigate(target.route) }
                                else if (target == WorkspaceTab.CHATS) scope.launch { historyListState.animateScrollToItem(0) }
                            }, onNewChat = ::openNewChat)
                    }
@@ -792,14 +810,17 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     }
     }
     if (voicePanel) VoiceConversation(model, speech, turns, profiles.firstOrNull { it.id == profileId }) { voicePanel = false }
-    if (assistPanel) AssistantQuickSheet(
-        provider = provider, profile = profiles.firstOrNull { it.id == profileId }, draft = draft,
+    if (assistPanel) {
+    val assistDraft by model.draft.collectAsStateWithLifecycle()
+    AssistantQuickSheet(
+        provider = provider, profile = profiles.firstOrNull { it.id == profileId }, draft = assistDraft,
         busy = busy, canSend = !importing && draftFiles.isEmpty(), onDraft = model::updateDraft,
         onDismiss = { assistPanel = false }, onOpenChat = { assistPanel = false; navigate("chat") },
         onSend = {
-            if (model.send(draft, false, "")) { model.updateDraft(""); assistPanel = false; navigate("chat") }
+            if (model.send(model.draft.value, false, "")) { model.updateDraft(""); assistPanel = false; navigate("chat") }
         },
     )
+    }
     if (profilePicker) ChatProfilePicker(profiles, if (pickerForDefaultProfile) defaultProfileId else profileId, onDismiss = { profilePicker = false }, onChoose = { id ->
         profilePicker = false
         if (pickerForDefaultProfile) model.setDefaultProfile(id) else model.chooseProfile(id)
@@ -1011,7 +1032,8 @@ private fun ChatOptions(
 }
 
 @Composable
-private fun ChatWelcome(noProvider: Boolean, typedCharacters: Int, headerSpace: Dp, onConfigure: () -> Unit, onPrompt: (String) -> Unit) {
+private fun ChatWelcome(noProvider: Boolean, model: ConversationViewModel, headerSpace: Dp, onConfigure: () -> Unit, onPrompt: (String) -> Unit) {
+    val typedCharacters = model.draft.collectAsStateWithLifecycle().value.length
     val greeting = stringResource(when (rememberSaveable { java.time.LocalTime.now().hour }) {
         in 5..11 -> R.string.greeting_morning
         in 12..17 -> R.string.greeting_afternoon
@@ -1099,8 +1121,17 @@ internal fun Composer(
     videoResolution: String = "480p",
     onVideoResolution: ((String) -> Unit)? = null,
     onSelectVideoModel: (() -> Unit)? = null,
+    focusNonce: Int = 0,
 ) {
     var settingsMenu by remember { mutableStateOf(false) }
+    val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(focusNonce) {
+        if (focusNonce > 0) {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
     var choosing by remember { mutableStateOf<String?>(null) }
     val imageSupported = provider?.wireFormat?.supportsImageGeneration == true
     val videoCapable = provider != null && provider.wireFormat.supportsVideoGeneration && provider.videoModel.isNotBlank()
@@ -1237,7 +1268,9 @@ internal fun Composer(
                             onClick = { settingsMenu = false; onVoice() })
                     }
                 }
-                 BasicTextField(draft, onDraft, modifier = Modifier.weight(1f).contentReceiver(paste), maxLines = 5, readOnly = listening || transcribing,
+                 BasicTextField(draft, onDraft, modifier = Modifier.weight(1f).contentReceiver(paste)
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { if (it.isFocused) keyboard?.show() }, maxLines = 5, readOnly = listening || transcribing,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
                     decorationBox = { input ->
                         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
@@ -1310,6 +1343,55 @@ internal fun Composer(
             confirmButton = { TextButton(onClick = { choosing = null }) { Text(stringResource(R.string.close)) } },
         )
     }
+}
+
+@Composable
+private fun ChatComposer(
+    model: ConversationViewModel, busy: Boolean,
+    imageMode: Boolean, onImageMode: (Boolean) -> Unit, imageSize: String, onImageSize: (String) -> Unit,
+    provider: ProviderConfig?, contextMeter: ContextMeterValue?, onConfigure: () -> Unit, attachments: List<StoredAttachment>,
+    importingAttachments: Boolean, onAttach: () -> Unit, onRemoveAttachment: (String) -> Unit,
+    onVoice: () -> Unit, agentEnabled: Boolean, onAgent: (Boolean) -> Unit, onEffort: (String) -> Unit, onSend: () -> Unit,
+    agentAvailable: Boolean = true,
+    onSelectImageModel: () -> Unit = onConfigure,
+    onQueue: (() -> Unit)? = null,
+    autoImageReference: Boolean = false,
+    freshImage: Boolean = false,
+    onFreshImage: (() -> Unit)? = null,
+    availableSkills: List<Skill> = emptyList(),
+    onPasteAttachments: ((List<android.net.Uri>) -> Unit)? = null,
+    dictation: NativeSpeechInput? = null,
+    liveContext: kotlinx.coroutines.flow.StateFlow<LiveTurn?>? = null,
+    onPickProfile: (() -> Unit)? = null,
+    onOpenVoiceConversation: (() -> Unit)? = null,
+    imageQuality: String = "auto",
+    onImageQuality: ((String) -> Unit)? = null,
+    imageAspect: String = "auto",
+    onImageAspect: ((String) -> Unit)? = null,
+    imageResolution: String = "1k",
+    onImageResolution: ((String) -> Unit)? = null,
+    videoMode: Boolean = false,
+    videoSupported: Boolean = false,
+    onVideoMode: ((Boolean) -> Unit)? = null,
+    videoSeconds: Int = 8,
+    onVideoSeconds: ((Int) -> Unit)? = null,
+    videoAspect: String = "16:9",
+    onVideoAspect: ((String) -> Unit)? = null,
+    videoResolution: String = "480p",
+    onVideoResolution: ((String) -> Unit)? = null,
+    onSelectVideoModel: (() -> Unit)? = null,
+    focusNonce: Int = 0,
+) {
+    val draft by model.draft.collectAsStateWithLifecycle()
+    Composer(
+        draft, model::updateDraft, busy, imageMode, onImageMode, imageSize, onImageSize,
+        provider, contextMeter, onConfigure, attachments, importingAttachments, onAttach, onRemoveAttachment,
+        onVoice, agentEnabled, onAgent, onEffort, onSend, agentAvailable, onSelectImageModel, onQueue,
+        autoImageReference, freshImage, onFreshImage, availableSkills, onPasteAttachments, dictation, liveContext,
+        onPickProfile, onOpenVoiceConversation, imageQuality, onImageQuality, imageAspect, onImageAspect,
+        imageResolution, onImageResolution, videoMode, videoSupported, onVideoMode, videoSeconds, onVideoSeconds,
+        videoAspect, onVideoAspect, videoResolution, onVideoResolution, onSelectVideoModel, focusNonce,
+    )
 }
 
 private enum class ComposerAction { STOP, SEND, VOICE, FINISH_VOICE, TRANSCRIBING }

@@ -25,6 +25,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -37,6 +39,14 @@ import kotlin.math.abs
 
 private const val TAB_HOST = "workspace_tabs"
 internal val LocalWorkspaceHaptics = staticCompositionLocalOf { true }
+
+@Composable
+internal fun rememberKeyboardVisible(): Boolean {
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val visible by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    return visible
+}
 
 @Composable
 internal fun workspaceHaptic(): (HapticFeedbackType) -> Unit {
@@ -140,7 +150,7 @@ private fun WorkspacePager(selected: WorkspaceTab?, gestures: Boolean, onTabSwip
             }
         }
     }
-    HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = gestures, key = { tabs[it].route }) { content(tabs[it]) }
+    HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = gestures, beyondViewportPageCount = 0, key = { tabs[it].route }) { content(tabs[it]) }
 }
 
 @Composable
@@ -149,6 +159,7 @@ internal fun workspaceBackMotion(enabled: Boolean, onBack: () -> Unit): Modifier
     var edge by remember { mutableFloatStateOf(1f) }
     val settle = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    val latestBack by rememberUpdatedState(onBack)
     PredictiveBackHandler(enabled) { events ->
         try {
             events.collect {
@@ -156,7 +167,7 @@ internal fun workspaceBackMotion(enabled: Boolean, onBack: () -> Unit): Modifier
                 progress = it.progress
             }
             progress = 0f
-            onBack()
+            latestBack()
         } catch (cancelled: CancellationException) {
             val from = progress
             progress = 0f

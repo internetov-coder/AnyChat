@@ -405,7 +405,8 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         val pattern = term.takeIf { it.isNotEmpty() }?.let {
             "%" + it.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
         }
-        dao.observeHistoryPreviews(term, pattern).map { rows -> term to rows.associateBy { it.conversationId } }
+        val rows = if (pattern == null) dao.observeHistoryPreviewSnippets() else dao.observeHistoryPreviews(term, pattern)
+        rows.map { found -> term to found.associateBy { it.conversationId } }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "" to emptyMap())
     private val mutableDraft = MutableStateFlow(if (selected.value == null) prefs.getString("new_draft", "").orEmpty() else "")
     val draft = mutableDraft.asStateFlow()
@@ -1186,12 +1187,13 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     fun loadModels(force: Boolean = false) {
         val config = provider.value ?: return
-        catalogJob?.cancel()
         val cached = catalogCache[config.id]?.takeIf { catalogMatches(config, it.config) }
         if (!force && cached != null && SystemClock.elapsedRealtime() - cached.fetched < 5 * 60_000L) {
             mutableCatalog.value = CatalogState(models = cached.models, providerId = config.id)
             return
         }
+        if (WorkspaceUiPolicy.reuseCatalogLoad(force, catalogJob?.isActive == true, mutableCatalog.value.providerId, config.id)) return
+        catalogJob?.cancel()
         catalogJob = viewModelScope.launch {
             mutableCatalog.value = CatalogState(loading = true, models = cached?.models.orEmpty(), providerId = config.id)
             try {
@@ -1203,15 +1205,18 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     while (catalogCache.size > 8) catalogCache.remove(catalogCache.keys.first())
                     mutableCatalog.value = CatalogState(models = found, providerId = config.id)
                     val catalogModel = found.firstOrNull { it.id == current.model }
-                    if (catalogModel != null) dao.saveProvider(current.copy(
-                        reasoningSupported = catalogModel.reasoningSupport,
-                        toolCallsSupported = catalogModel.toolCalls,
-                        contextLimit = catalogModel.contextLimit ?: current.contextLimit,
-                        reasoningLevels = catalogModel.reasoningEfforts.joinToString(","),
-                        inputModalities = catalogModel.inputModalities?.joinToString(","),
-                        chatSupported = catalogModel.chatSupported,
-                        reasoningEffort = if (catalogModel.reasoningSupport == false || catalogModel.reasoningEfforts.isNotEmpty() && current.reasoningEffort !in catalogModel.reasoningEfforts) "" else current.reasoningEffort,
-                    ))
+                    if (catalogModel != null) {
+                        val updated = current.copy(
+                            reasoningSupported = catalogModel.reasoningSupport,
+                            toolCallsSupported = catalogModel.toolCalls,
+                            contextLimit = catalogModel.contextLimit ?: current.contextLimit,
+                            reasoningLevels = catalogModel.reasoningEfforts.joinToString(","),
+                            inputModalities = catalogModel.inputModalities?.joinToString(","),
+                            chatSupported = catalogModel.chatSupported,
+                            reasoningEffort = if (catalogModel.reasoningSupport == false || catalogModel.reasoningEfforts.isNotEmpty() && current.reasoningEffort !in catalogModel.reasoningEfforts) "" else current.reasoningEffort,
+                        )
+                        if (updated != current) dao.saveProvider(updated)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

@@ -37,9 +37,10 @@ class ProviderApi {
 
     suspend fun models(provider: ProviderConfig, key: String): List<CatalogModel> {
         val request = request(provider, key, endpoint(provider, "models"))
-        return execute(request, key, catalogClient) { response ->
-            ProviderProtocol.parseModels(response.bodyRequired().boundedBytes(4 * 1024 * 1024).toString(Charsets.UTF_8), provider.wireFormat)
+        val body = execute(request, key, catalogClient) { response ->
+            response.bodyRequired().boundedBytes(4 * 1024 * 1024).toString(Charsets.UTF_8)
         }
+        return withContext(Dispatchers.Default) { ProviderProtocol.parseModels(body, provider.wireFormat) }
     }
 
     internal suspend fun transcribe(provider: ProviderConfig, key: String, recording: File, language: String?): String {

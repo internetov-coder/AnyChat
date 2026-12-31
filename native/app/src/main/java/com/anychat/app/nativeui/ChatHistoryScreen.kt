@@ -272,7 +272,7 @@ internal fun ChatHistoryScreen(
                     val trash = { onTrash(setOf(chat.id)) }
                     val restore = { onRestore(setOf(chat.id)) }
                     SwipeHistoryRow(section, shape, startSwipe, endSwipe, enabled = !busy && marks.isEmpty(), onArchive = archive, onTrash = trash, onRestore = restore,
-                        modifier = Modifier.animateItem()) {
+                        ) {
                         HistoryChatRow(chat, enabled = true, actionsEnabled = !busy, section = section, running = chat.id in activeChats,
                             title = remember(chat.title, visibleQuery, colors.primary) { highlighted(chat.title, visibleQuery, colors.primary) },
                             preview = remember(preview, visibleQuery, colors.primary) { preview?.let { highlighted(it, visibleQuery, colors.primary) } },
