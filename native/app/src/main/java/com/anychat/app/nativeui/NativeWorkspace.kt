@@ -247,15 +247,6 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         })
     }
     var screen by rememberSaveable { mutableStateOf("home") }
-    var chromeScreen by rememberSaveable { mutableStateOf(screen) }
-    LaunchedEffect(screen) {
-        if (chromeScreen == screen) return@LaunchedEffect
-        if (WorkspaceUiPolicy.chromeFollowsImmediately(screen)) chromeScreen = screen
-        else {
-            kotlinx.coroutines.delay(320)
-            chromeScreen = screen
-        }
-    }
     LaunchedEffect(historyUndo, undoMessage, screen) {
         val action = historyUndo ?: return@LaunchedEffect
         if (!WorkspaceUiPolicy.undoSnackbarVisible(screen)) {
@@ -295,9 +286,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val videoInput = videoMode && videoSupported
     val imageInput = provider?.wireFormat?.supportsImageGeneration == true && (imageMode || continuingImage && !textAfterImage) && !videoInput
     val tab = WorkspaceTab.entries.firstOrNull { it.route == screen }
-    val chromeTab = WorkspaceTab.entries.firstOrNull { it.route == chromeScreen }
     val keyboardVisible = rememberKeyboardVisible()
-    val showNavigation = chromeTab != null && !keyboardVisible && markedChats.isEmpty()
+    val showNavigation = tab != null && !keyboardVisible && markedChats.isEmpty()
     LaunchedEffect(providerListReady, setupFinished, screen, navigationRequest, incomingShare?.id) {
         if (providerListReady && !setupFinished && screen == "home" && navigationRequest == null && incomingShare == null) {
             if (model.providers.value.isEmpty()) screen = "setup" else appearanceModel.finishSetup()
@@ -539,11 +529,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             } else ScaffoldDefaults.contentWindowInsets,
             snackbarHost = { SnackbarHost(snackbar, Modifier.navigationBarsPadding().padding(bottom = if (showNavigation) WorkspaceNavigationClearance + 8.dp else 8.dp)) },
              topBar = {
-                  if (chromeScreen !in listOf("chat", "private", "profiles", "setup")) TopAppBar(
+                  if (screen !in listOf("chat", "private", "profiles", "setup")) TopAppBar(
                     title = {
-                          Text(if (chromeScreen == "home" && historySection == HistorySection.CHATS && folderFilter != null) {
+                          Text(if (screen == "home" && historySection == HistorySection.CHATS && folderFilter != null) {
                              folders.firstOrNull { it.id == folderFilter }?.name ?: stringResource(R.string.history_chats)
-                         } else stringResource(when (chromeScreen) {
+                         } else stringResource(when (screen) {
                              "home" -> historySection.label
                             "providers" -> R.string.provider_settings
                             "edit" -> if (editingProvider == null) R.string.add_provider else R.string.edit_provider
@@ -561,28 +551,28 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                              "playground" -> R.string.pebble_playground
                             "backup" -> R.string.backup_migration
                             else -> R.string.appearance
-                         }), fontSize = if (chromeTab != null) MaterialTheme.typography.headlineSmall.fontSize else MaterialTheme.typography.titleLarge.fontSize)
+                         }), fontSize = if (tab != null) MaterialTheme.typography.headlineSmall.fontSize else MaterialTheme.typography.titleLarge.fontSize)
                      },
                      navigationIcon = {
-                          if (chromeScreen == "home" && historySection == HistorySection.CHATS && folderFilter == null) {
+                          if (screen == "home" && historySection == HistorySection.CHATS && folderFilter == null) {
                               IconButton(onClick = { focus.clearFocus(); scope.launch { historyDrawer.open() } }) {
                                   Icon(Icons.Default.Menu, stringResource(R.string.history_menu))
                               }
-                          } else if (chromeTab == null || chromeScreen == "home") {
-                              IconButton(onClick = { if (chromeScreen == "home") changeHistorySection(HistorySection.CHATS) else back() }) {
+                          } else if (tab == null || screen == "home") {
+                              IconButton(onClick = { if (screen == "home") changeHistorySection(HistorySection.CHATS) else back() }) {
                                   Icon(Icons.Default.ArrowBack, stringResource(R.string.back))
                              }
                          }
                      },
                      actions = {
-                         if (chromeScreen == "home" && historySection == HistorySection.CHATS) {
+                         if (screen == "home" && historySection == HistorySection.CHATS) {
                              val defaultLabel = stringResource(R.string.profile_default_new_chat)
                              IconButton(onClick = { pickerForDefaultProfile = true; profilePicker = true }, enabled = !busy,
                                  modifier = Modifier.semantics { contentDescription = defaultLabel }) {
                                  AnyChatMark(40.dp, profile = profiles.firstOrNull { it.id == defaultProfileId })
                              }
                          }
-                         if (chromeScreen == "home" && historySection == HistorySection.TRASH && markedChats.isEmpty()) {
+                         if (screen == "home" && historySection == HistorySection.TRASH && markedChats.isEmpty()) {
                              val trashed = remember(conversations) { conversations.filter { it.trashedAt != null }.mapTo(linkedSetOf()) { it.id } }
                              TextButton(onClick = { deleteChats = trashed }, enabled = !busy && !importing && trashed.isNotEmpty()) {
                                  Text(stringResource(R.string.history_empty_trash))
@@ -798,11 +788,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                      }
                   }
                   }
-                   if (chromeTab != null) AnimatedVisibility(showNavigation, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 10.dp),
+                   if (tab != null) AnimatedVisibility(showNavigation, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 10.dp),
                        enter = fadeIn(tween(150)) + scaleIn(initialScale = .9f), exit = fadeOut(tween(110)) + scaleOut(targetScale = .92f)) {
-                       WorkspaceNavigation(selected = chromeTab, expanded = toolbarExpanded, canCreate = !importing,
+                       WorkspaceNavigation(selected = tab, expanded = toolbarExpanded, canCreate = !importing,
                            onSelect = { target ->
-                               if (target != chromeTab) { settingsParent = false; navigate(target.route) }
+                               if (target != tab) { settingsParent = false; navigate(target.route) }
                                else if (target == WorkspaceTab.CHATS) scope.launch { historyListState.animateScrollToItem(0) }
                            }, onNewChat = ::openNewChat)
                    }

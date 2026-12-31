@@ -146,7 +146,7 @@ private fun AnyChatTheme(appearance: Appearance, content: @Composable () -> Unit
     }
     MaterialExpressiveTheme(
         colorScheme = colors,
-        motionScheme = MotionScheme.standard(),
+        motionScheme = MotionScheme.expressive(),
         shapes = Shapes(
             small = RoundedCornerShape(10.dp),
             medium = RoundedCornerShape(16.dp),

@@ -150,7 +150,7 @@ private fun WorkspacePager(selected: WorkspaceTab?, gestures: Boolean, onTabSwip
             }
         }
     }
-    HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = gestures, beyondViewportPageCount = 0, key = { tabs[it].route }) { content(tabs[it]) }
+    HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = gestures, key = { tabs[it].route }) { content(tabs[it]) }
 }
 
 @Composable
