@@ -496,7 +496,8 @@ internal class AgentCoordinator(private val context: Context) {
                 JsonParser.parseString("""{"type":"object","properties":{"action":{"type":"string","enum":["tap","long_press","double_tap","tap_at","type","scroll","swipe","press","open_app","wait","wait_for","read_screen"]},"element":{"type":"integer","minimum":1,"maximum":500},"x":{"type":"number"},"y":{"type":"number"},"x1":{"type":"number"},"y1":{"type":"number"},"x2":{"type":"number"},"y2":{"type":"number"},"duration":{"type":"integer","minimum":20,"maximum":3000},"direction":{"type":"string","enum":["up","down","left","right"]},"text":{"type":"string","maxLength":4000},"submit":{"type":"boolean"},"key":{"type":"string","enum":["back","home","recents","notifications"]},"app":{"type":"string","maxLength":120},"ms":{"type":"integer","minimum":100,"maximum":10000},"condition":{"type":"string","enum":["text_visible","text_gone","app","idle","screen_changed"]},"timeout_ms":{"type":"integer","minimum":500,"maximum":120000},"say":{"type":"string","maxLength":160}},"required":["action"]}""").asJsonObject)) { call, args ->
                 val action = args.str("action").orEmpty()
                 val service = PhoneAccessibilityService.currentService()
-                val needsApproval = PhoneControlPolicy.needsApproval(action, settings.confirmPhoneActions, settings.autoApproveOpenApp)
+                val phoneSettings = runCatching { dao.preferences() }.getOrNull() ?: settings
+                val needsApproval = PhoneControlPolicy.needsApproval(action, phoneSettings.confirmPhoneActions, phoneSettings.autoApproveOpenApp)
                 if (service == null) ToolOutcome(call.id, call.name, PhoneAccessibilityService.unavailableMessage(context), failed = true)
                 else if (!needsApproval || confirm("Phone · $action", call, args.toString())) {
                     val caption = args.str("say")?.takeIf { it.isNotBlank() } ?: phoneActionCaption(action)

@@ -51,6 +51,7 @@ import com.anychat.app.nativeui.data.AssistantProfile
 import com.anychat.app.nativeui.data.ChatProject
 import com.anychat.app.nativeui.data.ChatFolder
 import com.anychat.app.nativeui.data.Conversation
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -139,13 +140,15 @@ internal fun HomeHistoryDrawer(
 @Composable
 internal fun ChatHistoryScreen(
     model: ConversationViewModel, section: HistorySection, chats: List<Conversation>, projects: List<ChatProject>,
-    folders: List<ChatFolder>, folderFilter: String?, projectFilter: String?, query: String, state: LazyListState, marks: Set<String>, busy: Boolean, activeChat: String?, activeChats: Set<String> = emptySet(),
+    folders: List<ChatFolder>, folderFilter: String?, projectFilter: String?, state: LazyListState, marks: Set<String>, busy: Boolean, activeChat: String?, activeChats: Set<String> = emptySet(),
     bottomSpace: Dp, onQuery: (String) -> Unit, onFilter: (String?) -> Unit, onClear: () -> Unit,
     onSelectAll: (Set<String>) -> Unit, onToggle: (String) -> Unit, onOpen: (Conversation, Long?) -> Unit,
     onRename: (Conversation) -> Unit, onAssign: (Conversation) -> Unit, onExport: (Conversation, Boolean) -> Unit,
     onFolder: (String?) -> Unit, onManageFolders: () -> Unit, onMoveToFolder: (Set<String>) -> Unit,
     onArchive: (Set<String>) -> Unit, onTrash: (Set<String>) -> Unit, onRestore: (Set<String>) -> Unit, onDelete: (Set<String>) -> Unit,
 ) {
+    val query by model.search.collectAsStateWithLifecycle()
+    val listScope = rememberCoroutineScope()
     val (resolvedQuery, previews) = model.historyPreviews.collectAsStateWithLifecycle().value
     val startSwipe by model.startSwipe.collectAsStateWithLifecycle()
     val endSwipe by model.endSwipe.collectAsStateWithLifecycle()
@@ -177,7 +180,11 @@ internal fun ChatHistoryScreen(
     val dateFormat = remember(locale) { java.text.SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "MMMd"), locale) }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().imePadding()) {
-        TextField(query, onQuery, singleLine = true, placeholder = { Text(stringResource(R.string.search_history)) },
+        TextField(query, { next ->
+            val wasBlank = query.isBlank()
+            onQuery(next)
+            if (next.isBlank() != wasBlank) listScope.launch { state.scrollToItem(0) }
+        }, singleLine = true, placeholder = { Text(stringResource(R.string.search_history)) },
             leadingIcon = { Icon(Icons.Default.Search, null) },
             trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Close, stringResource(R.string.cancel)) } }) else null,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), shape = CircleShape,

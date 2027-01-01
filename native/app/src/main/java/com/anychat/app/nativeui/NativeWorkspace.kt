@@ -99,6 +99,8 @@ import com.anychat.app.nativeui.network.PhotoOptions
 import com.anychat.app.nativeui.network.encodePhotoOptions
 import com.anychat.app.nativeui.network.isGrokImageModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -137,7 +139,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val defaultProfileId by model.defaultProfileId.collectAsStateWithLifecycle()
     val projectFilter by model.projectFilter.collectAsStateWithLifecycle()
     val profileId by model.activeProfileId.collectAsStateWithLifecycle()
-    val historySearch by model.search.collectAsStateWithLifecycle()
+    val searchActive by remember(model) { model.search.map { it.isNotEmpty() }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(false)
     val context = LocalContext.current
     val autoSpeech by model.voiceProviders.autoSpeech.collectAsStateWithLifecycle()
     var dictatedDraft by rememberSaveable { mutableStateOf<String?>(null) }
@@ -180,8 +183,6 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val agentMcpForm by model.agentMcpForm.collectAsStateWithLifecycle()
     val queuedMessages by model.queuedMessages.collectAsStateWithLifecycle()
     var editingQueuedId by rememberSaveable { mutableStateOf<String?>(null) }
-    val agentSteps by model.agentSteps.collectAsStateWithLifecycle()
-    val tracesByTurn = remember(agentSteps, selected) { agentSteps.filter { it.conversationId == selected }.groupBy { it.turnId to it.variantIndex } }
     val loadedTurns by model.turns.collectAsStateWithLifecycle()
     val staged by model.stagedAttachments.collectAsStateWithLifecycle()
     val attached by model.conversationAttachments.collectAsStateWithLifecycle()
@@ -496,11 +497,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     fun fromHistoryDrawer(action: () -> Unit) {
         scope.launch { historyDrawer.close(); action() }
     }
-    val backMotion = workspaceBackMotion(!historyDrawer.isOpen && (screen != "home" || markedChats.isNotEmpty() || historySection != HistorySection.CHATS || historySearch.isNotEmpty() || folderFilter != null)) {
+    val backMotion = workspaceBackMotion(!historyDrawer.isOpen && (screen != "home" || markedChats.isNotEmpty() || historySection != HistorySection.CHATS || searchActive || folderFilter != null)) {
         when {
             screen != "home" -> back()
             markedChats.isNotEmpty() -> markedChats = emptySet()
-            historySearch.isNotEmpty() -> { focus.clearFocus(); model.searchHistory("") }
+            searchActive -> { focus.clearFocus(); model.searchHistory("") }
              else -> changeHistorySection(HistorySection.CHATS)
         }
     }
@@ -660,12 +661,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                           folders = folders, folderFilter = folderFilter,
                           onFolder = { markedChats = emptySet(); model.filterFolder(it); scope.launch { historyListState.scrollToItem(0) } },
                           onManageFolders = { settingsParent = false; navigate("folders") }, onMoveToFolder = { folderMoveIds = it },
-                         query = historySearch, state = historyListState, marks = markedChats, busy = busy || importing,
+                         state = historyListState, marks = markedChats, busy = busy || importing,
                          bottomSpace = if (showNavigation) WorkspaceNavigationClearance else 12.dp,
                          onQuery = { next ->
                              markedChats = emptySet()
                              model.searchHistory(next)
-                             if (next.isBlank() != historySearch.isBlank()) scope.launch { historyListState.scrollToItem(0) }
                          },
                          onFilter = { markedChats = emptySet(); model.filterProject(it); scope.launch { historyListState.scrollToItem(0) } },
                          onClear = { markedChats = emptySet() }, onSelectAll = { markedChats = it },
@@ -780,7 +780,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                                  composerFocus += 1
                              })
                          } else key(selected) {
-                             ConversationContent(turns, busy, pageSize, model, filesByTurn, tracesByTurn, speech,
+                             ConversationContent(turns, busy, pageSize, model, filesByTurn, speech,
                                  profile = profiles.firstOrNull { it.id == profileId }, headerSpace = headerSpace, showTokenUsage = showTokenUsage,
                                  searchTurn = pendingSearchTurn, onSearchTurnShown = { pendingSearchTurn = null },
                                  onStageImage = { path, edit -> imageMode = edit; textAfterImage = !edit; freshImage = false; model.stageGeneratedImage(path) })
@@ -849,7 +849,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             }, confirmButton = { Button(onClick = { accept(false) }, enabled = !busy && !privateBusy && !privateImporting && !importing) { Text(stringResource(R.string.share_add_to_draft)) } },
             dismissButton = { TextButton(onClick = { appearanceModel.dismissShare(share.id) }) { Text(stringResource(R.string.cancel)) } })
     }
-    approval?.let { request -> key(request.id) { ToolApprovalDialog(request) { model.approveTool(request.id, it) } } }
+    approval?.let { request -> key(request.id) {
+        ToolApprovalDialog(
+            approval = request,
+            onAlwaysAllow = if (request.tool == "phone_action") ({ model.approvePhoneToolAlways(request.id) }) else null,
+        ) { model.approveTool(request.id, it) }
+    } }
      if (picker) ModelPicker(model, onDismiss = { picker = false }, onAddProvider = { picker = false; configureProvider() }, applyToConversation = screen != "private",
          initialImageSelection = pickerForImages, initialVideoSelection = pickerForVideo)
      queuedMessages.firstOrNull { it.id == editingQueuedId && it.chatId == selected }?.let { message ->
@@ -1023,7 +1028,6 @@ private fun ChatOptions(
 
 @Composable
 private fun ChatWelcome(noProvider: Boolean, model: ConversationViewModel, headerSpace: Dp, onConfigure: () -> Unit, onPrompt: (String) -> Unit) {
-    val typedCharacters = model.draft.collectAsStateWithLifecycle().value.length
     val greeting = stringResource(when (rememberSaveable { java.time.LocalTime.now().hour }) {
         in 5..11 -> R.string.greeting_morning
         in 12..17 -> R.string.greeting_afternoon
@@ -1040,7 +1044,7 @@ private fun ChatWelcome(noProvider: Boolean, model: ConversationViewModel, heade
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        AnyChatMark(84.dp, lively = true, typedCharacters = typedCharacters)
+        WelcomeMark(model)
         Spacer(Modifier.height(18.dp))
         Text(stringResource(R.string.welcome_start), style = MaterialTheme.typography.headlineMedium,
             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
@@ -1073,6 +1077,13 @@ private fun ChatWelcome(noProvider: Boolean, model: ConversationViewModel, heade
             }
         }
     }
+}
+
+/** Watches the draft length alone so typing only redraws the mascot, not the welcome screen. */
+@Composable
+private fun WelcomeMark(model: ConversationViewModel) {
+    val typedCharacters = model.draft.collectAsStateWithLifecycle().value.length
+    AnyChatMark(84.dp, lively = true, typedCharacters = typedCharacters)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
@@ -1446,7 +1457,6 @@ internal fun sizeLabel(size: String): Int = when (size) {
 private fun ConversationContent(
     turns: List<Turn>, busy: Boolean, pageSize: Int, model: ConversationViewModel,
     filesByTurn: Map<Long?, List<StoredAttachment>>,
-    tracesByTurn: Map<Pair<Long, Int>, List<AgentStep>>,
     speech: SpeechOutput,
     profile: AssistantProfile?,
     headerSpace: Dp,
@@ -1454,6 +1464,8 @@ private fun ConversationContent(
     searchTurn: Long?, onSearchTurnShown: () -> Unit,
     onStageImage: (String, Boolean) -> Unit,
 ) {
+    val agentSteps by model.agentSteps.collectAsStateWithLifecycle()
+    val tracesByTurn = remember(agentSteps) { agentSteps.groupBy { it.turnId to it.variantIndex } }
     val state = rememberLazyListState()
     val newestId = turns.firstOrNull()?.id
     val searchIndex = remember(turns, searchTurn) { if (searchTurn == null) -1 else turns.indexOfFirst { it.id == searchTurn } }
@@ -1533,17 +1545,12 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
     val user = turn.role == "user"
     val context = LocalContext.current
     val speechUnavailable = stringResource(R.string.speech_unavailable)
-    val streamingTurn = turn.status == "streaming"
-    val isStreaming = streamingTurn && busy
-    val live = if (streamingTurn) model.live.collectAsStateWithLifecycle().value?.takeIf { it.id == turn.id } else null
-    val text = if (streamingTurn) live?.text ?: turn.content else turn.content
-    val reasoning = if (streamingTurn) live?.reasoning ?: turn.reasoning else turn.reasoning
+    val isStreaming = turn.status == "streaming" && busy
     val quoteMessage = {
         val source = turn.content.trim().take(4000).lineSequence().joinToString("\n") { "> $it" }
         val draft = model.draft.value
         model.updateDraft(if (draft.isBlank()) "$source\n\n" else "${draft.trimEnd()}\n\n$source\n\n")
     }
-    var expanded by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var rewinding by rememberSaveable { mutableStateOf(false) }
     var messageMenu by remember { mutableStateOf(false) }
@@ -1571,7 +1578,7 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
             }
             if (!busy) {
                 DropdownMenu(messageMenu, onDismissRequest = { messageMenu = false }) {
-                    if (text.isNotBlank()) {
+                    if (turn.content.isNotBlank()) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.copy_message)) }, onClick = { messageMenu = false; copyMessage() })
                         DropdownMenuItem(text = { Text(stringResource(R.string.quote_message)) }, onClick = { messageMenu = false; quoteMessage() })
                     }
@@ -1581,108 +1588,22 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
             }
             }
         } else {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                AnyChatMark(26.dp, profile = profile, working = isStreaming)
-            }
-            Spacer(Modifier.height(6.dp))
-            AgentTimeline(steps, isStreaming)
-            if (reasoning.isNotBlank()) {
-                Surface(
-                    onClick = { expanded = !expanded },
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.secondaryContainer,
-                                modifier = Modifier.size(30.dp)) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    if (isStreaming) LoadingIndicator(Modifier.size(18.dp))
-                                    else Icon(Icons.Default.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                                }
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(if (expanded) R.string.hide_reasoning else R.string.show_reasoning),
-                                    style = MaterialTheme.typography.labelLarge)
-                                val reasoningTokens = live?.usage?.reasoning ?: turn.reasoningTokens
-                                if (reasoningTokens > 0) Text(stringResource(R.string.reasoning_tokens, reasoningTokens),
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            val angle by animateFloatAsState(if (expanded) 180f else 0f, tween(180), label = "Reasoning arrow")
-                            Icon(Icons.Default.ArrowDropDown, null, Modifier.rotate(angle))
-                        }
-                        AnimatedVisibility(expanded, enter = expandVertically(tween(190)) + fadeIn(tween(150)),
-                            exit = shrinkVertically(tween(170)) + fadeOut(tween(110))) {
-                            Column(Modifier.padding(top = 8.dp)) { RichMarkdown(reasoning, isStreaming) }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-            AttachmentStrip(attachments)
-            if (text.isNotBlank()) FoldableContent(streaming = isStreaming) {
-                RichMarkdown(text, isStreaming, Modifier.padding(horizontal = 2.dp))
-            }
-            if (!isStreaming && steps.isNotEmpty()) AnswerSources(steps)
-            if (latest && !busy && turn.status == "complete") {
-                val suggestions = remember(steps) { suggestedReplies(steps) }
-                if (suggestions.isNotEmpty()) ReplySuggestions(suggestions) { choice ->
-                    model.updateDraft(listOf(model.draft.value, choice).filter(String::isNotBlank).joinToString("\n"))
-                }
-            }
-            turn.imagePath?.let { ImageResult(it, model, onEdit = { if (!busy) onStageImage(it, true) }, onUse = { if (!busy) onStageImage(it, false) }, enabled = !busy) }
-            turn.videoPath?.let { VideoResult(it, model) }
-            if (isStreaming && text.isBlank() && reasoning.isBlank() && steps.lastOrNull()?.resultsJson != "[]") {
-                Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LoadingIndicator(Modifier.size(32.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(when { turn.videoRequest -> R.string.video_generating; turn.imageRequest -> R.string.image_loading; else -> R.string.generating }), style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            if (turn.status == "stopped") {
-                Text(stringResource(R.string.message_stopped), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
-            }
-            if (turn.status == "failed") {
-                val code = turn.error?.substringBefore('|')
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(stringResource(when (code) {
-                            "429" -> R.string.rate_limited
-                            "503", "529" -> R.string.server_busy
-                            "network" -> R.string.network_failed
-                            "attachment_size" -> R.string.attachment_too_large
-                            "attachment_unsupported" -> R.string.attachment_unsupported
-                            else -> when { turn.videoRequest -> R.string.video_failed; turn.imageRequest -> R.string.image_failed; else -> R.string.request_failed }
-                        }), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.titleSmall)
-                        turn.error?.substringAfter('|', "")?.takeIf { it.isNotBlank() }?.let {
-                            Text(it, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-            val usage = live?.usage?.takeIf { turn.status == "streaming" }
-            val input = usage?.input ?: turn.inputTokens
-            val output = usage?.output ?: turn.outputTokens
-            val thinking = usage?.reasoning ?: turn.reasoningTokens
-            val cached = usage?.cached ?: turn.cachedTokens
+            AssistantTurnContent(turn, busy, isStreaming, latest, model, attachments, steps, profile, showTokenUsage, onStageImage)
+            val input = turn.inputTokens
+            val output = turn.outputTokens
+            val thinking = turn.reasoningTokens
+            val cached = turn.cachedTokens
             val hasUsage = input > 0 || output > 0 || thinking > 0 || cached > 0
-            if (showTokenUsage && hasUsage && !user) Text(
-                stringResource(R.string.token_usage_inline, input, output),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-            )
-            if (!busy && turn.status != "streaming" && (latest || text.isNotBlank() || turn.status == "failed" || turn.imagePath != null || turn.videoPath != null)) {
+            if (!busy && turn.status != "streaming" && (latest || turn.content.isNotBlank() || turn.status == "failed" || turn.imagePath != null || turn.videoPath != null)) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    if (text.isNotBlank()) IconButton(onClick = {
+                    if (turn.content.isNotBlank()) IconButton(onClick = {
                         if (speech.playing == turn.id) speech.stop()
-                         else if (!speech.speak(turn.id, text, voice = profile?.speechVoice)) Toast.makeText(context, speechUnavailable, Toast.LENGTH_SHORT).show()
+                         else if (!speech.speak(turn.id, turn.content, voice = profile?.speechVoice)) Toast.makeText(context, speechUnavailable, Toast.LENGTH_SHORT).show()
                     }, modifier = Modifier.size(40.dp)) {
                         Icon(if (speech.playing == turn.id) Icons.Default.Close else Icons.Default.PlayArrow,
                             stringResource(if (speech.playing == turn.id) R.string.stop_speaking else R.string.speak_message), Modifier.size(19.dp))
                     }
-                    if (text.isNotBlank()) {
+                    if (turn.content.isNotBlank()) {
                         IconButton(onClick = copyMessage, modifier = Modifier.size(40.dp)) { Icon(painterResource(R.drawable.ic_content_copy), stringResource(R.string.copy_message), Modifier.size(19.dp)) }
                     }
                     if (latest && turn.variantCount > 1) {
@@ -1702,7 +1623,7 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
                             Icon(Icons.Default.MoreVert, stringResource(R.string.message_actions), Modifier.size(18.dp))
                         }
                         DropdownMenu(messageMenu, onDismissRequest = { messageMenu = false }) {
-                            if (text.isNotBlank()) {
+                            if (turn.content.isNotBlank()) {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.quote_message)) }, onClick = { messageMenu = false; quoteMessage() })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.share_message)) }, onClick = { messageMenu = false; shareMessage() })
                             }
@@ -1733,6 +1654,113 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
             Text(stringResource(R.string.rewind_chat), color = MaterialTheme.colorScheme.error)
         } }, dismissButton = { TextButton(onClick = { rewinding = false }) { Text(stringResource(R.string.cancel)) } })
 
+}
+
+/** Reads the streaming tick only here, so token updates do not recompose the whole chat row. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AssistantTurnContent(
+    turn: Turn, busy: Boolean, isStreaming: Boolean, latest: Boolean, model: ConversationViewModel,
+    attachments: List<StoredAttachment>, steps: List<AgentStep>, profile: AssistantProfile?,
+    showTokenUsage: Boolean, onStageImage: (String, Boolean) -> Unit,
+) {
+    val streamingTurn = turn.status == "streaming"
+    val live = if (streamingTurn) model.live.collectAsStateWithLifecycle().value?.takeIf { it.id == turn.id } else null
+    val text = if (streamingTurn) live?.text ?: turn.content else turn.content
+    val reasoning = if (streamingTurn) live?.reasoning ?: turn.reasoning else turn.reasoning
+    var expanded by rememberSaveable(turn.id) { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        AnyChatMark(26.dp, profile = profile, working = isStreaming)
+    }
+    Spacer(Modifier.height(6.dp))
+    AgentTimeline(steps, isStreaming)
+    if (reasoning.isNotBlank()) {
+        Surface(
+            onClick = { expanded = !expanded },
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.size(30.dp)) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (isStreaming) LoadingIndicator(Modifier.size(18.dp))
+                            else Icon(Icons.Default.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(if (expanded) R.string.hide_reasoning else R.string.show_reasoning),
+                            style = MaterialTheme.typography.labelLarge)
+                        val reasoningTokens = live?.usage?.reasoning ?: turn.reasoningTokens
+                        if (reasoningTokens > 0) Text(stringResource(R.string.reasoning_tokens, reasoningTokens),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    val angle by animateFloatAsState(if (expanded) 180f else 0f, tween(180), label = "Reasoning arrow")
+                    Icon(Icons.Default.ArrowDropDown, null, Modifier.rotate(angle))
+                }
+                AnimatedVisibility(expanded, enter = expandVertically(tween(190)) + fadeIn(tween(150)),
+                    exit = shrinkVertically(tween(170)) + fadeOut(tween(110))) {
+                    Column(Modifier.padding(top = 8.dp)) { RichMarkdown(reasoning, isStreaming) }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+    AttachmentStrip(attachments)
+    if (text.isNotBlank()) FoldableContent(streaming = isStreaming) {
+        RichMarkdown(text, isStreaming, Modifier.padding(horizontal = 2.dp))
+    }
+    if (!isStreaming && steps.isNotEmpty()) AnswerSources(steps)
+    if (latest && !busy && turn.status == "complete") {
+        val suggestions = remember(steps) { suggestedReplies(steps) }
+        if (suggestions.isNotEmpty()) ReplySuggestions(suggestions) { choice ->
+            model.updateDraft(listOf(model.draft.value, choice).filter(String::isNotBlank).joinToString("\n"))
+        }
+    }
+    turn.imagePath?.let { ImageResult(it, model, onEdit = { if (!busy) onStageImage(it, true) }, onUse = { if (!busy) onStageImage(it, false) }, enabled = !busy) }
+    turn.videoPath?.let { VideoResult(it, model) }
+    if (isStreaming && text.isBlank() && reasoning.isBlank() && steps.lastOrNull()?.resultsJson != "[]") {
+        Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            LoadingIndicator(Modifier.size(32.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(when { turn.videoRequest -> R.string.video_generating; turn.imageRequest -> R.string.image_loading; else -> R.string.generating }), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    if (turn.status == "stopped") {
+        Text(stringResource(R.string.message_stopped), style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+    }
+    if (turn.status == "failed") {
+        val code = turn.error?.substringBefore('|')
+        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                Text(stringResource(when (code) {
+                    "429" -> R.string.rate_limited
+                    "503", "529" -> R.string.server_busy
+                    "network" -> R.string.network_failed
+                    "attachment_size" -> R.string.attachment_too_large
+                    "attachment_unsupported" -> R.string.attachment_unsupported
+                    else -> when { turn.videoRequest -> R.string.video_failed; turn.imageRequest -> R.string.image_failed; else -> R.string.request_failed }
+                }), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.titleSmall)
+                turn.error?.substringAfter('|', "")?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+    val usage = live?.usage?.takeIf { turn.status == "streaming" }
+    val input = usage?.input ?: turn.inputTokens
+    val output = usage?.output ?: turn.outputTokens
+    val thinking = usage?.reasoning ?: turn.reasoningTokens
+    val cached = usage?.cached ?: turn.cachedTokens
+    val hasUsage = input > 0 || output > 0 || thinking > 0 || cached > 0
+    if (showTokenUsage && hasUsage) Text(
+        stringResource(R.string.token_usage_inline, input, output),
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+    )
 }
 
 @Composable

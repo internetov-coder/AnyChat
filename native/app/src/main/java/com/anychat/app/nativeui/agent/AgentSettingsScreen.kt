@@ -162,15 +162,9 @@ private fun AgentSettingsOverview(model: ConversationViewModel, onOpen: (String)
             }
             if (preferences.phoneControlEnabled) {
                 HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
-                AgentSwitchRow(Icons.Default.Check, stringResource(R.string.phone_confirm_actions),
-                    stringResource(R.string.phone_confirm_actions_hint), preferences.confirmPhoneActions) {
-                    model.setPhoneApprovals(confirmPhoneActions = it)
-                }
-                HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
-                AgentSwitchRow(Icons.Default.PlayArrow, stringResource(R.string.phone_auto_approve_apps),
-                    stringResource(R.string.phone_auto_approve_apps_hint), preferences.autoApproveOpenApp,
-                    enabled = preferences.confirmPhoneActions) {
-                    model.setPhoneApprovals(autoApproveOpenApp = it)
+                AgentSwitchRow(Icons.Default.Check, stringResource(R.string.phone_auto_approve_all),
+                    stringResource(R.string.phone_auto_approve_all_hint), !preferences.confirmPhoneActions) { auto ->
+                    model.setPhoneApprovals(confirmPhoneActions = !auto, autoApproveOpenApp = false)
                 }
             }
         }

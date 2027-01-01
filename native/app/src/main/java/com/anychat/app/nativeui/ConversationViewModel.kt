@@ -275,6 +275,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun approveTool(id: String, approved: Boolean) = agent.respondToApproval(id, approved)
+    fun approvePhoneToolAlways(id: String) {
+        viewModelScope.launch {
+            agent.setPhoneApprovals(confirmPhoneActions = false, autoApproveOpenApp = false)
+            agent.respondToApproval(id, true)
+        }
+    }
     fun setAgentWorkspace(uri: Uri?) {
         viewModelScope.launch {
             val resolver = getApplication<Application>().contentResolver

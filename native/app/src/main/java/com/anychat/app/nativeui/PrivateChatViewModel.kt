@@ -258,7 +258,7 @@ internal class PrivateChatViewModel(application: Application) : AndroidViewModel
                         if (update.text.length + update.thinking.length > remaining) throw ProviderFailure(detail = "Response exceeds size limit")
                         text.append(update.text); reasoning.append(update.thinking)
                         val now = SystemClock.elapsedRealtime()
-                        if ((published == 0L || now - published >= 16) && session == id) {
+                        if ((published == 0L || now - published >= 40) && session == id) {
                             mutableLive.value = result.copy(content = text.toString(), reasoning = reasoning.toString(), usage = usage, source = contextSource(config))
                             published = now
                         }
