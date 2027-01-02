@@ -398,7 +398,7 @@ internal fun AgentQuestionCard(question: AgentQuestion, onAnswer: (Int?) -> Unit
 }
 
 @Composable
-internal fun ToolApprovalDialog(approval: ToolApproval, onDecision: (Boolean) -> Unit) {
+internal fun ToolApprovalDialog(approval: ToolApproval, onAlwaysAllow: (() -> Unit)? = null, onDecision: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val root = approval.tool == "run_root_shell" || approval.title.startsWith("ROOT")
     val shell = approval.tool == "run_shell" || root
@@ -463,7 +463,14 @@ internal fun ToolApprovalDialog(approval: ToolApproval, onDecision: (Boolean) ->
                 }
             }
         },
-        confirmButton = { Button(onClick = { onDecision(true) }) { Text(stringResource(R.string.approve_tool)) } },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (onAlwaysAllow != null) {
+                    TextButton(onClick = onAlwaysAllow) { Text(stringResource(R.string.phone_always_allow)) }
+                }
+                Button(onClick = { onDecision(true) }) { Text(stringResource(R.string.approve_tool)) }
+            }
+        },
         dismissButton = { TextButton(onClick = { onDecision(false) }) { Text(stringResource(R.string.cancel)) } },
     )
 }

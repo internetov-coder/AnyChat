@@ -107,6 +107,51 @@ class ProviderApiTest {
         }
     }
 
+    @Test fun streamsTokensWhenGatewayLabelsSseAsJson() = runBlocking {
+        val firstToken = java.util.concurrent.CountDownLatch(1)
+        java.net.ServerSocket(0).use { serverSocket ->
+            val worker = kotlin.concurrent.thread(name = "sse-json-gateway") {
+                serverSocket.accept().use { socket ->
+                    val input = socket.getInputStream()
+                    val header = StringBuilder()
+                    while (!header.endsWith("\r\n\r\n")) {
+                        val next = input.read()
+                        if (next < 0) return@use
+                        header.append(next.toChar())
+                    }
+                    val length = Regex("Content-Length:\\s*(\\d+)", RegexOption.IGNORE_CASE)
+                        .find(header)?.groupValues?.get(1)?.toInt() ?: 0
+                    repeat(length) { if (input.read() < 0) return@use }
+                    val output = socket.getOutputStream()
+                    fun writeChunk(text: String) {
+                        val bytes = text.toByteArray()
+                        output.write("${bytes.size.toString(16)}\r\n".toByteArray())
+                        output.write(bytes)
+                        output.write("\r\n".toByteArray())
+                        output.flush()
+                    }
+                    output.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n".toByteArray())
+                    output.flush()
+                    writeChunk("data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n")
+                    check(firstToken.await(3, TimeUnit.SECONDS)) { "Client buffered the SSE body instead of emitting the first token" }
+                    writeChunk("data: {\"choices\":[{\"delta\":{\"content\":\"lo\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+                    output.write("0\r\n\r\n".toByteArray())
+                    output.flush()
+                }
+            }
+            val config = ProviderConfig(name = "Fixture", baseUrl = "http://127.0.0.1:${serverSocket.localPort}/v1", model = "sample", format = "OPENAI", userAgent = "AnyChat-test")
+            val updates = mutableListOf<String>()
+            ProviderApi().chat(config, "fixture-key", listOf(PromptMessage("user", "Hi"))) { update ->
+                if (update.text.isNotEmpty()) {
+                    updates += update.text
+                    firstToken.countDown()
+                }
+            }
+            worker.join(3_000)
+            assertEquals(listOf("Hel", "lo"), updates)
+        }
+    }
+
     @Test fun retriesUnsupportedStreamOptionsOnlyBeforeReceivingText() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Unsupported stream_options"}}"""))

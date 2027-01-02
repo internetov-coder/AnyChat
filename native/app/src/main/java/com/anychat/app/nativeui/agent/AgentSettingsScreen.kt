@@ -104,7 +104,11 @@ private fun AgentSettingsOverview(model: ConversationViewModel, onOpen: (String)
     val skillsSummary = stringResource(R.string.agent_skills_summary, enabledSkills, skills.size)
     val context = LocalContext.current
     var accessibilityActive by remember { mutableStateOf(PhoneAccessibilityService.isEnabled(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { accessibilityActive = PhoneAccessibilityService.isEnabled(context) }
+    var accessibilityConnected by remember { mutableStateOf(PhoneAccessibilityService.isConnected()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        accessibilityActive = PhoneAccessibilityService.isEnabled(context)
+        accessibilityConnected = PhoneAccessibilityService.isConnected()
+    }
     var rootWarning by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -148,6 +152,20 @@ private fun AgentSettingsOverview(model: ConversationViewModel, onOpen: (String)
                 TextButton(onClick = {
                     runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }, modifier = Modifier.padding(horizontal = 10.dp)) { Text(stringResource(R.string.phone_control_open_settings)) }
+            }
+            if (preferences.phoneControlEnabled && accessibilityActive && !accessibilityConnected) {
+                Text(stringResource(R.string.phone_control_reconnect), Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }, modifier = Modifier.padding(horizontal = 10.dp)) { Text(stringResource(R.string.phone_control_open_settings)) }
+            }
+            if (preferences.phoneControlEnabled) {
+                HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+                AgentSwitchRow(Icons.Default.Check, stringResource(R.string.phone_auto_approve_all),
+                    stringResource(R.string.phone_auto_approve_all_hint), !preferences.confirmPhoneActions) { auto ->
+                    model.setPhoneApprovals(confirmPhoneActions = !auto, autoApproveOpenApp = false)
+                }
             }
         }
         Text(stringResource(R.string.agent_extensions), Modifier.padding(start = 12.dp, top = 14.dp, bottom = 6.dp),

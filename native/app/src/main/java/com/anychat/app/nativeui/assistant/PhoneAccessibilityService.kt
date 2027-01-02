@@ -14,6 +14,8 @@ import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.Display
@@ -53,6 +55,9 @@ class PhoneAccessibilityService : AccessibilityService() {
     private var lastElements: List<Element> = emptyList()
     private val lastNodes = mutableMapOf<Int, AccessibilityNodeInfo>()
     private var lastFingerprint: String = ""
+    private val screenLock = Any()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val refreshTask = Runnable { runCatching { refreshScreen() } }
     @Volatile private var stopRequested = false
     private var onStopCallback: (() -> Unit)? = null
 
@@ -70,23 +75,35 @@ class PhoneAccessibilityService : AccessibilityService() {
         refreshScreen()
     }
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        runCatching { removeOverlay() }
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
-        removeOverlay()
-        if (instance === this) instance = null
+        runCatching { shutdown() }
         super.onDestroy()
     }
 
     override fun onInterrupt() = Unit
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val type = event?.eventType ?: return
-        if (type in setOf(
-                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
-                AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
-                AccessibilityEvent.TYPE_VIEW_FOCUSED,
-                AccessibilityEvent.TYPE_VIEW_SCROLLED,
-            )) refreshScreen()
+        runCatching {
+            if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                mainHandler.removeCallbacks(refreshTask)
+                mainHandler.postDelayed(refreshTask, 160)
+            }
+        }
+    }
+
+    private fun shutdown() {
+        mainHandler.removeCallbacks(refreshTask)
+        removeOverlay()
+        synchronized(screenLock) {
+            lastNodes.clear()
+            lastElements = emptyList()
+        }
+        if (instance === this) instance = null
     }
 
     private fun frontRoot(): AccessibilityNodeInfo? {
@@ -103,19 +120,23 @@ class PhoneAccessibilityService : AccessibilityService() {
     }
 
     private fun refreshScreen() {
-        val root = frontRoot() ?: return
-        val elements = mutableListOf<Element>()
-        val nodes = mutableMapOf<Int, AccessibilityNodeInfo>()
-        collect(root, elements, nodes, 0)
-        lastElements = elements
-        lastNodes.clear()
-        lastNodes.putAll(nodes)
-        lastPackage = root.packageName?.toString().orEmpty()
-        lastText = elements.joinToString("\n") { line(it) }.take(8000)
-        lastFingerprint = buildString {
-            append(lastPackage).append('|')
-            elements.forEach { append(it.label).append('@').append(it.bounds.flattenToString()).append(';') }
-        }.hashCode().toString()
+        runCatching {
+            synchronized(screenLock) {
+                val root = frontRoot() ?: return
+                val elements = mutableListOf<Element>()
+                val nodes = mutableMapOf<Int, AccessibilityNodeInfo>()
+                collect(root, elements, nodes, 0)
+                lastNodes.clear()
+                lastElements = elements
+                lastNodes.putAll(nodes)
+                lastPackage = root.packageName?.toString().orEmpty()
+                lastText = elements.joinToString("\n") { line(it) }.take(8000)
+                lastFingerprint = buildString {
+                    append(lastPackage).append('|')
+                    elements.forEach { append(it.label).append('@').append(it.bounds.flattenToString()).append(';') }
+                }.hashCode().toString()
+            }
+        }
     }
 
     private fun collect(node: AccessibilityNodeInfo, out: MutableList<Element>, nodes: MutableMap<Int, AccessibilityNodeInfo>, depth: Int) {
@@ -177,9 +198,10 @@ class PhoneAccessibilityService : AccessibilityService() {
             if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) add("the phone is locked")
             if (windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }) add("the keyboard is open")
         }.joinToString(", ")
-        val content = if (lastElements.isEmpty()) "(no readable elements on screen)" else lastElements.joinToString("\n") { line(it) }
+        val snapshot = synchronized(screenLock) { lastPackage to lastElements }
+        val content = if (snapshot.second.isEmpty()) "(no readable elements on screen)" else snapshot.second.joinToString("\n") { line(it) }
         return buildString {
-            append("App: ").append(lastPackage.ifBlank { "unknown" }).append('\n')
+            append("App: ").append(snapshot.first.ifBlank { "unknown" }).append('\n')
             if (state.isNotBlank()) append("State: ").append(state).append('\n')
             append("Screen ").append(resources.displayMetrics.widthPixels).append('x').append(resources.displayMetrics.heightPixels).append('\n')
             append(content)
@@ -223,20 +245,37 @@ class PhoneAccessibilityService : AccessibilityService() {
     // ---- phone use overlay ----
 
     fun beginPhoneUse(caption: String, onStop: (() -> Unit)? = null) {
-        stopRequested = false
-        onStopCallback = onStop
-        ensureOverlay()
-        updateCaption(caption)
+        onMain {
+            stopRequested = false
+            onStopCallback = onStop
+            ensureOverlay()
+            updateCaption(caption)
+        }
     }
 
     fun updateCaption(caption: String) {
-        overlayCaption?.text = caption.take(140)
+        onMain { overlayCaption?.text = caption.take(140) }
     }
 
     fun endPhoneUse() {
-        stopRequested = false
-        onStopCallback = null
-        removeOverlay()
+        onMain {
+            stopRequested = false
+            onStopCallback = null
+            removeOverlay()
+        }
+    }
+
+    private fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runCatching(block)
+            return
+        }
+        val done = java.util.concurrent.CountDownLatch(1)
+        mainHandler.post {
+            runCatching(block)
+            done.countDown()
+        }
+        runCatching { done.await(2, java.util.concurrent.TimeUnit.SECONDS) }
     }
 
     fun stopRequested(): Boolean = stopRequested
@@ -245,7 +284,7 @@ class PhoneAccessibilityService : AccessibilityService() {
 
     private fun requestStop() {
         stopRequested = true
-        updateCaption("Остановка…")
+        updateCaption(getString(R.string.phone_action_stopping))
         onStopCallback?.invoke()
     }
 
@@ -324,10 +363,12 @@ class PhoneAccessibilityService : AccessibilityService() {
     }
 
     private fun showCursor(x: Float, y: Float) {
-        val view = cursorView ?: return
-        val params = cursorParams ?: return
-        mathRound(x, y).let { params.x = it.first - dp(11); params.y = it.second - dp(11) }
-        runCatching { windowManagerRef?.updateViewLayout(view, params) }
+        onMain {
+            val view = cursorView ?: return@onMain
+            val params = cursorParams ?: return@onMain
+            mathRound(x, y).let { params.x = it.first - dp(11); params.y = it.second - dp(11) }
+            runCatching { windowManagerRef?.updateViewLayout(view, params) }
+        }
     }
 
     private fun mathRound(x: Float, y: Float): Pair<Int, Int> = x.toInt() to y.toInt()
@@ -390,23 +431,30 @@ class PhoneAccessibilityService : AccessibilityService() {
     }
 
     private suspend fun tapElement(number: Int): String {
-        val element = lastElements.firstOrNull { it.number == number }
+        val element = synchronized(screenLock) { lastElements.firstOrNull { it.number == number } }
             ?: return "No element [$number] on the last screen, read the screen again"
-        val node = lastNodes[number]
+        val node = synchronized(screenLock) { lastNodes[number] }
         val clicked = runCatching { clickableAncestor(node)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
         if (clicked == true) {
             showCursor(element.bounds.exactCenterX(), element.bounds.exactCenterY())
             return "Tapped [${element.number}] ${element.label.ifBlank { element.role }}"
         }
-        if (tap(element.bounds.exactCenterX(), element.bounds.exactCenterY())) return "Tapped [${element.number}] ${element.label.ifBlank { element.role }}"
+        val tapped = tap(element.bounds.exactCenterX(), element.bounds.exactCenterY())
+        if (tapped) return "Tapped [${element.number}] ${element.label.ifBlank { element.role }}"
         return "Tap failed on [${element.number}]"
     }
 
+    private fun nodeCopy(number: Int?): AccessibilityNodeInfo? =
+        number?.let { synchronized(screenLock) { lastNodes[it] } }
+
+    private fun elementCopy(number: Int?): Element? =
+        number?.let { synchronized(screenLock) { lastElements.firstOrNull { element -> element.number == it } } }
+
     private fun typeText(text: String, element: Int?): Boolean {
-        val node = if (element != null) lastNodes[element] else null
+        val node = nodeCopy(element)
         var focused = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: node?.takeIf { it.isEditable } ?: rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (element != null) {
-            val candidate = lastNodes[element]
+            val candidate = node
             val target = candidate?.takeIf { it.isEditable } ?: clickableAncestor(candidate)
             target?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
             focused = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: candidate?.takeIf { it.isEditable } ?: focused
@@ -447,12 +495,13 @@ class PhoneAccessibilityService : AccessibilityService() {
             }
             "long_press" -> {
                 val element = args.number("element")?.toInt()
-                val node = element?.let { lastNodes[it] }
+                val node = nodeCopy(element)
                 val clicked = runCatching { clickableAncestor(node)?.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK) }.getOrDefault(false)
                 if (clicked == true) "Long-pressed [${element}]"
                 else {
-                    val x = args.number("x") ?: element?.let { lastElements.firstOrNull { e -> e.number == it }?.bounds?.exactCenterX()?.toDouble() } ?: error("Missing target")
-                    val y = args.number("y") ?: element?.let { lastElements.firstOrNull { e -> e.number == it }?.bounds?.exactCenterY()?.toDouble() } ?: error("Missing target")
+                    val target = elementCopy(element)
+                    val x = args.number("x") ?: target?.bounds?.exactCenterX()?.toDouble() ?: error("Missing target")
+                    val y = args.number("y") ?: target?.bounds?.exactCenterY()?.toDouble() ?: error("Missing target")
                     showCursor(x.toFloat(), y.toFloat())
                     val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
                     if (gesture(path, 600)) "Long-pressed at $x, $y" else "Long press failed"
@@ -460,8 +509,9 @@ class PhoneAccessibilityService : AccessibilityService() {
             }
             "double_tap" -> {
                 val element = args.number("element")?.toInt()
-                val x = args.number("x") ?: element?.let { lastElements.firstOrNull { e -> e.number == it }?.bounds?.exactCenterX()?.toDouble() } ?: error("Missing target")
-                val y = args.number("y") ?: element?.let { lastElements.firstOrNull { e -> e.number == it }?.bounds?.exactCenterY()?.toDouble() } ?: error("Missing target")
+                val target = elementCopy(element)
+                val x = args.number("x") ?: target?.bounds?.exactCenterX()?.toDouble() ?: error("Missing target")
+                val y = args.number("y") ?: target?.bounds?.exactCenterY()?.toDouble() ?: error("Missing target")
                 val ok = tap(x.toFloat(), y.toFloat()) && tap(x.toFloat(), y.toFloat())
                 if (ok) "Double-tapped at $x, $y" else "Double tap failed"
             }
@@ -477,7 +527,7 @@ class PhoneAccessibilityService : AccessibilityService() {
             }
             "scroll" -> {
                 val element = args.number("element")?.toInt()
-                val node = element?.let { lastNodes[it] }
+                val node = nodeCopy(element)
                 if (node?.isScrollable == true) {
                     val direction = args.string("direction") ?: "down"
                     val forwards = direction in setOf("down", "right", "forward")
@@ -506,7 +556,7 @@ class PhoneAccessibilityService : AccessibilityService() {
                 if (app.isEmpty()) error("Missing app")
                 val intent = resolveApp(app) ?: error("App not found: $app")
                 startActivity(intent)
-                "Opened $app"
+                "Opened $app. The app should now be in the foreground. Stop unless the user asked for more phone actions."
             }
             "wait" -> {
                 val ms = (args.number("ms") ?: 1000.0).toLong().coerceIn(100, 10_000)
@@ -543,20 +593,21 @@ class PhoneAccessibilityService : AccessibilityService() {
             return match?.activityInfo?.packageName.orEmpty()
         }
         val targetPackage = if (condition == "app") appPackage(app) else ""
-        val before = lastFingerprint
+        val before = synchronized(screenLock) { lastFingerprint }
         val deadline = System.currentTimeMillis() + timeout
         var stableSince = 0L
-        var lastFp = lastFingerprint
+        var lastFp = before
         while (System.currentTimeMillis() < deadline) {
             if (stopRequested) error("Stopped by user")
             refreshScreen()
             val met = when (condition) {
-                "text_visible" -> lastElements.any { it.label.contains(text, true) }
-                "text_gone" -> lastElements.none { it.label.contains(text, true) }
-                "app" -> lastPackage.equals(targetPackage, true) || (targetPackage.isEmpty() && lastPackage.equals(app, true))
-                "screen_changed" -> lastFingerprint != before
+                "text_visible" -> synchronized(screenLock) { lastElements.any { it.label.contains(text, true) } }
+                "text_gone" -> synchronized(screenLock) { lastElements.none { it.label.contains(text, true) } }
+                "app" -> synchronized(screenLock) { lastPackage.equals(targetPackage, true) || (targetPackage.isEmpty() && lastPackage.equals(app, true)) }
+                "screen_changed" -> synchronized(screenLock) { lastFingerprint != before }
                 "idle" -> {
-                    if (lastFingerprint != lastFp) { lastFp = lastFingerprint; stableSince = System.currentTimeMillis(); false }
+                    val fingerprint = synchronized(screenLock) { lastFingerprint }
+                    if (fingerprint != lastFp) { lastFp = fingerprint; stableSince = System.currentTimeMillis(); false }
                     else { if (stableSince == 0L) stableSince = System.currentTimeMillis(); System.currentTimeMillis() - stableSince >= 700L }
                 }
                 else -> false
@@ -590,16 +641,33 @@ class PhoneAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile private var instance: PhoneAccessibilityService? = null
 
-        fun currentScreen(): String? = instance?.snapshot()
+        fun currentScreen(): String? = instance?.let { runCatching { it.snapshot() }.getOrNull() }
 
         fun currentService(): PhoneAccessibilityService? = instance
 
+        fun isConnected(): Boolean = instance != null
+
         fun isEnabled(context: Context): Boolean {
+            if (instance != null) return true
             val component = ComponentName(context, PhoneAccessibilityService::class.java)
+            val manager = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+            val listed = manager?.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                ?.any { info ->
+                    val service = info.resolveInfo?.serviceInfo ?: return@any false
+                    service.packageName == component.packageName && service.name == component.className
+                } == true
+            if (listed) return true
             val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
             if (enabled.split(':').any { ComponentName.unflattenFromString(it) == component }) return true
             val access = Settings.Secure.getInt(context.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
             return access == 1 && instance != null
         }
+
+        fun unavailableMessage(context: Context): String =
+            if (isEnabled(context) && instance == null) {
+                "AnyChat accessibility is switched on but the service is not connected. Open Android accessibility settings, turn AnyChat off and on, then try again."
+            } else {
+                "Phone control is not enabled in Android accessibility settings"
+            }
     }
 }

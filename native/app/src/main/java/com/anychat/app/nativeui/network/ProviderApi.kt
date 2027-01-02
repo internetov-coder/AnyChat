@@ -37,9 +37,10 @@ class ProviderApi {
 
     suspend fun models(provider: ProviderConfig, key: String): List<CatalogModel> {
         val request = request(provider, key, endpoint(provider, "models"))
-        return execute(request, key, catalogClient) { response ->
-            ProviderProtocol.parseModels(response.bodyRequired().boundedBytes(4 * 1024 * 1024).toString(Charsets.UTF_8), provider.wireFormat)
+        val body = execute(request, key, catalogClient) { response ->
+            response.bodyRequired().boundedBytes(4 * 1024 * 1024).toString(Charsets.UTF_8)
         }
+        return withContext(Dispatchers.Default) { ProviderProtocol.parseModels(body, provider.wireFormat) }
     }
 
     internal suspend fun transcribe(provider: ProviderConfig, key: String, recording: File, language: String?): String {
@@ -131,11 +132,10 @@ class ProviderApi {
             execute(request, key) { response ->
                 val parser = ProtocolStream(format)
                 val responseBody = response.bodyRequired()
-                val mediaType = responseBody.contentType()
                 val source = responseBody.source()
-                // Some compatible servers return a complete JSON object despite stream:true.
-                val isJson = mediaType?.subtype?.contains("json", ignoreCase = true) == true ||
-                    looksLikeJson(source)
+                // Decide from the body, not Content-Type. Some gateways label SSE as application/json,
+                // which previously buffered the entire reply before the first token was shown.
+                val isJson = looksLikeJson(source) && !looksLikeSse(source)
                 fun emit(update: StreamUpdate) {
                     emitted = emitted || update.text.isNotEmpty() || update.thinking.isNotEmpty() || update.tools.isNotEmpty() || update.replay.isNotEmpty()
                     callCollector.accept(update.tools)
@@ -144,7 +144,7 @@ class ProviderApi {
                 if (isJson) {
                     emit(parser.accept(responseBody.boundedBytes(8 * 1024 * 1024).toString(Charsets.UTF_8), plainJson = true))
                 } else {
-                    SseDecoder.read(responseBody.charStream()) { payload ->
+                    SseDecoder.read(responseBody.byteStream().reader(Charsets.UTF_8)) { payload ->
                         emit(parser.accept(payload))
                         payload.trim() != "[DONE]"
                     }
@@ -402,16 +402,30 @@ class ProviderApi {
             return url.newBuilder().encodedPath("$base/$path").build()
         }
 
-        private fun looksLikeJson(source: okio.BufferedSource): Boolean {
+        internal fun looksLikeJson(source: okio.BufferedSource): Boolean {
+            val prefix = peekPrefix(source)
+            return prefix.startsWith("{") || prefix.startsWith("[")
+        }
+
+        internal fun looksLikeSse(source: okio.BufferedSource): Boolean {
+            val prefix = peekPrefix(source)
+            return prefix.startsWith("data:") || prefix.startsWith("event:") || prefix.startsWith("id:") ||
+                prefix.startsWith("retry:") || prefix.startsWith(":")
+        }
+
+        private fun peekPrefix(source: okio.BufferedSource): String {
             val peek = source.peek()
             if (peek.request(3) && peek.buffer[0] == 0xef.toByte() &&
                 peek.buffer[1] == 0xbb.toByte() && peek.buffer[2] == 0xbf.toByte()) peek.skip(3)
-            repeat(1024) {
-                if (peek.exhausted()) return false
+            val prefix = StringBuilder()
+            repeat(64) {
+                if (peek.exhausted()) return prefix.toString().trimStart()
                 val char = peek.readByte().toInt().toChar()
-                if (!char.isWhitespace()) return char == '{'
+                if (prefix.isEmpty() && char.isWhitespace()) return@repeat
+                prefix.append(char)
+                if (char == '\n' || prefix.length >= 16) return prefix.toString().trimStart()
             }
-            return false
+            return prefix.toString().trimStart()
         }
 
         private fun sanitize(text: String, key: String): String =

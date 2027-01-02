@@ -838,7 +838,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             }, confirmButton = { Button(onClick = { accept(false) }, enabled = !busy && !privateBusy && !privateImporting && !importing) { Text(stringResource(R.string.share_add_to_draft)) } },
             dismissButton = { TextButton(onClick = { appearanceModel.dismissShare(share.id) }) { Text(stringResource(R.string.cancel)) } })
     }
-    approval?.let { request -> key(request.id) { ToolApprovalDialog(request) { model.approveTool(request.id, it) } } }
+    approval?.let { request -> key(request.id) {
+        ToolApprovalDialog(
+            approval = request,
+            onAlwaysAllow = if (request.tool == "phone_action") ({ model.approvePhoneToolAlways(request.id) }) else null,
+        ) { model.approveTool(request.id, it) }
+    } }
      if (picker) ModelPicker(model, onDismiss = { picker = false }, onAddProvider = { picker = false; configureProvider() }, applyToConversation = screen != "private",
          initialImageSelection = pickerForImages, initialVideoSelection = pickerForVideo)
      queuedMessages.firstOrNull { it.id == editingQueuedId && it.chatId == selected }?.let { message ->

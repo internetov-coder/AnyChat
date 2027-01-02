@@ -283,8 +283,8 @@ internal fun ProfileManager(profiles: List<AssistantProfile>, active: String?, m
                      Text(stringResource(R.string.profile_prompt_variables), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                      OutlinedTextField(speechVoice, { speechVoice = it.take(100) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                          label = { Text(stringResource(R.string.voice_voice_id)) }, supportingText = { Text(stringResource(R.string.profile_voice_hint)) })
-                     if (voiceEndpoint != null) {
-                         val endpoint = voiceEndpoint
+                     val endpoint = voiceEndpoint
+                     if (endpoint != null) {
                          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                              Text("${endpoint.format.name} · ${endpoint.model}", style = MaterialTheme.typography.bodySmall,
                                  color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))

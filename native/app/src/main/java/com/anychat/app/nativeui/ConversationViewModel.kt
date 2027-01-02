@@ -207,6 +207,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch { agent.setPhoneControl(enabled) }
     }
 
+    fun setPhoneApprovals(confirmPhoneActions: Boolean? = null, autoApproveOpenApp: Boolean? = null) {
+        viewModelScope.launch { agent.setPhoneApprovals(confirmPhoneActions, autoApproveOpenApp) }
+    }
+
     fun configureLinux(distro: String = agentPreferences.value.linuxDistro, backend: String = agentPreferences.value.linuxBackend,
         shell: Boolean = agentPreferences.value.shellEnabled, rootShell: Boolean = agentPreferences.value.rootShellEnabled,
         confirmShell: Boolean = agentPreferences.value.confirmShell, confirmRoot: Boolean = agentPreferences.value.confirmRoot) {
@@ -271,6 +275,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun approveTool(id: String, approved: Boolean) = agent.respondToApproval(id, approved)
+    fun approvePhoneToolAlways(id: String) {
+        viewModelScope.launch {
+            agent.setPhoneApprovals(confirmPhoneActions = false, autoApproveOpenApp = false)
+            agent.respondToApproval(id, true)
+        }
+    }
     fun setAgentWorkspace(uri: Uri?) {
         viewModelScope.launch {
             val resolver = getApplication<Application>().contentResolver
@@ -1689,9 +1699,10 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     }
                 }
                 val searchAvailable = mediaToolsAvailable && agentPreferences.value.searchEnabled
+                val phoneAvailable = mediaToolsAvailable && agentPreferences.value.phoneControlEnabled
                 val appContext = getApplication<Application>()
-                val prepared = if (enabled || imageTool != null || videoTool != null || searchAvailable) agent.prepare(prompt, enabled && mediaToolsAvailable, profile, memoryRepository, imageTool, videoTool,
-                    mediaToolsAllowed = mediaToolsAvailable, revisionContext = AgentRevisionContext(pending.conversationId, pending.id),
+                val prepared = if (enabled || imageTool != null || videoTool != null || searchAvailable || phoneAvailable) agent.prepare(prompt, enabled && mediaToolsAvailable, profile, memoryRepository, imageTool, videoTool,
+                    mediaToolsAllowed = mediaToolsAvailable, phoneToolsAllowed = phoneAvailable, revisionContext = AgentRevisionContext(pending.conversationId, pending.id),
                     extraTools = buildChatTools(enabled && mediaToolsAvailable),
                     gate = { tool -> com.anychat.app.nativeui.assistant.AssistantLockGate.admit(appContext,
                         com.anychat.app.nativeui.assistant.AssistantInvocationStore.load(appContext).lockGuard, tool) }) else null
@@ -1885,7 +1896,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         } finally {
             ResponseNotifications.finish(getApplication<Application>(), run)
             if (owner.notificationRun === run) owner.notificationRun = null
-            activeAgent?.close?.invoke()
+            runCatching { activeAgent?.close?.invoke() }
             val snapshot = collector.snapshot()
             result = result.copy(
                 content = snapshot.text, reasoning = snapshot.reasoning, status = status,
@@ -1916,7 +1927,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun stop() { session().queuePaused = true; session().generation?.cancel() }
+    fun stop() {
+        session().queuePaused = true
+        agent.cancelApproval()
+        runCatching { com.anychat.app.nativeui.assistant.PhoneAccessibilityService.currentService()?.endPhoneUse() }
+        session().generation?.cancel()
+    }
 
     private fun buildChatTools(enabled: Boolean): List<AgentExtraTool> {
         if (!enabled) return emptyList()

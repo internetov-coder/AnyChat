@@ -22,6 +22,8 @@ data class AgentPreferences(
     @ColumnInfo(defaultValue = "1") val confirmShell: Boolean = true,
     @ColumnInfo(defaultValue = "1") val confirmRoot: Boolean = true,
     @ColumnInfo(defaultValue = "0") val phoneControlEnabled: Boolean = false,
+    @ColumnInfo(defaultValue = "1") val confirmPhoneActions: Boolean = true,
+    @ColumnInfo(defaultValue = "0") val autoApproveOpenApp: Boolean = false,
 )
 
 @Entity(tableName = "skills")
@@ -105,7 +107,7 @@ interface AgentDao {
     @Upsert suspend fun saveRevision(value: FileRevision)
 }
 
-@Database(entities = [AgentPreferences::class, Skill::class, McpServer::class, AgentStep::class, FileRevision::class], version = 6, exportSchema = true)
+@Database(entities = [AgentPreferences::class, Skill::class, McpServer::class, AgentStep::class, FileRevision::class], version = 7, exportSchema = true)
 abstract class AgentDatabase : RoomDatabase() {
     abstract fun dao(): AgentDao
     companion object {
@@ -143,7 +145,13 @@ abstract class AgentDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE agent_preferences ADD COLUMN phoneControlEnabled INTEGER NOT NULL DEFAULT 0")
             }
         }
+        private val migration6To7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agent_preferences ADD COLUMN confirmPhoneActions INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE agent_preferences ADD COLUMN autoApproveOpenApp INTEGER NOT NULL DEFAULT 0")
+            }
+        }
         fun open(context: Context): AgentDatabase = Room.databaseBuilder(context, AgentDatabase::class.java, "anychat-agents.db")
-            .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6).build()
+            .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7).build()
     }
 }

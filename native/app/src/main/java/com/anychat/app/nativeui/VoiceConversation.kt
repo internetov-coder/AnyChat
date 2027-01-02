@@ -52,6 +52,10 @@ internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutpu
     val draftFiles = attachments.filter { it.draftKey == (selected ?: "new") }
     val recordingScope = rememberCoroutineScope()
     var continuous by rememberSaveable { mutableStateOf(true) }
+    var permissionDenied by remember { mutableStateOf(false) }
+    var pendingSpeech by remember { mutableStateOf(false) }
+    var previousAnswer by remember { mutableStateOf<Long?>(null) }
+    var playbackFailed by remember { mutableStateOf(false) }
     val latestAnswer = rememberUpdatedState(turns.firstOrNull { it.role == "assistant" && !it.imageRequest })
     val busyState = rememberUpdatedState(busy)
     val continuousState = rememberUpdatedState(continuous)
@@ -70,10 +74,6 @@ internal fun VoiceConversation(model: ConversationViewModel, speech: SpeechOutpu
     val input = remember(context, model, recordingScope) { NativeSpeechInput(context, recordingScope, model.voiceProviders) { spoken ->
         handleSpoken.value(spoken)
     } }
-    var permissionDenied by remember { mutableStateOf(false) }
-    var pendingSpeech by remember { mutableStateOf(false) }
-    var previousAnswer by remember { mutableStateOf<Long?>(null) }
-    var playbackFailed by remember { mutableStateOf(false) }
     val latest = turns.firstOrNull { it.role == "assistant" && !it.imageRequest }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionDenied = !granted
