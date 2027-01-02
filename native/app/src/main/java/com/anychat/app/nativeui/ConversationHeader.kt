@@ -37,7 +37,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anychat.app.nativeui.data.Conversation
 import com.anychat.app.nativeui.data.ProviderConfig
 import com.anychat.app.nativeui.data.ProviderFormat
@@ -95,8 +94,6 @@ internal fun ConversationHeader(
     contextEstimate: ContextMeterValue?,
     live: StateFlow<LiveTurn?>?,
     draft: String,
-    draftFlow: StateFlow<String>? = null,
-    draftIncludedInEstimate: Boolean = true,
     privateChat: Boolean,
     videoInput: Boolean = false,
     canSwitchModel: Boolean,
@@ -109,15 +106,22 @@ internal fun ConversationHeader(
     privateToggleEnabled: Boolean = true,
 ) {
     val title = chat?.title ?: stringResource(if (privateChat) R.string.private_chat else R.string.new_chat)
+    val meter = contextEstimate?.let { currentContextMeter(it, live, draft) }
     var showContext by rememberSaveable(chat?.id) { mutableStateOf(false) }
+    val contextButton: @Composable () -> Unit = {
+        if (meter != null && contextDisplay != ChatContextDisplay.MENU) {
+            HeaderContextButton(meter, contextDisplay == ChatContextDisplay.NUMBERS, onClick = { showContext = true })
+        }
+    }
     val menu: @Composable (Boolean) -> Unit = { compact ->
         if (menuItems != null) key(chat?.id, privateChat) {
             HeaderMenu(if (compact) chat else null, onAppearance) { close ->
-                if (contextDisplay == ChatContextDisplay.MENU) {
-                    HeaderContextMenuItem(
-                        contextEstimate = contextEstimate, live = live, draftFlow = draftFlow, draft = draft,
-                        draftIncludedInEstimate = draftIncludedInEstimate,
-                    ) { close(); showContext = true }
+                if (meter != null && contextDisplay == ChatContextDisplay.MENU) {
+                    DropdownMenuItem(
+                        onClick = { close(); showContext = true },
+                        leadingIcon = { HeaderContextRing(meter, Modifier.size(20.dp)) },
+                        text = { HeaderMenuLabel(stringResource(R.string.context_window), shortTokens(meter.tokens)) },
+                    )
                 }
                 menuItems(close)
             }
@@ -136,10 +140,7 @@ internal fun ConversationHeader(
                 if (chat == null) {
                     HeaderModelButton(modelLabel, canSwitchModel, tonal = true, onPickModel, Modifier.widthIn(max = 158.dp).padding(end = 4.dp))
                 }
-                HeaderContextSlot(
-                    contextEstimate = contextEstimate, live = live, draftFlow = draftFlow, draft = draft,
-                    draftIncludedInEstimate = draftIncludedInEstimate, contextDisplay = contextDisplay,
-                ) { showContext = true }
+                contextButton()
                 menu(false)
                 if (onTogglePrivate != null) PrivateHeaderButton(privateChat, onTogglePrivate, privateToggleEnabled)
             },
@@ -167,11 +168,10 @@ internal fun ConversationHeader(
                 HeaderTitle(title, privateChat, onRename)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     HeaderModelButton(modelLabel, canSwitchModel, tonal = chat == null, onPickModel, Modifier.weight(1f, fill = false))
-                    HeaderContextSlot(
-                        contextEstimate = contextEstimate, live = live, draftFlow = draftFlow, draft = draft,
-                        draftIncludedInEstimate = draftIncludedInEstimate, contextDisplay = contextDisplay,
-                        separator = true,
-                    ) { showContext = true }
+                    if (meter != null && contextDisplay != ChatContextDisplay.MENU) {
+                        Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        contextButton()
+                    }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -180,92 +180,7 @@ internal fun ConversationHeader(
             }
         }
     }
-    if (showContext) {
-        HeaderContextDetails(
-            contextEstimate = contextEstimate, live = live, draftFlow = draftFlow, draft = draft,
-            draftIncludedInEstimate = draftIncludedInEstimate,
-        ) { showContext = false }
-    }
-}
-
-private fun adjustedContextEstimate(
-    contextEstimate: ContextMeterValue?,
-    live: StateFlow<LiveTurn?>?,
-    draft: String,
-    draftIncludedInEstimate: Boolean,
-): ContextMeterValue? {
-    if (contextEstimate == null) return null
-    val draftTokens = estimatedTokens(draft.toByteArray(Charsets.UTF_8).size.toLong())
-    return if (draftIncludedInEstimate || live != null || draftTokens == 0L) contextEstimate
-    else contextEstimate.copy(tokens = safeTokenSum(contextEstimate.tokens, draftTokens), estimated = true)
-}
-
-/** Collects the draft only here, so typing does not recompose the whole conversation header. */
-@Composable
-private fun HeaderContextSlot(
-    contextEstimate: ContextMeterValue?,
-    live: StateFlow<LiveTurn?>?,
-    draftFlow: StateFlow<String>?,
-    draft: String,
-    draftIncludedInEstimate: Boolean,
-    contextDisplay: ChatContextDisplay,
-    separator: Boolean = false,
-    onClick: () -> Unit,
-) {
-    if (contextDisplay == ChatContextDisplay.MENU) return
-    val collectedDraft = draftFlow?.collectAsStateWithLifecycle()?.value ?: draft
-    val adjusted = remember(contextEstimate, live, collectedDraft, draftIncludedInEstimate) {
-        adjustedContextEstimate(contextEstimate, live, collectedDraft, draftIncludedInEstimate)
-    }
-    val meter = adjusted?.let { currentContextMeter(it, live, collectedDraft) }
-    if (meter != null) {
-        if (separator) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                HeaderContextButton(meter, contextDisplay == ChatContextDisplay.NUMBERS, onClick)
-            }
-        } else HeaderContextButton(meter, contextDisplay == ChatContextDisplay.NUMBERS, onClick)
-    }
-}
-
-@Composable
-private fun HeaderContextMenuItem(
-    contextEstimate: ContextMeterValue?,
-    live: StateFlow<LiveTurn?>?,
-    draftFlow: StateFlow<String>?,
-    draft: String,
-    draftIncludedInEstimate: Boolean,
-    onClick: () -> Unit,
-) {
-    val collectedDraft = draftFlow?.collectAsStateWithLifecycle()?.value ?: draft
-    val adjusted = remember(contextEstimate, live, collectedDraft, draftIncludedInEstimate) {
-        adjustedContextEstimate(contextEstimate, live, collectedDraft, draftIncludedInEstimate)
-    }
-    val meter = adjusted?.let { currentContextMeter(it, live, collectedDraft) }
-    if (meter != null) {
-        DropdownMenuItem(
-            onClick = onClick,
-            leadingIcon = { HeaderContextRing(meter, Modifier.size(20.dp)) },
-            text = { HeaderMenuLabel(stringResource(R.string.context_window), shortTokens(meter.tokens)) },
-        )
-    }
-}
-
-@Composable
-private fun HeaderContextDetails(
-    contextEstimate: ContextMeterValue?,
-    live: StateFlow<LiveTurn?>?,
-    draftFlow: StateFlow<String>?,
-    draft: String,
-    draftIncludedInEstimate: Boolean,
-    onDismiss: () -> Unit,
-) {
-    val collectedDraft = draftFlow?.collectAsStateWithLifecycle()?.value ?: draft
-    val adjusted = remember(contextEstimate, live, collectedDraft, draftIncludedInEstimate) {
-        adjustedContextEstimate(contextEstimate, live, collectedDraft, draftIncludedInEstimate)
-    }
-    val meter = adjusted?.let { currentContextMeter(it, live, collectedDraft) }
-    if (meter != null) ContextDetails(meter, onDismiss)
+    if (showContext && meter != null) ContextDetails(meter) { showContext = false }
 }
 
 @Composable

@@ -46,9 +46,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.VideoView
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -99,8 +98,6 @@ import com.anychat.app.nativeui.network.PhotoOptions
 import com.anychat.app.nativeui.network.encodePhotoOptions
 import com.anychat.app.nativeui.network.isGrokImageModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -139,8 +136,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val defaultProfileId by model.defaultProfileId.collectAsStateWithLifecycle()
     val projectFilter by model.projectFilter.collectAsStateWithLifecycle()
     val profileId by model.activeProfileId.collectAsStateWithLifecycle()
-    val searchActive by remember(model) { model.search.map { it.isNotEmpty() }.distinctUntilChanged() }
-        .collectAsStateWithLifecycle(false)
+    val historySearch by model.search.collectAsStateWithLifecycle()
+    val draft by model.draft.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val autoSpeech by model.voiceProviders.autoSpeech.collectAsStateWithLifecycle()
     var dictatedDraft by rememberSaveable { mutableStateOf<String?>(null) }
@@ -183,6 +180,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val agentMcpForm by model.agentMcpForm.collectAsStateWithLifecycle()
     val queuedMessages by model.queuedMessages.collectAsStateWithLifecycle()
     var editingQueuedId by rememberSaveable { mutableStateOf<String?>(null) }
+    val agentSteps by model.agentSteps.collectAsStateWithLifecycle()
+    val tracesByTurn = remember(agentSteps, selected) { agentSteps.filter { it.conversationId == selected }.groupBy { it.turnId to it.variantIndex } }
     val loadedTurns by model.turns.collectAsStateWithLifecycle()
     val staged by model.stagedAttachments.collectAsStateWithLifecycle()
     val attached by model.conversationAttachments.collectAsStateWithLifecycle()
@@ -247,17 +246,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             null -> R.string.history_trashed_notice
         })
     }
-    var screen by rememberSaveable { mutableStateOf("home") }
-    LaunchedEffect(historyUndo, undoMessage, screen) {
+    LaunchedEffect(historyUndo, undoMessage) {
         val action = historyUndo ?: return@LaunchedEffect
-        if (!WorkspaceUiPolicy.undoSnackbarVisible(screen)) {
-            snackbar.currentSnackbarData?.dismiss()
-            model.finishHistoryUndo(action, undo = false)
-            return@LaunchedEffect
-        }
         val result = snackbar.showSnackbar(undoMessage.orEmpty(), undoLabel, withDismissAction = true, duration = SnackbarDuration.Short)
         model.finishHistoryUndo(action, result == SnackbarResult.ActionPerformed)
     }
+    var screen by rememberSaveable { mutableStateOf("home") }
     var settingsQuery by rememberSaveable { mutableStateOf("") }
     var setupStep by rememberSaveable { mutableStateOf(SetupStep.WELCOME) }
     var setupDraft by rememberSaveable(stateSaver = SetupDraft.Saver) { mutableStateOf(SetupDraft()) }
@@ -287,7 +281,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     val videoInput = videoMode && videoSupported
     val imageInput = provider?.wireFormat?.supportsImageGeneration == true && (imageMode || continuingImage && !textAfterImage) && !videoInput
     val tab = WorkspaceTab.entries.firstOrNull { it.route == screen }
-    val keyboardVisible = rememberKeyboardVisible()
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val keyboardVisible by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     val showNavigation = tab != null && !keyboardVisible && markedChats.isEmpty()
     LaunchedEffect(providerListReady, setupFinished, screen, navigationRequest, incomingShare?.id) {
         if (providerListReady && !setupFinished && screen == "home" && navigationRequest == null && incomingShare == null) {
@@ -396,6 +392,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         markdownExportId = null
     }
     val contextEstimate = provider?.let { currentProvider ->
+        val draftTokens = remember(draft) { estimatedTokens(draft.toByteArray(Charsets.UTF_8).size.toLong()) }
         val recent = turns.firstOrNull { !it.imageRequest }?.takeIf { it.role == "assistant" }
         val shouldUsePrevious = !busy && recent?.status == "complete" && recent?.contextSource == contextSource(currentProvider)
         val reported = recent?.contextTokens?.takeIf { shouldUsePrevious }
@@ -403,12 +400,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
         val maxOutput = profiles.firstOrNull { it.id == profileId }?.maxOutputTokens
         val estimatedCapacity = estimatedTokens(contextByteBudget(currentProvider.contextLimit, maxOutput))
         val retainedEstimate = minOf(estimated, estimatedCapacity)
-        ContextMeterValue(reported ?: retainedEstimate, currentProvider.contextLimit,
-            reported == null,
+        ContextMeterValue(safeTokenSum(reported ?: retainedEstimate, draftTokens), currentProvider.contextLimit,
+            reported == null || draftTokens > 0,
             if (reported == null) estimated > estimatedCapacity else
                 recent?.contextTrimmed == true && recent.contextSource == contextSource(currentProvider))
     }
-    var composerFocus by remember { mutableIntStateOf(0) }
     LaunchedEffect(provider?.wireFormat, provider?.videoModel) {
         if (provider?.wireFormat?.supportsImageGeneration != true) imageMode = false
         if (provider?.wireFormat?.supportsVideoGeneration != true || provider?.videoModel.isNullOrBlank()) videoMode = false
@@ -497,11 +493,11 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     fun fromHistoryDrawer(action: () -> Unit) {
         scope.launch { historyDrawer.close(); action() }
     }
-    val backMotion = workspaceBackMotion(!historyDrawer.isOpen && (screen != "home" || markedChats.isNotEmpty() || historySection != HistorySection.CHATS || searchActive || folderFilter != null)) {
+    val backMotion = workspaceBackMotion(!historyDrawer.isOpen && (screen != "home" || markedChats.isNotEmpty() || historySection != HistorySection.CHATS || historySearch.isNotEmpty() || folderFilter != null)) {
         when {
             screen != "home" -> back()
             markedChats.isNotEmpty() -> markedChats = emptySet()
-            searchActive -> { focus.clearFocus(); model.searchHistory("") }
+            historySearch.isNotEmpty() -> { focus.clearFocus(); model.searchHistory("") }
              else -> changeHistorySection(HistorySection.CHATS)
         }
     }
@@ -528,7 +524,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             contentWindowInsets = if (screen == "chat" || screen == "private") {
                 ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
             } else ScaffoldDefaults.contentWindowInsets,
-            snackbarHost = { SnackbarHost(snackbar, Modifier.navigationBarsPadding().padding(bottom = if (showNavigation) WorkspaceNavigationClearance + 8.dp else 8.dp)) },
+            snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (showNavigation) WorkspaceNavigationClearance else 0.dp)) },
              topBar = {
                   if (screen !in listOf("chat", "private", "profiles", "setup")) TopAppBar(
                     title = {
@@ -584,7 +580,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
             },
              bottomBar = {
                  if (screen == "chat") {
-                     Column {
+                     Column(Modifier.imePadding().navigationBarsPadding()) {
                      val pendingMessages = queuedMessages.filter { it.chatId == selected }
                      if (pendingMessages.isNotEmpty()) QueuedMessagesStrip(pendingMessages,
                          onEdit = { editingQueuedId = it.id }, onRemove = model::removeQueuedMessage, onResume = if (busy) null else model::resumeQueuedMessages)
@@ -594,8 +590,8 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                      agentMcpForm?.let { form -> key(form.id) {
                          AgentMcpFormCard(form) { model.answerAgentMcpForm(form.id, it) }
                      } }
-                     ChatComposer(
-                         model, busy, imageInput, { imageMode = it; textAfterImage = !it; freshImage = false }, imageSize, model::setImageSize,
+                     Composer(
+                         draft, model::updateDraft, busy, imageInput, { imageMode = it; textAfterImage = !it; freshImage = false }, imageSize, model::setImageSize,
                           provider, contextMeter = null, onConfigure = ::configureProvider,
                          liveContext = if (busy) model.live else null,
                         attachments = draftFiles, importingAttachments = importing,
@@ -631,11 +627,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          videoResolution = videoResolution, onVideoResolution = model::setVideoResolution,
                          onSelectVideoModel = { pickerForImages = false; pickerForVideo = true; picker = true },
                          onQueue = if (selected != null && !imageInput && !videoInput && draftFiles.isEmpty() && !importing && queuedMessages.size < 8) ({
-                            model.queueMessage(model.draft.value)
+                            model.queueMessage(draft)
                         }) else null,
-                         focusNonce = composerFocus,
                          onSend = {
-                             val draft = model.draft.value
                              if (busy) { requestedPlayback = false; model.stop() }
                              else if (model.send(draft, imageInput, encodePhotoOptions(PhotoOptions(imageSize, imageQuality, imageAspect, imageResolution)), freshImage,
                                      video = videoInput, videoSeconds = videoSeconds, videoAspect = videoAspect, videoResolution = videoResolution)) {
@@ -661,11 +655,12 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                           folders = folders, folderFilter = folderFilter,
                           onFolder = { markedChats = emptySet(); model.filterFolder(it); scope.launch { historyListState.scrollToItem(0) } },
                           onManageFolders = { settingsParent = false; navigate("folders") }, onMoveToFolder = { folderMoveIds = it },
-                         state = historyListState, marks = markedChats, busy = busy || importing,
+                         query = historySearch, state = historyListState, marks = markedChats, busy = busy || importing,
                          bottomSpace = if (showNavigation) WorkspaceNavigationClearance else 12.dp,
                          onQuery = { next ->
                              markedChats = emptySet()
                              model.searchHistory(next)
+                             if (next.isBlank() != historySearch.isBlank()) scope.launch { historyListState.scrollToItem(0) }
                          },
                          onFilter = { markedChats = emptySet(); model.filterProject(it); scope.launch { historyListState.scrollToItem(0) } },
                          onClear = { markedChats = emptySet() }, onSelectAll = { markedChats = it },
@@ -754,7 +749,7 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                              style = headerStyle, contextDisplay = contextDisplay, chat = current, modelLabel = displayedModel,
                              videoInput = videoInput,
                              contextEstimate = contextEstimate.takeIf { !imageInput && !videoInput }, live = model.live.takeIf { busy },
-                             draft = "", draftFlow = model.draft, draftIncludedInEstimate = false, privateChat = false, canSwitchModel = !busy && !importing,
+                             draft = draft, privateChat = false, canSwitchModel = !busy && !importing,
                              onBack = ::back, onPickModel = ::pickModel,
                              onTogglePrivate = if (selected == null && !importing) ({ openPrivateChat(returnToChat = true) }) else null,
                              privateToggleEnabled = !busy,
@@ -775,12 +770,9 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
                          )
                      }) { headerSpace ->
                          if (turns.isEmpty() && !busy) {
-                             ChatWelcome(providers.isEmpty(), model, headerSpace, onConfigure = ::configureProvider, onPrompt = { prompt ->
-                                 model.updateDraft(prompt)
-                                 composerFocus += 1
-                             })
+                             ChatWelcome(providers.isEmpty(), draft.length, headerSpace, onConfigure = ::configureProvider, onPrompt = model::updateDraft)
                          } else key(selected) {
-                             ConversationContent(turns, busy, pageSize, model, filesByTurn, speech,
+                             ConversationContent(turns, busy, pageSize, model, filesByTurn, tracesByTurn, speech,
                                  profile = profiles.firstOrNull { it.id == profileId }, headerSpace = headerSpace, showTokenUsage = showTokenUsage,
                                  searchTurn = pendingSearchTurn, onSearchTurnShown = { pendingSearchTurn = null },
                                  onStageImage = { path, edit -> imageMode = edit; textAfterImage = !edit; freshImage = false; model.stageGeneratedImage(path) })
@@ -800,17 +792,14 @@ internal fun NativeWorkspace(appearanceModel: PreviewViewModel, appearance: Appe
     }
     }
     if (voicePanel) VoiceConversation(model, speech, turns, profiles.firstOrNull { it.id == profileId }) { voicePanel = false }
-    if (assistPanel) {
-    val assistDraft by model.draft.collectAsStateWithLifecycle()
-    AssistantQuickSheet(
-        provider = provider, profile = profiles.firstOrNull { it.id == profileId }, draft = assistDraft,
+    if (assistPanel) AssistantQuickSheet(
+        provider = provider, profile = profiles.firstOrNull { it.id == profileId }, draft = draft,
         busy = busy, canSend = !importing && draftFiles.isEmpty(), onDraft = model::updateDraft,
         onDismiss = { assistPanel = false }, onOpenChat = { assistPanel = false; navigate("chat") },
         onSend = {
-            if (model.send(model.draft.value, false, "")) { model.updateDraft(""); assistPanel = false; navigate("chat") }
+            if (model.send(draft, false, "")) { model.updateDraft(""); assistPanel = false; navigate("chat") }
         },
     )
-    }
     if (profilePicker) ChatProfilePicker(profiles, if (pickerForDefaultProfile) defaultProfileId else profileId, onDismiss = { profilePicker = false }, onChoose = { id ->
         profilePicker = false
         if (pickerForDefaultProfile) model.setDefaultProfile(id) else model.chooseProfile(id)
@@ -1027,7 +1016,7 @@ private fun ChatOptions(
 }
 
 @Composable
-private fun ChatWelcome(noProvider: Boolean, model: ConversationViewModel, headerSpace: Dp, onConfigure: () -> Unit, onPrompt: (String) -> Unit) {
+private fun ChatWelcome(noProvider: Boolean, typedCharacters: Int, headerSpace: Dp, onConfigure: () -> Unit, onPrompt: (String) -> Unit) {
     val greeting = stringResource(when (rememberSaveable { java.time.LocalTime.now().hour }) {
         in 5..11 -> R.string.greeting_morning
         in 12..17 -> R.string.greeting_afternoon
@@ -1044,7 +1033,7 @@ private fun ChatWelcome(noProvider: Boolean, model: ConversationViewModel, heade
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        WelcomeMark(model)
+        AnyChatMark(84.dp, lively = true, typedCharacters = typedCharacters)
         Spacer(Modifier.height(18.dp))
         Text(stringResource(R.string.welcome_start), style = MaterialTheme.typography.headlineMedium,
             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
@@ -1077,13 +1066,6 @@ private fun ChatWelcome(noProvider: Boolean, model: ConversationViewModel, heade
             }
         }
     }
-}
-
-/** Watches the draft length alone so typing only redraws the mascot, not the welcome screen. */
-@Composable
-private fun WelcomeMark(model: ConversationViewModel) {
-    val typedCharacters = model.draft.collectAsStateWithLifecycle().value.length
-    AnyChatMark(84.dp, lively = true, typedCharacters = typedCharacters)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
@@ -1122,17 +1104,8 @@ internal fun Composer(
     videoResolution: String = "480p",
     onVideoResolution: ((String) -> Unit)? = null,
     onSelectVideoModel: (() -> Unit)? = null,
-    focusNonce: Int = 0,
 ) {
     var settingsMenu by remember { mutableStateOf(false) }
-    val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
-    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    LaunchedEffect(focusNonce) {
-        if (focusNonce > 0) {
-            focusRequester.requestFocus()
-            keyboard?.show()
-        }
-    }
     var choosing by remember { mutableStateOf<String?>(null) }
     val imageSupported = provider?.wireFormat?.supportsImageGeneration == true
     val videoCapable = provider != null && provider.wireFormat.supportsVideoGeneration && provider.videoModel.isNotBlank()
@@ -1269,9 +1242,7 @@ internal fun Composer(
                             onClick = { settingsMenu = false; onVoice() })
                     }
                 }
-                 BasicTextField(draft, onDraft, modifier = Modifier.weight(1f).contentReceiver(paste)
-                    .focusRequester(focusRequester)
-                    .onFocusChanged { if (it.isFocused) keyboard?.show() }, maxLines = 5, readOnly = listening || transcribing,
+                 BasicTextField(draft, onDraft, modifier = Modifier.weight(1f).contentReceiver(paste), maxLines = 5, readOnly = listening || transcribing,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
                     decorationBox = { input ->
                         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
@@ -1346,53 +1317,18 @@ internal fun Composer(
     }
 }
 
-@Composable
-private fun ChatComposer(
-    model: ConversationViewModel, busy: Boolean,
-    imageMode: Boolean, onImageMode: (Boolean) -> Unit, imageSize: String, onImageSize: (String) -> Unit,
-    provider: ProviderConfig?, contextMeter: ContextMeterValue?, onConfigure: () -> Unit, attachments: List<StoredAttachment>,
-    importingAttachments: Boolean, onAttach: () -> Unit, onRemoveAttachment: (String) -> Unit,
-    onVoice: () -> Unit, agentEnabled: Boolean, onAgent: (Boolean) -> Unit, onEffort: (String) -> Unit, onSend: () -> Unit,
-    agentAvailable: Boolean = true,
-    onSelectImageModel: () -> Unit = onConfigure,
-    onQueue: (() -> Unit)? = null,
-    autoImageReference: Boolean = false,
-    freshImage: Boolean = false,
-    onFreshImage: (() -> Unit)? = null,
-    availableSkills: List<Skill> = emptyList(),
-    onPasteAttachments: ((List<android.net.Uri>) -> Unit)? = null,
-    dictation: NativeSpeechInput? = null,
-    liveContext: kotlinx.coroutines.flow.StateFlow<LiveTurn?>? = null,
-    onPickProfile: (() -> Unit)? = null,
-    onOpenVoiceConversation: (() -> Unit)? = null,
-    imageQuality: String = "auto",
-    onImageQuality: ((String) -> Unit)? = null,
-    imageAspect: String = "auto",
-    onImageAspect: ((String) -> Unit)? = null,
-    imageResolution: String = "1k",
-    onImageResolution: ((String) -> Unit)? = null,
-    videoMode: Boolean = false,
-    videoSupported: Boolean = false,
-    onVideoMode: ((Boolean) -> Unit)? = null,
-    videoSeconds: Int = 8,
-    onVideoSeconds: ((Int) -> Unit)? = null,
-    videoAspect: String = "16:9",
-    onVideoAspect: ((String) -> Unit)? = null,
-    videoResolution: String = "480p",
-    onVideoResolution: ((String) -> Unit)? = null,
-    onSelectVideoModel: (() -> Unit)? = null,
-    focusNonce: Int = 0,
-) {
-    val draft by model.draft.collectAsStateWithLifecycle()
-    Composer(
-        draft, model::updateDraft, busy, imageMode, onImageMode, imageSize, onImageSize,
-        provider, contextMeter, onConfigure, attachments, importingAttachments, onAttach, onRemoveAttachment,
-        onVoice, agentEnabled, onAgent, onEffort, onSend, agentAvailable, onSelectImageModel, onQueue,
-        autoImageReference, freshImage, onFreshImage, availableSkills, onPasteAttachments, dictation, liveContext,
-        onPickProfile, onOpenVoiceConversation, imageQuality, onImageQuality, imageAspect, onImageAspect,
-        imageResolution, onImageResolution, videoMode, videoSupported, onVideoMode, videoSeconds, onVideoSeconds,
-        videoAspect, onVideoAspect, videoResolution, onVideoResolution, onSelectVideoModel, focusNonce,
-    )
+private fun advanceReveal(shown: String, target: String, streaming: Boolean): String {
+    var base = shown
+    if (!target.startsWith(base)) {
+        if (!streaming && base.startsWith(target)) return target
+        base = ""
+    }
+    val remaining = target.length - base.length
+    if (remaining <= 0) return target
+    val step = if (streaming) ((remaining + 11) / 12).coerceIn(2, 48) else ((remaining + 3) / 4).coerceIn(8, 192)
+    var end = (base.length + step).coerceAtMost(target.length)
+    if (end < target.length && Character.isHighSurrogate(target[end - 1])) end--
+    return target.substring(0, end)
 }
 
 private enum class ComposerAction { STOP, SEND, VOICE, FINISH_VOICE, TRANSCRIBING }
@@ -1457,6 +1393,7 @@ internal fun sizeLabel(size: String): Int = when (size) {
 private fun ConversationContent(
     turns: List<Turn>, busy: Boolean, pageSize: Int, model: ConversationViewModel,
     filesByTurn: Map<Long?, List<StoredAttachment>>,
+    tracesByTurn: Map<Pair<Long, Int>, List<AgentStep>>,
     speech: SpeechOutput,
     profile: AssistantProfile?,
     headerSpace: Dp,
@@ -1464,8 +1401,6 @@ private fun ConversationContent(
     searchTurn: Long?, onSearchTurnShown: () -> Unit,
     onStageImage: (String, Boolean) -> Unit,
 ) {
-    val agentSteps by model.agentSteps.collectAsStateWithLifecycle()
-    val tracesByTurn = remember(agentSteps) { agentSteps.groupBy { it.turnId to it.variantIndex } }
     val state = rememberLazyListState()
     val newestId = turns.firstOrNull()?.id
     val searchIndex = remember(turns, searchTurn) { if (searchTurn == null) -1 else turns.indexOfFirst { it.id == searchTurn } }
@@ -1497,7 +1432,8 @@ private fun ConversationContent(
                     MaterialTheme.shapes.medium,
                 )) {
                     ChatTurn(turn, busy, turn.id == newestId, model, filesByTurn[turn.id].orEmpty(), speech,
-                        tracesByTurn[turn.id to turn.variantIndex].orEmpty(), onStageImage, profile, showTokenUsage)
+                        tracesByTurn[turn.id to turn.variantIndex].orEmpty(), onStageImage, profile, showTokenUsage,
+                        readingHistory = awayFromBottom)
                 }
             }
             if (turns.size == pageSize) item {
@@ -1514,7 +1450,7 @@ private fun ConversationContent(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>, onStageImage: (String, Boolean) -> Unit, profile: AssistantProfile?, showTokenUsage: Boolean = false) {
+private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: ConversationViewModel, attachments: List<StoredAttachment>, speech: SpeechOutput, steps: List<AgentStep>, onStageImage: (String, Boolean) -> Unit, profile: AssistantProfile?, showTokenUsage: Boolean = false, readingHistory: Boolean = false) {
     if (turn.role == "compaction") {
         val streaming = turn.status == "streaming" && busy
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
@@ -1545,12 +1481,51 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
     val user = turn.role == "user"
     val context = LocalContext.current
     val speechUnavailable = stringResource(R.string.speech_unavailable)
-    val isStreaming = turn.status == "streaming" && busy
+    val streamingTurn = turn.status == "streaming"
+    val isStreaming = streamingTurn && busy
+    val live = if (streamingTurn) model.live.collectAsStateWithLifecycle().value?.takeIf { it.id == turn.id } else null
+    val targetText = if (streamingTurn) live?.text ?: turn.content else turn.content
+    val targetReasoning = if (streamingTurn) live?.reasoning ?: turn.reasoning else turn.reasoning
+    var shownText by remember(turn.id) { mutableStateOf(targetText) }
+    var shownReasoning by remember(turn.id) { mutableStateOf(targetReasoning) }
+    val targetTextState = rememberUpdatedState(targetText)
+    val targetReasoningState = rememberUpdatedState(targetReasoning)
+    val holdReveal = rememberUpdatedState(readingHistory)
+    LaunchedEffect(turn.id, isStreaming) {
+        if (!isStreaming) {
+            shownText = targetTextState.value
+            shownReasoning = targetReasoningState.value
+            return@LaunchedEffect
+        }
+        while (true) {
+            kotlinx.coroutines.delay(30)
+            if (holdReveal.value) continue
+            val nextText = advanceReveal(shownText, targetTextState.value, true)
+            val nextReasoning = advanceReveal(shownReasoning, targetReasoningState.value, true)
+            if (nextText != shownText || nextReasoning != shownReasoning) {
+                shownText = nextText
+                shownReasoning = nextReasoning
+            }
+        }
+    }
+    val text = when {
+        !streamingTurn -> targetText
+        busy -> shownText
+        targetText.isNotEmpty() -> targetText
+        else -> shownText
+    }
+    val reasoning = when {
+        !streamingTurn -> targetReasoning
+        busy -> shownReasoning
+        targetReasoning.isNotEmpty() -> targetReasoning
+        else -> shownReasoning
+    }
     val quoteMessage = {
         val source = turn.content.trim().take(4000).lineSequence().joinToString("\n") { "> $it" }
         val draft = model.draft.value
         model.updateDraft(if (draft.isBlank()) "$source\n\n" else "${draft.trimEnd()}\n\n$source\n\n")
     }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var rewinding by rememberSaveable { mutableStateOf(false) }
     var messageMenu by remember { mutableStateOf(false) }
@@ -1578,7 +1553,7 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
             }
             if (!busy) {
                 DropdownMenu(messageMenu, onDismissRequest = { messageMenu = false }) {
-                    if (turn.content.isNotBlank()) {
+                    if (text.isNotBlank()) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.copy_message)) }, onClick = { messageMenu = false; copyMessage() })
                         DropdownMenuItem(text = { Text(stringResource(R.string.quote_message)) }, onClick = { messageMenu = false; quoteMessage() })
                     }
@@ -1588,22 +1563,108 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
             }
             }
         } else {
-            AssistantTurnContent(turn, busy, isStreaming, latest, model, attachments, steps, profile, showTokenUsage, onStageImage)
-            val input = turn.inputTokens
-            val output = turn.outputTokens
-            val thinking = turn.reasoningTokens
-            val cached = turn.cachedTokens
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                AnyChatMark(26.dp, profile = profile, working = isStreaming)
+            }
+            Spacer(Modifier.height(6.dp))
+            AgentTimeline(steps, isStreaming)
+            if (reasoning.isNotBlank()) {
+                Surface(
+                    onClick = { expanded = !expanded },
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.size(30.dp)) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    if (isStreaming) LoadingIndicator(Modifier.size(18.dp))
+                                    else Icon(Icons.Default.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                                }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(if (expanded) R.string.hide_reasoning else R.string.show_reasoning),
+                                    style = MaterialTheme.typography.labelLarge)
+                                val reasoningTokens = live?.usage?.reasoning ?: turn.reasoningTokens
+                                if (reasoningTokens > 0) Text(stringResource(R.string.reasoning_tokens, reasoningTokens),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            val angle by animateFloatAsState(if (expanded) 180f else 0f, tween(180), label = "Reasoning arrow")
+                            Icon(Icons.Default.ArrowDropDown, null, Modifier.rotate(angle))
+                        }
+                        AnimatedVisibility(expanded, enter = expandVertically(tween(190)) + fadeIn(tween(150)),
+                            exit = shrinkVertically(tween(170)) + fadeOut(tween(110))) {
+                            Column(Modifier.padding(top = 8.dp)) { RichMarkdown(reasoning, isStreaming) }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            AttachmentStrip(attachments)
+            if (text.isNotBlank()) FoldableContent(streaming = isStreaming) {
+                RichMarkdown(text, isStreaming, Modifier.padding(horizontal = 2.dp))
+            }
+            if (!isStreaming && steps.isNotEmpty()) AnswerSources(steps)
+            if (latest && !busy && turn.status == "complete") {
+                val suggestions = remember(steps) { suggestedReplies(steps) }
+                if (suggestions.isNotEmpty()) ReplySuggestions(suggestions) { choice ->
+                    model.updateDraft(listOf(model.draft.value, choice).filter(String::isNotBlank).joinToString("\n"))
+                }
+            }
+            turn.imagePath?.let { ImageResult(it, model, onEdit = { if (!busy) onStageImage(it, true) }, onUse = { if (!busy) onStageImage(it, false) }, enabled = !busy) }
+            turn.videoPath?.let { VideoResult(it, model) }
+            if (isStreaming && text.isBlank() && reasoning.isBlank() && steps.lastOrNull()?.resultsJson != "[]") {
+                Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LoadingIndicator(Modifier.size(32.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(when { turn.videoRequest -> R.string.video_generating; turn.imageRequest -> R.string.image_loading; else -> R.string.generating }), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (turn.status == "stopped") {
+                Text(stringResource(R.string.message_stopped), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+            }
+            if (turn.status == "failed") {
+                val code = turn.error?.substringBefore('|')
+                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(stringResource(when (code) {
+                            "429" -> R.string.rate_limited
+                            "503", "529" -> R.string.server_busy
+                            "network" -> R.string.network_failed
+                            "attachment_size" -> R.string.attachment_too_large
+                            "attachment_unsupported" -> R.string.attachment_unsupported
+                            else -> when { turn.videoRequest -> R.string.video_failed; turn.imageRequest -> R.string.image_failed; else -> R.string.request_failed }
+                        }), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.titleSmall)
+                        turn.error?.substringAfter('|', "")?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            val usage = live?.usage?.takeIf { turn.status == "streaming" }
+            val input = usage?.input ?: turn.inputTokens
+            val output = usage?.output ?: turn.outputTokens
+            val thinking = usage?.reasoning ?: turn.reasoningTokens
+            val cached = usage?.cached ?: turn.cachedTokens
             val hasUsage = input > 0 || output > 0 || thinking > 0 || cached > 0
-            if (!busy && turn.status != "streaming" && (latest || turn.content.isNotBlank() || turn.status == "failed" || turn.imagePath != null || turn.videoPath != null)) {
+            if (showTokenUsage && hasUsage && !user) Text(
+                stringResource(R.string.token_usage_inline, input, output),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+            )
+            if (!busy && turn.status != "streaming" && (latest || text.isNotBlank() || turn.status == "failed" || turn.imagePath != null || turn.videoPath != null)) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    if (turn.content.isNotBlank()) IconButton(onClick = {
+                    if (text.isNotBlank()) IconButton(onClick = {
                         if (speech.playing == turn.id) speech.stop()
-                         else if (!speech.speak(turn.id, turn.content, voice = profile?.speechVoice)) Toast.makeText(context, speechUnavailable, Toast.LENGTH_SHORT).show()
+                         else if (!speech.speak(turn.id, text, voice = profile?.speechVoice)) Toast.makeText(context, speechUnavailable, Toast.LENGTH_SHORT).show()
                     }, modifier = Modifier.size(40.dp)) {
                         Icon(if (speech.playing == turn.id) Icons.Default.Close else Icons.Default.PlayArrow,
                             stringResource(if (speech.playing == turn.id) R.string.stop_speaking else R.string.speak_message), Modifier.size(19.dp))
                     }
-                    if (turn.content.isNotBlank()) {
+                    if (text.isNotBlank()) {
                         IconButton(onClick = copyMessage, modifier = Modifier.size(40.dp)) { Icon(painterResource(R.drawable.ic_content_copy), stringResource(R.string.copy_message), Modifier.size(19.dp)) }
                     }
                     if (latest && turn.variantCount > 1) {
@@ -1623,7 +1684,7 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
                             Icon(Icons.Default.MoreVert, stringResource(R.string.message_actions), Modifier.size(18.dp))
                         }
                         DropdownMenu(messageMenu, onDismissRequest = { messageMenu = false }) {
-                            if (turn.content.isNotBlank()) {
+                            if (text.isNotBlank()) {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.quote_message)) }, onClick = { messageMenu = false; quoteMessage() })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.share_message)) }, onClick = { messageMenu = false; shareMessage() })
                             }
@@ -1654,113 +1715,6 @@ private fun ChatTurn(turn: Turn, busy: Boolean, latest: Boolean, model: Conversa
             Text(stringResource(R.string.rewind_chat), color = MaterialTheme.colorScheme.error)
         } }, dismissButton = { TextButton(onClick = { rewinding = false }) { Text(stringResource(R.string.cancel)) } })
 
-}
-
-/** Reads the streaming tick only here, so token updates do not recompose the whole chat row. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun AssistantTurnContent(
-    turn: Turn, busy: Boolean, isStreaming: Boolean, latest: Boolean, model: ConversationViewModel,
-    attachments: List<StoredAttachment>, steps: List<AgentStep>, profile: AssistantProfile?,
-    showTokenUsage: Boolean, onStageImage: (String, Boolean) -> Unit,
-) {
-    val streamingTurn = turn.status == "streaming"
-    val live = if (streamingTurn) model.live.collectAsStateWithLifecycle().value?.takeIf { it.id == turn.id } else null
-    val text = if (streamingTurn) live?.text ?: turn.content else turn.content
-    val reasoning = if (streamingTurn) live?.reasoning ?: turn.reasoning else turn.reasoning
-    var expanded by rememberSaveable(turn.id) { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        AnyChatMark(26.dp, profile = profile, working = isStreaming)
-    }
-    Spacer(Modifier.height(6.dp))
-    AgentTimeline(steps, isStreaming)
-    if (reasoning.isNotBlank()) {
-        Surface(
-            onClick = { expanded = !expanded },
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.size(30.dp)) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            if (isStreaming) LoadingIndicator(Modifier.size(18.dp))
-                            else Icon(Icons.Default.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                        }
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(if (expanded) R.string.hide_reasoning else R.string.show_reasoning),
-                            style = MaterialTheme.typography.labelLarge)
-                        val reasoningTokens = live?.usage?.reasoning ?: turn.reasoningTokens
-                        if (reasoningTokens > 0) Text(stringResource(R.string.reasoning_tokens, reasoningTokens),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    val angle by animateFloatAsState(if (expanded) 180f else 0f, tween(180), label = "Reasoning arrow")
-                    Icon(Icons.Default.ArrowDropDown, null, Modifier.rotate(angle))
-                }
-                AnimatedVisibility(expanded, enter = expandVertically(tween(190)) + fadeIn(tween(150)),
-                    exit = shrinkVertically(tween(170)) + fadeOut(tween(110))) {
-                    Column(Modifier.padding(top = 8.dp)) { RichMarkdown(reasoning, isStreaming) }
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-    }
-    AttachmentStrip(attachments)
-    if (text.isNotBlank()) FoldableContent(streaming = isStreaming) {
-        RichMarkdown(text, isStreaming, Modifier.padding(horizontal = 2.dp))
-    }
-    if (!isStreaming && steps.isNotEmpty()) AnswerSources(steps)
-    if (latest && !busy && turn.status == "complete") {
-        val suggestions = remember(steps) { suggestedReplies(steps) }
-        if (suggestions.isNotEmpty()) ReplySuggestions(suggestions) { choice ->
-            model.updateDraft(listOf(model.draft.value, choice).filter(String::isNotBlank).joinToString("\n"))
-        }
-    }
-    turn.imagePath?.let { ImageResult(it, model, onEdit = { if (!busy) onStageImage(it, true) }, onUse = { if (!busy) onStageImage(it, false) }, enabled = !busy) }
-    turn.videoPath?.let { VideoResult(it, model) }
-    if (isStreaming && text.isBlank() && reasoning.isBlank() && steps.lastOrNull()?.resultsJson != "[]") {
-        Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            LoadingIndicator(Modifier.size(32.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(when { turn.videoRequest -> R.string.video_generating; turn.imageRequest -> R.string.image_loading; else -> R.string.generating }), style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-    if (turn.status == "stopped") {
-        Text(stringResource(R.string.message_stopped), style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
-    }
-    if (turn.status == "failed") {
-        val code = turn.error?.substringBefore('|')
-        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp)) {
-                Text(stringResource(when (code) {
-                    "429" -> R.string.rate_limited
-                    "503", "529" -> R.string.server_busy
-                    "network" -> R.string.network_failed
-                    "attachment_size" -> R.string.attachment_too_large
-                    "attachment_unsupported" -> R.string.attachment_unsupported
-                    else -> when { turn.videoRequest -> R.string.video_failed; turn.imageRequest -> R.string.image_failed; else -> R.string.request_failed }
-                }), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.titleSmall)
-                turn.error?.substringAfter('|', "")?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-    }
-    val usage = live?.usage?.takeIf { turn.status == "streaming" }
-    val input = usage?.input ?: turn.inputTokens
-    val output = usage?.output ?: turn.outputTokens
-    val thinking = usage?.reasoning ?: turn.reasoningTokens
-    val cached = usage?.cached ?: turn.cachedTokens
-    val hasUsage = input > 0 || output > 0 || thinking > 0 || cached > 0
-    if (showTokenUsage && hasUsage) Text(
-        stringResource(R.string.token_usage_inline, input, output),
-        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-    )
 }
 
 @Composable

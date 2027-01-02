@@ -411,8 +411,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         val pattern = term.takeIf { it.isNotEmpty() }?.let {
             "%" + it.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
         }
-        val rows = if (pattern == null) dao.observeHistoryPreviewSnippets() else dao.observeHistoryPreviews(term, pattern)
-        rows.map { found -> term to found.associateBy { it.conversationId } }
+        dao.observeHistoryPreviews(term, pattern).map { rows -> term to rows.associateBy { it.conversationId } }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "" to emptyMap())
     private val mutableDraft = MutableStateFlow(if (selected.value == null) prefs.getString("new_draft", "").orEmpty() else "")
     val draft = mutableDraft.asStateFlow()
@@ -1193,13 +1192,12 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
 
     fun loadModels(force: Boolean = false) {
         val config = provider.value ?: return
+        catalogJob?.cancel()
         val cached = catalogCache[config.id]?.takeIf { catalogMatches(config, it.config) }
         if (!force && cached != null && SystemClock.elapsedRealtime() - cached.fetched < 5 * 60_000L) {
             mutableCatalog.value = CatalogState(models = cached.models, providerId = config.id)
             return
         }
-        if (WorkspaceUiPolicy.reuseCatalogLoad(force, catalogJob?.isActive == true, mutableCatalog.value.providerId, config.id)) return
-        catalogJob?.cancel()
         catalogJob = viewModelScope.launch {
             mutableCatalog.value = CatalogState(loading = true, models = cached?.models.orEmpty(), providerId = config.id)
             try {
@@ -1211,18 +1209,15 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     while (catalogCache.size > 8) catalogCache.remove(catalogCache.keys.first())
                     mutableCatalog.value = CatalogState(models = found, providerId = config.id)
                     val catalogModel = found.firstOrNull { it.id == current.model }
-                    if (catalogModel != null) {
-                        val updated = current.copy(
-                            reasoningSupported = catalogModel.reasoningSupport,
-                            toolCallsSupported = catalogModel.toolCalls,
-                            contextLimit = catalogModel.contextLimit ?: current.contextLimit,
-                            reasoningLevels = catalogModel.reasoningEfforts.joinToString(","),
-                            inputModalities = catalogModel.inputModalities?.joinToString(","),
-                            chatSupported = catalogModel.chatSupported,
-                            reasoningEffort = if (catalogModel.reasoningSupport == false || catalogModel.reasoningEfforts.isNotEmpty() && current.reasoningEffort !in catalogModel.reasoningEfforts) "" else current.reasoningEffort,
-                        )
-                        if (updated != current) dao.saveProvider(updated)
-                    }
+                    if (catalogModel != null) dao.saveProvider(current.copy(
+                        reasoningSupported = catalogModel.reasoningSupport,
+                        toolCallsSupported = catalogModel.toolCalls,
+                        contextLimit = catalogModel.contextLimit ?: current.contextLimit,
+                        reasoningLevels = catalogModel.reasoningEfforts.joinToString(","),
+                        inputModalities = catalogModel.inputModalities?.joinToString(","),
+                        chatSupported = catalogModel.chatSupported,
+                        reasoningEffort = if (catalogModel.reasoningSupport == false || catalogModel.reasoningEfforts.isNotEmpty() && current.reasoningEffort !in catalogModel.reasoningEfforts) "" else current.reasoningEffort,
+                    ))
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1449,18 +1444,15 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
     fun editMessage(turnId: Long, edited: String) {
         val config = provider.value ?: return
         val prompt = edited.trim()
-        if (prompt.isBlank()) return
-        viewModelScope.launch {
-            val source = dao.turn(turnId)?.takeIf { it.role == "user" } ?: return@launch
-            val originId = source.conversationId
-            if (dao.conversation(originId)?.trashedAt != null) return@launch
-            val owner = session(originId)
-            if (owner.busy.value) return@launch
-            owner.queuePaused = false
-            owner.busy.value = true
-            markActive(owner)
-            val job = viewModelScope.launch {
+        val originId = selected.value ?: return
+        val owner = session(originId)
+        if (owner.busy.value || prompt.isBlank()) return
+        owner.queuePaused = false
+        owner.busy.value = true
+        markActive(owner)
+        val job = viewModelScope.launch {
             try {
+                val source = dao.turn(turnId)?.takeIf { it.role == "user" && it.conversationId == originId } ?: return@launch
                 if (source.videoRequest && (!config.wireFormat.supportsVideoGeneration || config.videoModel.isBlank())) return@launch
                 if (source.imageRequest && !config.wireFormat.supportsImageGeneration) return@launch
                 if (!source.imageRequest && !source.videoRequest && config.model.isBlank()) return@launch
@@ -1473,9 +1465,6 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     dao.unlinkForkAnchorsAfter(originId, turnId)
                     dao.deleteTurnsAfter(originId, turnId)
                     dao.updateTurn(current.copy(content = prompt))
-                    dao.conversation(originId)?.let { chat ->
-                        dao.saveConversation(chat.copy(updatedAt = System.currentTimeMillis(), draft = chat.draft))
-                    }
                     val pending = Turn(conversationId = originId, role = "assistant", status = "streaming",
                         model = when { current.videoRequest -> config.videoModel.ifBlank { null }; current.imageRequest -> config.imageModel.ifBlank { null }; else -> config.model },
                         imageRequest = current.imageRequest, imageSize = current.imageSize,
@@ -1502,10 +1491,9 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             } catch (_: Exception) {
                 mutableNotice.value = WorkspaceNotice.SAVE_FAILED
             }
-            }
-            owner.generation = job
-            onGenerationComplete(owner, job)
         }
+        owner.generation = job
+        onGenerationComplete(owner, job)
     }
 
     fun forkMessage(turnId: Long, edited: String) {
@@ -1595,7 +1583,6 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
         }
         owner.notificationRun = run
         refreshActiveResponseNotification()
-        owner.live.value = LiveTurn(pending.id)
         var collector = ResponseCollector(pending.id, owner.live, config.wireFormat)
         var activeAgent: PreparedAgent? = null
         var result = pending
@@ -1868,9 +1855,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
                     collector = ResponseCollector(pending.id, owner.live, config.wireFormat, accumulated, lastRequestUsage, contextTrimmed)
                     owner.live.value = collector.snapshot()
                     val results = try {
-                        val phoneStep = calls.any { it.name == "read_screen" || it.name.startsWith("phone_") }
-                        if (phoneStep) calls.map { prepared.execute(it) }
-                        else coroutineScope { calls.map { call -> async { prepared.execute(call) } }.awaitAll() }
+                        coroutineScope { calls.map { call -> async { prepared.execute(call) } }.awaitAll() }
                     } catch (cancelled: CancellationException) {
                         withContext(NonCancellable) {
                             agent.dao.saveStep(record.copy(resultsJson = agent.saveResults(calls.map {
@@ -2444,7 +2429,7 @@ class ConversationViewModel(application: Application) : AndroidViewModel(applica
             text.append(update.text)
             reasoning.append(update.thinking)
             val now = SystemClock.elapsedRealtime()
-            if (lastPublish == 0L || now - lastPublish >= 40) {
+            if (now - lastPublish >= 35) {
                 flow.value = snapshot()
                 lastPublish = now
             }

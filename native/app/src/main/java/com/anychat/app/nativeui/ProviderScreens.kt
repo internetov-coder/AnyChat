@@ -197,16 +197,14 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
             model.loadModels()
         }
     }
-    val catalogModels = if (WorkspaceUiPolicy.catalogBelongsTo(current?.id, catalog.providerId) || catalog.providerId == null) catalog.models else emptyList()
-    val catalogLoading = catalog.loading || (current != null && catalog.providerId != null && catalog.providerId != current?.id)
-    val matches = remember(catalogModels, search, mediaSelection, showAll, visionOnly, reasoningOnly, imageOutputOnly, toolsOnly) {
-        val candidates = if (showAll) catalogModels else if (videoSelection) {
-            val known = catalogModels.filter { it.videoGeneration == true }
-            if (known.isNotEmpty()) known else catalogModels.filter { it.id.contains("video", true) }
+    val matches = remember(catalog.models, search, mediaSelection, showAll, visionOnly, reasoningOnly, imageOutputOnly, toolsOnly) {
+        val candidates = if (showAll) catalog.models else if (videoSelection) {
+            val known = catalog.models.filter { it.videoGeneration == true }
+            if (known.isNotEmpty()) known else catalog.models.filter { it.id.contains("video", true) }
         } else if (imageSelection) {
-            val known = catalogModels.filter { it.imageGeneration == true }
-            if (known.isNotEmpty()) known else catalogModels.filter { it.imageGeneration != false }
-        } else catalogModels.filter { it.chatSupported != false }
+            val known = catalog.models.filter { it.imageGeneration == true }
+            if (known.isNotEmpty()) known else catalog.models.filter { it.imageGeneration != false }
+        } else catalog.models.filter { it.chatSupported != false }
         val words = search.split(' ').filter(String::isNotBlank)
         candidates.filter { entry ->
             (!visionOnly || entry.acceptsImages()) &&
@@ -276,9 +274,9 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 return@ModalBottomSheet
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (catalogLoading && catalogModels.isEmpty()) stringResource(R.string.models_loading) else stringResource(R.string.models_count, catalogModels.size),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                IconButton(onClick = { model.loadModels(force = true) }, enabled = !catalogLoading, modifier = Modifier.size(36.dp)) {
+                Text(stringResource(R.string.models_count, catalog.models.size), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                IconButton(onClick = { model.loadModels(force = true) }, enabled = !catalog.loading, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.Refresh, stringResource(R.string.refresh_models), Modifier.size(19.dp))
                 }
             }
@@ -328,7 +326,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 }
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (catalogLoading) item {
+                if (catalog.loading) item {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         LoadingIndicator(Modifier.size(28.dp))
                         Spacer(Modifier.width(10.dp))
@@ -339,7 +337,7 @@ internal fun ModelPicker(model: ConversationViewModel, onDismiss: () -> Unit, on
                 } else if (matches.isEmpty()) item {
                     Text(stringResource(R.string.no_models_found), Modifier.padding(10.dp))
                 }
-                items(orderedMatches, key = { it.id }, contentType = { "model" }) { entry ->
+                items(orderedMatches, key = { it.id }) { entry ->
                     val selected = entry.id == chosen
                     Surface(
                         onClick = {

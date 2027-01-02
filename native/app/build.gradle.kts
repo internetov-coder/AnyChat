@@ -19,12 +19,6 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".nativepreview"
-            // Keep the preview non-debuggable, but do not minify: R8 renamed the Gson fields
-            // used to reopen saved agent steps, which crashed the chat as soon as it opened.
-            isDebuggable = false
-            isMinifyEnabled = false
-            isShrinkResources = false
-            signingConfig = signingConfigs.getByName("debug")
         }
         create("standalone") {
             initWith(getByName("release"))
@@ -67,7 +61,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core:1.7.8")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
     implementation("androidx.room:room-runtime:2.8.5")
